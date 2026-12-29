@@ -263,6 +263,8 @@ The rest of the raw code, in order: connections, sorting, `utils.rs`, `arith.rs`
 - `crates/interp/src/sort.rs` 48 to 54: several threads write parts of one output. A safe splitter over `Unfilled` in `heap` could take it back.
 - `crates/interp/src/subset.rs` 43 to 45: several threads write parts of one output. A safe splitter over `Unfilled` in `heap` could take it back.
 - `crates/numeric/src/threads.rs` 0 to 2: several threads write parts of one output. A safe splitter over `Unfilled` in `heap` could take it back.
+- `crates/numeric/src/product.rs` 0 to 1: the call into the AVX2 version of a safe loop.
+- `as.character(1:1e5)[1:5]` writes out all the strings; GNU R makes only the five.
 - `sum`, `mean`, `cumsum`, `var`, `rowsum`, `tapply`, `match`, `unique` and `pmax` still use one thread.
 
 ## Windows and macOS

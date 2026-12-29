@@ -28,6 +28,7 @@ use {
         },
     },
     heap::object::{Rcomplex, Sexp, SexpType, gp},
+    numeric::product as blocked,
     std::{
         cell::Cell,
         ffi::{CStr, c_char, c_int, c_void},
@@ -347,6 +348,63 @@ fn real_product(
         );
         return;
     }
+    if !blocked_product(product, symmetric, shape, x, y, z) {
+        plain_product(product, symmetric, shape, x, y, z);
+    }
+    settle_nans(product, shape, x, y, z);
+}
+
+/// Computes each NaN of a product again. The first NaN among `sum + left * right` is the one
+/// that lasts on the processor GNU R's loops were compiled for, left before right, which tells
+/// `NA` from `NaN`. A compiler may swap the operands, so this names the one that lasts.
+fn settle_nans(product: Product, shape: &Shape, x: &[f64], y: &[f64], z: &mut [f64]) {
+    // Arithmetic sets the quiet bit, which `NA` is stored without.
+    let quiet = |value: f64| f64::from_bits(value.to_bits() | 1 << 51);
+    let (rows, _, terms) = shape.dimensions(product);
+    for (index, entry) in z.iter_mut().enumerate() {
+        if !entry.is_nan() {
+            continue;
+        }
+        let (row, col) = (index % rows, index / rows);
+        let (x_start, x_step, y_start, y_step) = match product {
+            Product::Matrix => (row, shape.x_rows, col * shape.y_rows, 1),
+            Product::Cross => (row * shape.x_rows, 1, col * shape.y_rows, 1),
+            Product::TransposedCross => (row, shape.x_rows, col, shape.y_rows),
+        };
+        let mut sum = 0.0;
+        for term in 0..terms {
+            let (left, right) = (x[x_start + term * x_step], y[y_start + term * y_step]);
+            let added = if left.is_nan() {
+                quiet(left)
+            } else if right.is_nan() {
+                quiet(right)
+            } else {
+                left * right
+            };
+            sum = if added.is_nan() { added } else { sum + added };
+            if sum.is_nan() {
+                break;
+            }
+        }
+        *entry = sum;
+    }
+}
+
+/// The small products of [`real_product`], in the loops of reference BLAS.
+fn plain_product(
+    product: Product,
+    symmetric: bool,
+    shape: &Shape,
+    x: &[f64],
+    y: &[f64],
+    z: &mut [f64],
+) {
+    let Shape {
+        x_rows,
+        x_cols,
+        y_rows,
+        y_cols,
+    } = *shape;
     match product {
         // A single row makes each entry one dot product, summed in the order `dgemm` uses.
         Product::Matrix if x_rows == 1 => {
@@ -442,6 +500,48 @@ fn real_product(
             }
         }
     }
+}
+
+/// The large products of [`real_product`] in cache-sized blocks on every core, with the same bits.
+/// Returns `false` for a small one, where the plain loops are faster.
+fn blocked_product(
+    product: Product,
+    symmetric: bool,
+    shape: &Shape,
+    x: &[f64],
+    y: &[f64],
+    z: &mut [f64],
+) -> bool {
+    let (rows, cols, terms) = shape.dimensions(product);
+    // The plain loops of `crossprod` add one term at a time, those of the others whole columns.
+    let smallest = if product == Product::Cross {
+        10_000
+    } else {
+        250_000
+    };
+    if rows < 8 || cols < 4 || terms < 16 || rows * cols * terms < smallest {
+        return false;
+    }
+    let by_row = |values, rows| blocked::Operand {
+        values,
+        entry_step: 1,
+        term_step: rows,
+    };
+    let by_col = |values, rows| blocked::Operand {
+        values,
+        entry_step: rows,
+        term_step: 1,
+    };
+    let (left, right) = match product {
+        Product::Matrix => (by_row(x, shape.x_rows), by_col(y, shape.y_rows)),
+        Product::Cross => (by_col(x, shape.x_rows), by_col(y, shape.y_rows)),
+        Product::TransposedCross => (by_row(x, shape.x_rows), by_row(y, shape.y_rows)),
+    };
+    blocked::multiply(rows, terms, left, right, symmetric, z);
+    if symmetric {
+        mirror_upper(z, rows);
+    }
+    true
 }
 
 /// GNU R's `internal` loops: every entry is a long double total of the double (or C99 complex)

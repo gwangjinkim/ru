@@ -332,10 +332,11 @@ unsafe fn cdqrls(call: &NativeCall<'_>) -> R<Sexp> {
             length(y)
         )));
     }
+    // As in GNU R, the copies share their names, which a deep copy would write out.
     let qr = as_reals(x)?;
-    let qr = if qr == x { values::duplicate(x)? } else { qr };
-    let effects = values::duplicate(as_reals(y)?)?;
-    let residuals = values::duplicate(effects)?;
+    let qr = if qr == x { values::shallow_duplicate(x)? } else { qr };
+    let effects = values::shallow_duplicate(as_reals(y)?)?;
+    let residuals = values::shallow_duplicate(effects)?;
     for (value, name) in [(qr, "x"), (effects, "y")] {
         if values::reals(value).iter().any(|entry| !entry.is_finite()) {
             return Err(call.error(format!("NA/NaN/Inf in '{name}'")));
@@ -376,7 +377,7 @@ unsafe fn cdqrls(call: &NativeCall<'_>) -> R<Sexp> {
         let solved = values::alloc(SexpType::Real, rank * ny)?;
         let info = values::scalar_integer(0)?;
         linalg::dqrcf(&[qr, integer(n)?, size, qraux, effects, columns, solved, info])?;
-        let y_copy = values::duplicate(as_reals(y)?)?;
+        let y_copy = values::shallow_duplicate(as_reals(y)?)?;
         linalg::dqrrsd(&[qr, integer(n)?, size, qraux, y_copy, columns, residuals])?;
         let b = values::reals_mut(coefficients);
         let solved = values::reals(solved);

@@ -81,6 +81,7 @@
 58 crates/numeric/src/linpack.rs
 13 crates/numeric/src/long_double.rs
 5 crates/numeric/src/rmath.rs
+1 crates/numeric/src/product.rs
 2 crates/numeric/src/threads.rs
 9 crates/numeric/src/vector_math.rs
 2 crates/oracle/src/oracle.rs

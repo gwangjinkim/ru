@@ -32,6 +32,7 @@ pub mod c_format;
 pub mod fft;
 pub mod linpack;
 pub mod long_double;
+pub mod product;
 pub mod rmath;
 pub mod threads;
 pub mod vector_math;
