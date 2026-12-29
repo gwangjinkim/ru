@@ -273,7 +273,11 @@ The rest of the raw code, in order: connections, sorting, `utils.rs`, `arith.rs`
 - `crates/interp/src/envir.rs` 23 to 25: raw reads of closures and vectors next to raw callers, until `do_lapply` moves to handles.
 - `crates/interp/src/apply_results.rs` 3 to 4: raw reads of closures and vectors next to raw callers, until `do_lapply` moves to handles.
 - Extra arguments (`sapply(x, f, p = 3)`), calls of other closures, character results and `mapply` still make every call.
-- A `for` loop that calls a closure on `x[i]` makes every call too.
+
+## Calls inlined on vector elements
+
+- A closure is inlined on `x[i]` only when all its code lowers to unboxed steps: a call in it that is not inlined, or a character or list element, still makes every call.
+- An inlined closure from another environment than the calling body's enclosure cannot read its free variables.
 
 ## Windows and macOS
 

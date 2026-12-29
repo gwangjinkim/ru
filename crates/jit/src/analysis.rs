@@ -1053,6 +1053,16 @@ pub enum Action<'a> {
         broke: Option<usize>,
         dst: usize,
     },
+    /// `x[i]` or `x[[i]]` as [`Intrinsic::Element`], of a vector in a variable instead of a
+    /// register, for inlined calls, whose registers only hold unboxed values. An index out of
+    /// range hands the call to tier 0.
+    VariableElement {
+        dst: usize,
+        slot: usize,
+        vector: Ty,
+        index: usize,
+        result: Ty,
+    },
     /// The unboxed `then` where the logical `condition` is true and `otherwise` where it is
     /// false. An `NA` condition hands the instruction to tier 0, which raises `if`'s error.
     Select {
@@ -1276,6 +1286,9 @@ pub struct Plan<'a> {
     before: List<'a, Option<StateId>>,
     pub live: Live<'a>,
     pub slots: List<'a, Sexp>,
+    /// The first slot whose variable is looked up from the enclosure, past the activation's own
+    /// frame. All later ones are too, and only inlined calls read them.
+    pub outer: usize,
     /// By slot, the pc of a variable load ([`marks`]) of the variable, where a `Peek` of the
     /// same body records what it finds.
     pub loads: List<'a, Option<usize>>,
@@ -1396,6 +1409,17 @@ unsafe fn defaulted_formals(formals: Sexp, arena: Arena<'_>) -> Map<'_, Sexp, ()
 /// Registers past tier 0's for the values of inlined calls.
 const TEMPORARIES: usize = 32;
 
+/// How many variables that only its calls read a body gets slots for.
+const MOST_CALL_VARIABLES: usize = 24;
+
+/// The variables the calls of a body read: its own activation's, and those that functions defined
+/// beside it look up from the enclosure they share with it.
+#[derive(Default)]
+struct Reads {
+    own: SmallVec<[Sexp; 16]>,
+    outer: SmallVec<[Sexp; 16]>,
+}
+
 /// How deeply an inlined call may itself inline calls.
 const MAX_INLINE_DEPTH: usize = 3;
 
@@ -1442,6 +1466,17 @@ impl Lowering<'_> {
 
 /// The register of a callback argument inlined code must not read.
 const UNUSED: usize = usize::MAX;
+
+/// A formal of an inlined closure that was passed a vector stands for the variable holding it:
+/// this number plus the variable's slot, past every register.
+const FIRST_PASSED: usize = 1 << 32;
+
+/// The slot of the variable a formal of an inlined closure stands for, when it does.
+fn passed_slot(register: usize) -> Option<usize> {
+    (register != UNUSED)
+        .then(|| register.checked_sub(FIRST_PASSED))
+        .flatten()
+}
 
 /// Why a body is not compiled.
 #[derive(Clone, Copy, Debug)]
@@ -2188,9 +2223,20 @@ pub unsafe fn plan<'a>(
     frame: Frame,
     patient: bool,
     shared: bool,
+    current: &dyn Fn(Sexp, bool) -> Ty,
 ) -> Result<Plan<'a>, Refusal> {
     let budget = arena.0.alloc(Cell::new(FRAME_BUDGET));
-    plan_at(arena, code, frame, patient, shared, 0, budget, None)
+    plan_at(
+        arena,
+        code,
+        frame,
+        patient,
+        shared,
+        0,
+        budget,
+        None,
+        Some(current),
+    )
 }
 
 /// [`plan`] for a body `depth` inlined calls inside the one being compiled, whose `...` holds
@@ -2205,6 +2251,7 @@ unsafe fn plan_at<'a>(
     depth: usize,
     budget: &'a Cell<usize>,
     dots: Option<&'a [Sexp]>,
+    current: Option<&dyn Fn(Sexp, bool) -> Ty>,
 ) -> Result<Plan<'a>, Refusal> {
     let constants = code.cdr();
     let source = bytecode::compiled_from(code);
@@ -2230,6 +2277,8 @@ unsafe fn plan_at<'a>(
         feedback: values::ints(constants.element(FEEDBACK)),
         insts,
         slot_of: Map::with_hasher_in(FxBuildHasher, arena),
+        outer_of: Map::with_hasher_in(FxBuildHasher, arena),
+        outer: usize::MAX,
         slots: List::new_in(arena),
         loads: List::new_in(arena),
         speculated: Map::with_hasher_in(FxBuildHasher, arena),
@@ -2259,6 +2308,9 @@ unsafe fn plan_at<'a>(
         global,
     };
     builder.collect_slots(formals);
+    if let Some(current) = current {
+        builder.collect_call_variables(current);
+    }
     builder.states = States::new_in(arena, registers + TEMPORARIES, builder.slots.len());
     let (mut blocks, block_at, successors, loop_headers) = builder.blocks();
     let live = builder.liveness(&blocks, &successors);
@@ -2319,11 +2371,10 @@ unsafe fn plan_at<'a>(
         table.element(1)
     };
     let mut positions = List::with_capacity_in(builder.slots.len(), arena);
-    positions.extend(
-        builder.slots.iter().map(|&symbol| {
-            (0..values::length(names)).find(|&index| names.element(index) == symbol)
-        }),
-    );
+    positions.extend(builder.slots.iter().enumerate().map(|(slot, &symbol)| {
+        (0..values::length(names))
+            .find(|&index| slot < builder.outer && names.element(index) == symbol)
+    }));
     Ok(Plan {
         formals: values::length(formals),
         positions,
@@ -2337,6 +2388,7 @@ unsafe fn plan_at<'a>(
         before,
         live,
         slots: builder.slots,
+        outer: builder.outer,
         loads: builder.loads,
         registers,
         loops,
@@ -2510,6 +2562,10 @@ struct Builder<'a> {
     feedback: &'a [i32],
     insts: List<'a, Inst<'a>>,
     slot_of: Map<'a, Sexp, usize>,
+    /// The slots of the variables that closures from the enclosure read in inlined calls.
+    outer_of: Map<'a, Sexp, usize>,
+    /// [`Plan::outer`].
+    outer: usize,
     slots: List<'a, Sexp>,
     /// [`Plan::loads`].
     loads: List<'a, Option<usize>>,
@@ -2645,6 +2701,134 @@ impl<'a> Builder<'a> {
                 }
             }
             formal = formal.cdr();
+        }
+    }
+
+    /// Gives slots to the variables that only calls this body may inline read: in their
+    /// arguments, which tier 0 evaluates as promises, and in the bodies of functions defined
+    /// beside this one. No load recorded their types, so `current` tells what they hold now, for
+    /// this activation or, when its second argument is true, past the activation's own frame.
+    unsafe fn collect_call_variables(&mut self, current: &dyn Fn(Sexp, bool) -> Ty) {
+        self.outer = self.slots.len();
+        if self.global {
+            return;
+        }
+        let mut read = Reads::default();
+        for inst in &self.insts {
+            if matches!(inst.op, Op::CallGeneric | Op::CallRebinding) {
+                let call = self.constant(inst.operand(2));
+                self.call_variables(call, None, 0, &mut read);
+            }
+        }
+        let readable = |ty: Ty| {
+            ty.is_unboxed()
+                || ty.is_vector()
+                || ty.is_array()
+                || matches!(ty, Ty::IntSeq | Ty::DblSeq)
+        };
+        for symbol in read.own {
+            let known = self.slot_of.get(&symbol).copied();
+            if known.is_some_and(|slot| self.hints[slot] != Ty::Bottom) {
+                continue;
+            }
+            let ty = current(symbol, false);
+            if !readable(ty) {
+                continue;
+            }
+            match known {
+                Some(slot) if !bit(&self.modified, slot) && !bit(&self.uncopied, slot) => {
+                    self.hints[slot] = ty;
+                }
+                Some(_) => {}
+                // A name with a slot is no longer looked up as a function.
+                None if !self.locals.contains(&symbol)
+                    && resolve_function(symbol, self.enclosure).is_some() => {}
+                None => {
+                    self.slot_of.insert(symbol, self.slots.len());
+                    self.add_slot(symbol, ty);
+                }
+            }
+        }
+        self.outer = self.slots.len();
+        for symbol in read.outer {
+            let ty = current(symbol, true);
+            if readable(ty) {
+                self.outer_of.insert(symbol, self.slots.len());
+                self.add_slot(symbol, ty);
+            }
+        }
+    }
+
+    /// Adds a slot no instruction of the body names, whose variable holds a `ty` now.
+    fn add_slot(&mut self, symbol: Sexp, ty: Ty) {
+        self.slots.push(symbol);
+        self.loads.push(None);
+        self.hints.push(ty);
+        self.declared.push(Ty::Boxed);
+    }
+
+    /// Adds the variables that `expression` reads to `read`. `bound` are the names bound by the
+    /// function whose body it belongs to, or `None` for code of this activation.
+    unsafe fn call_variables(
+        &self,
+        expression: Sexp,
+        bound: Option<&[Sexp]>,
+        depth: usize,
+        read: &mut Reads,
+    ) {
+        let is_bound = |symbol: &Sexp| bound.is_some_and(|bound| bound.contains(symbol));
+        if expression.kind() == SexpType::Symbol {
+            let names = match bound {
+                Some(_) => &mut read.outer,
+                None => &mut read.own,
+            };
+            if !is_bound(&expression)
+                && !names.contains(&expression)
+                && names.len() < MOST_CALL_VARIABLES
+            {
+                names.push(expression);
+            }
+            return;
+        }
+        if expression.kind() != SexpType::Language {
+            return;
+        }
+        for (_, argument) in values::pairlist_items(expression.cdr()) {
+            if argument != values::missing_arg() && argument != values::symbols().dots {
+                self.call_variables(argument, bound, depth, read);
+            }
+        }
+        let head = expression.car();
+        if head.kind() != SexpType::Symbol
+            || depth > MAX_INLINE_DEPTH
+            || is_bound(&head)
+            || (bound.is_none() && self.bound_locally(head))
+        {
+            return;
+        }
+        // The variables of a function from another environment have no slots here.
+        let Some(function) = resolve_function(head, self.enclosure).map(|found| found.function)
+        else {
+            return;
+        };
+        if function.kind() != SexpType::Closure || function.tag() != self.enclosure {
+            return;
+        }
+        let body = bytecode::closure_body(function);
+        if let Some(bound) = bytecode::local_symbols(body, function.car()) {
+            let bound: SmallVec<[Sexp; 8]> = bound.into_iter().collect();
+            self.call_variables(body, Some(&bound), depth + 1, read);
+        }
+    }
+
+    /// The slot of the variable that inlined code, of a closure from `closed` or of this
+    /// activation, reads as `symbol`. A closure's variables are looked up past this activation's
+    /// own frame, which may bind the same name at any time (`assign(envir = parent.frame())`).
+    fn variable_slot(&self, closed: Option<Sexp>, symbol: Sexp) -> Option<usize> {
+        match closed {
+            None => self.slot_of.get(&symbol).copied(),
+            Some(env) if env == self.enclosure => self.outer_of.get(&symbol).copied(),
+            Some(_) => None,
         }
     }
 
@@ -4763,6 +4947,7 @@ impl<'a> Builder<'a> {
             self.depth + 1,
             self.budget,
             dots,
+            None,
         )
         .map_err(|Refusal(why)| why)?;
         // The targets an inlined call keeps for its `...` follow its formals, and only a call
@@ -4904,7 +5089,23 @@ impl<'a> Builder<'a> {
         let outer_conditional = std::mem::replace(&mut lowering.conditional, true);
         let mut scope: SmallVec<[usize; 4]> = SmallVec::with_capacity(args.len());
         for (_, expression) in &args {
-            let register = self.lower_expression(lowering, *expression, depth);
+            // A plain vector is passed as the variable that holds it, which nothing in the callee
+            // changes, and only for its elements.
+            let register = match self.lower_expression(lowering, *expression, depth) {
+                None if expression.kind() == SexpType::Symbol => {
+                    match lowering
+                        .scope
+                        .iter()
+                        .find(|(symbol, _)| symbol == expression)
+                    {
+                        Some(&(_, register)) => passed_slot(register).map(|_| register),
+                        None => self
+                            .vector_slot(lowering, *expression)
+                            .map(|slot| FIRST_PASSED + slot),
+                    }
+                }
+                register => register,
+            };
             match register {
                 Some(register) => scope.push(register),
                 None => {
@@ -4924,6 +5125,9 @@ impl<'a> Builder<'a> {
             .scope
             .iter()
             .map(|&(_, register)| {
+                if passed_slot(register).is_some() {
+                    return None;
+                }
                 lowering.state.registers[register]
                     .storage()
                     .map(|kind| (kind, false))
@@ -4979,11 +5183,10 @@ impl<'a> Builder<'a> {
                     .iter()
                     .find(|(symbol, _)| *symbol == expression)
                 {
-                    return (register != UNUSED).then_some(register);
+                    let unboxed = register != UNUSED && passed_slot(register).is_none();
+                    return unboxed.then_some(register);
                 }
-                if lowering.closed.is_some() {
-                    return None;
-                }
+                self.variable_slot(lowering.closed, expression)?;
                 // The steps read the variable whether or not R would evaluate this expression,
                 // which is right only while the read tells nobody. In an inlined body a read
                 // of a formal is what forces its promise, so the formal must be one R reads on
@@ -4994,6 +5197,7 @@ impl<'a> Builder<'a> {
                     .get(&expression)
                     .map_or(0, |&slot| lowering.state.slots[slot].status);
                 if self.depth > 0
+                    && lowering.closed.is_none()
                     && assigned != status::DIRTY
                     && let Some(position) = self.formal(expression)
                 {
@@ -5071,6 +5275,12 @@ impl<'a> Builder<'a> {
                 let name = base_builtin(function, head)?;
                 if name == "{" {
                     return self.lower_block(lowering, &args, depth);
+                }
+                if matches!(name, "[" | "[[")
+                    && let [vector, index] = args[..]
+                    && vector.kind() == SexpType::Symbol
+                {
+                    return self.lower_element(lowering, name, vector, index, depth);
                 }
                 let outer_conditional = lowering.conditional;
                 let registers = args
@@ -5174,6 +5384,57 @@ impl<'a> Builder<'a> {
         }
     }
 
+    /// Lowers `vector[index]` or `vector[[index]]` where `vector` is a variable of this
+    /// activation, or a formal of the closure being inlined that was passed one.
+    unsafe fn lower_element(
+        &mut self,
+        lowering: &mut Lowering<'a>,
+        name: &str,
+        vector: Sexp,
+        index: Sexp,
+        depth: usize,
+    ) -> Option<usize> {
+        let passed = lowering.scope.iter().find(|(symbol, _)| *symbol == vector);
+        let slot = match passed {
+            Some(&(_, register)) => passed_slot(register)?,
+            None => self.vector_slot(lowering, vector)?,
+        };
+        let index = self.lower_expression(lowering, index, depth)?;
+        let vector = lowering.state.slots[slot].ty;
+        let index_type = lowering.state.registers[index];
+        let (Intrinsic::Element, result) = intrinsic_for(name, &[vector, index_type])? else {
+            return None;
+        };
+        if !result.is_unboxed() {
+            return None;
+        }
+        let dst = lowering.temporary()?;
+        self.push_step(
+            lowering,
+            Action::VariableElement {
+                dst,
+                slot,
+                vector,
+                index,
+                result,
+            },
+        );
+        lowering.state.registers[dst] = result;
+        Some(dst)
+    }
+
+    /// The slot of a variable of this activation that holds a plain vector, loaded without
+    /// running any code. A formal of an inlined body is left out, because reading it forces the
+    /// promise it was passed.
+    unsafe fn vector_slot(&mut self, lowering: &mut Lowering<'a>, symbol: Sexp) -> Option<usize> {
+        if lowering.closed.is_none() && self.depth > 0 && self.formal(symbol).is_some() {
+            return None;
+        }
+        let slot = self.peek_slot(lowering, symbol, false)?;
+        let ty = lowering.state.slots[slot].ty;
+        (ty.is_vector() || ty.is_array() || matches!(ty, Ty::IntSeq | Ty::DblSeq)).then_some(slot)
+    }
+
     /// Lowers the statements of a `{` block in an inlined call. An assignment to a name binds
     /// the name in the inlined scope, because the frame it would write is the callee's own,
     /// which no code outside the inlined body can see before the call returns; later statements
@@ -5260,13 +5521,14 @@ impl<'a> Builder<'a> {
         symbol: Sexp,
         boxed: bool,
     ) -> Option<usize> {
-        let slot = *self.slot_of.get(&symbol)?;
-        if self.defaulted.contains_key(&symbol) {
+        let slot = self.variable_slot(lowering.closed, symbol)?;
+        let own = lowering.closed.is_none();
+        if own && self.defaulted.contains_key(&symbol) {
             return None;
         }
         let current = lowering.state.slots[slot];
         if current.may_be(status::NOT_LOADED) {
-            if self.lazy_formals && self.formal(symbol).is_some() {
+            if own && self.lazy_formals && self.formal(symbol).is_some() {
                 return None;
             }
             let ty = if current.may_be(status::LOADED) {

@@ -279,6 +279,9 @@ pub struct Layout {
     /// Tier 0's register count; the slot root cells follow.
     pub registers: usize,
     pub slots: Box<[Sexp]>,
+    /// The first slot whose variable is looked up past the activation's own frame, as all
+    /// later ones are.
+    pub outer: usize,
     /// Each slot's position in the code's slot table, which numbers a slot frame's variables,
     /// or `None` for a symbol the table does not number.
     pub frame: Box<[Option<usize>]>,
@@ -1422,9 +1425,12 @@ unsafe fn peek_variable(activation: &mut Activation, slot: i64) -> i32 {
             };
             let heap = heap();
             let empty = heap.known().empty_env;
+            let outer = slot as usize >= layout(activation).outer;
             let mut env = machine.env();
-            let mut local = true;
-            if env == values::nil() {
+            let mut local = !outer;
+            if outer {
+                env = machine.enclosure();
+            } else if env == values::nil() {
                 if let Some(frame_slot) = frame_slot(activation, machine, slot) {
                     let mut value = *frame_slot;
                     let promised = value.kind() == SexpType::Promise;

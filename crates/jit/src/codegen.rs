@@ -514,6 +514,7 @@ impl<'p> Translator<'p> {
         Layout {
             registers: plan.registers,
             slots: plan.slots.iter().copied().collect(),
+            outer: plan.outer,
             frame: self.frame.plan.positions.as_slice().into(),
             volatile: plan.volatile.iter().copied().collect(),
             hints: plan.slots.iter().map(|_| Cell::new(0)).collect(),
@@ -1276,6 +1277,16 @@ impl<'p> Translator<'p> {
                 let result = self.comparison(&before, arith, numeric, left, right);
                 self.builder.def_var(self.frame.integers[dst], result);
                 self.set_visible(&before, true);
+            }
+            Action::VariableElement {
+                dst,
+                slot,
+                vector,
+                index,
+                result,
+            } => {
+                let object = self.load_slot_cell(slot);
+                self.element(position, &before, object, vector, index, dst, result);
             }
             Action::Intrinsic {
                 intrinsic,
@@ -3445,6 +3456,128 @@ impl<'p> Translator<'p> {
         self.builder.ins().select(missing, na, flag)
     }
 
+    /// Reads one element of `vector`, an object of type `kind`, into register `dst`. An index out
+    /// of range hands the instruction to tier 0.
+    #[allow(clippy::too_many_arguments)]
+    fn element(
+        &mut self,
+        position: usize,
+        before: &StateRef<'p>,
+        vector: Value,
+        kind: Ty,
+        index_register: usize,
+        dst: usize,
+        result: Ty,
+    ) {
+        let sequence = matches!(kind, Ty::IntSeq | Ty::DblSeq);
+        let (length, first, step) = if sequence {
+            let (length, first, step) = self.sequence_info(vector, kind);
+            (Length::Double(length), Some(first), Some(step))
+        } else {
+            let length = self.builder.ins().load(I64, flags(), vector, LENGTH);
+            (Length::Integer(length), None, None)
+        };
+        let (index, in_range) = match before.registers[index_register] {
+            Ty::Int => {
+                let index = self.use_register(index_register, Ty::Int);
+                let index = self.builder.ins().sextend(I64, index);
+                let positive =
+                    self.builder
+                        .ins()
+                        .icmp_imm_s(IntCC::SignedGreaterThanOrEqual, index, 1);
+                let within = match length {
+                    Length::Integer(length) => {
+                        self.builder
+                            .ins()
+                            .icmp(IntCC::SignedLessThanOrEqual, index, length)
+                    }
+                    Length::Double(length) => {
+                        let position = self.builder.ins().fcvt_from_sint(F64, index);
+                        self.builder
+                            .ins()
+                            .fcmp(FloatCC::LessThanOrEqual, position, length)
+                    }
+                };
+                (index, self.builder.ins().band(positive, within))
+            }
+            _ => {
+                let index = self.use_register(index_register, Ty::Dbl);
+                let one = self.builder.ins().f64const(1.0);
+                let positive = self
+                    .builder
+                    .ins()
+                    .fcmp(FloatCC::GreaterThanOrEqual, index, one);
+                let within = match length {
+                    Length::Integer(length) => self.within_length(index, length, kind.is_array()),
+                    Length::Double(length) => {
+                        let one = self.builder.ins().f64const(1.0);
+                        let bound = self.builder.ins().fadd(length, one);
+                        self.builder.ins().fcmp(FloatCC::LessThan, index, bound)
+                    }
+                };
+                let in_range = self.builder.ins().band(positive, within);
+                // Only converted where it is in range, so the conversion cannot trap.
+                let safe = self.builder.ins().select(in_range, index, one);
+                (self.builder.ins().fcvt_to_sint(I64, safe), in_range)
+            }
+        };
+        let fast = self.builder.create_block();
+        let slow = self.builder.create_block();
+        let join = self.builder.create_block();
+        self.builder.ins().brif(in_range, fast, &[], slow, &[]);
+        self.builder.switch_to_block(fast);
+        let list = kind == Ty::List;
+        let width = if !list && matches!(result, Ty::Int | Ty::Lgl) {
+            4
+        } else {
+            8
+        };
+        let offset = self.builder.ins().iadd_imm_s(index, -1);
+        let scaled = self.builder.ins().imul_imm_s(offset, width);
+        let address = self.builder.ins().iadd(vector, scaled);
+        match result {
+            Ty::Int if let (Some(first), Some(step)) = (first, step) => {
+                let position = self.builder.ins().fcvt_from_sint(F64, offset);
+                let distance = self.builder.ins().fmul(position, step);
+                let number = self.builder.ins().fadd(first, distance);
+                let value = self.builder.ins().fcvt_to_sint_sat(I32, number);
+                self.builder.def_var(self.frame.integers[dst], value);
+            }
+            Ty::Dbl if let (Some(first), Some(step)) = (first, step) => {
+                let position = self.builder.ins().fcvt_from_sint(F64, offset);
+                let distance = self.builder.ins().fmul(position, step);
+                let value = self.builder.ins().fadd(first, distance);
+                self.builder.def_var(self.frame.doubles[dst], value);
+            }
+            // A list element speculated to be a scalar is checked, then unboxed; any
+            // other element hands the read to tier 0.
+            Ty::Int | Ty::Lgl | Ty::Dbl if list => {
+                let element = self.builder.ins().load(I64, flags(), address, DATA);
+                let fits = self.check(element, result);
+                self.hand_off_unless(position, before, fits);
+                let value = self.unbox(element, result);
+                self.def_register(dst, result, value);
+            }
+            Ty::Int | Ty::Lgl => {
+                let value = self.builder.ins().load(I32, flags(), address, DATA);
+                self.builder.def_var(self.frame.integers[dst], value);
+            }
+            Ty::Dbl => {
+                let value = self.builder.ins().load(F64, flags(), address, DATA);
+                self.builder.def_var(self.frame.doubles[dst], value);
+            }
+            _ => {
+                let value = self.builder.ins().load(I64, flags(), address, DATA);
+                self.store_register(dst, value);
+            }
+        }
+        self.builder.ins().jump(join, &[]);
+        self.builder.switch_to_block(slow);
+        self.builder.set_cold_block(slow);
+        self.hand_off(position, before);
+        self.builder.switch_to_block(join);
+    }
+
     unsafe fn intrinsic(
         &mut self,
         position: usize,
@@ -3462,116 +3595,7 @@ impl<'p> Translator<'p> {
         match intrinsic {
             Intrinsic::Element => {
                 let vector = self.load_register(args[0]);
-                let sequence = matches!(types[0], Ty::IntSeq | Ty::DblSeq);
-                let (length, first, step) = if sequence {
-                    let (length, first, step) = self.sequence_info(vector, types[0]);
-                    (Length::Double(length), Some(first), Some(step))
-                } else {
-                    let length = self.builder.ins().load(I64, flags(), vector, LENGTH);
-                    (Length::Integer(length), None, None)
-                };
-                let (index, in_range) = match types[1] {
-                    Ty::Int => {
-                        let index = self.use_register(args[1], Ty::Int);
-                        let index = self.builder.ins().sextend(I64, index);
-                        let positive = self.builder.ins().icmp_imm_s(
-                            IntCC::SignedGreaterThanOrEqual,
-                            index,
-                            1,
-                        );
-                        let within = match length {
-                            Length::Integer(length) => {
-                                self.builder
-                                    .ins()
-                                    .icmp(IntCC::SignedLessThanOrEqual, index, length)
-                            }
-                            Length::Double(length) => {
-                                let position = self.builder.ins().fcvt_from_sint(F64, index);
-                                self.builder
-                                    .ins()
-                                    .fcmp(FloatCC::LessThanOrEqual, position, length)
-                            }
-                        };
-                        (index, self.builder.ins().band(positive, within))
-                    }
-                    _ => {
-                        let index = self.use_register(args[1], Ty::Dbl);
-                        let one = self.builder.ins().f64const(1.0);
-                        let positive =
-                            self.builder
-                                .ins()
-                                .fcmp(FloatCC::GreaterThanOrEqual, index, one);
-                        let within = match length {
-                            Length::Integer(length) => {
-                                self.within_length(index, length, types[0].is_array())
-                            }
-                            Length::Double(length) => {
-                                let one = self.builder.ins().f64const(1.0);
-                                let bound = self.builder.ins().fadd(length, one);
-                                self.builder.ins().fcmp(FloatCC::LessThan, index, bound)
-                            }
-                        };
-                        let in_range = self.builder.ins().band(positive, within);
-                        // Only converted where it is in range, so the conversion cannot trap.
-                        let safe = self.builder.ins().select(in_range, index, one);
-                        (self.builder.ins().fcvt_to_sint(I64, safe), in_range)
-                    }
-                };
-                let fast = self.builder.create_block();
-                let slow = self.builder.create_block();
-                let join = self.builder.create_block();
-                self.builder.ins().brif(in_range, fast, &[], slow, &[]);
-                self.builder.switch_to_block(fast);
-                let list = types[0] == Ty::List;
-                let width = if !list && matches!(result, Ty::Int | Ty::Lgl) {
-                    4
-                } else {
-                    8
-                };
-                let offset = self.builder.ins().iadd_imm_s(index, -1);
-                let scaled = self.builder.ins().imul_imm_s(offset, width);
-                let address = self.builder.ins().iadd(vector, scaled);
-                match result {
-                    Ty::Int if let (Some(first), Some(step)) = (first, step) => {
-                        let position = self.builder.ins().fcvt_from_sint(F64, offset);
-                        let distance = self.builder.ins().fmul(position, step);
-                        let number = self.builder.ins().fadd(first, distance);
-                        let value = self.builder.ins().fcvt_to_sint_sat(I32, number);
-                        self.builder.def_var(self.frame.integers[dst], value);
-                    }
-                    Ty::Dbl if let (Some(first), Some(step)) = (first, step) => {
-                        let position = self.builder.ins().fcvt_from_sint(F64, offset);
-                        let distance = self.builder.ins().fmul(position, step);
-                        let value = self.builder.ins().fadd(first, distance);
-                        self.builder.def_var(self.frame.doubles[dst], value);
-                    }
-                    // A list element speculated to be a scalar is checked, then unboxed; any
-                    // other element hands the read to tier 0.
-                    Ty::Int | Ty::Lgl | Ty::Dbl if list => {
-                        let element = self.builder.ins().load(I64, flags(), address, DATA);
-                        let fits = self.check(element, result);
-                        self.hand_off_unless(position, before, fits);
-                        let value = self.unbox(element, result);
-                        self.def_register(dst, result, value);
-                    }
-                    Ty::Int | Ty::Lgl => {
-                        let value = self.builder.ins().load(I32, flags(), address, DATA);
-                        self.builder.def_var(self.frame.integers[dst], value);
-                    }
-                    Ty::Dbl => {
-                        let value = self.builder.ins().load(F64, flags(), address, DATA);
-                        self.builder.def_var(self.frame.doubles[dst], value);
-                    }
-                    _ => {
-                        let value = self.builder.ins().load(I64, flags(), address, DATA);
-                        self.store_register(dst, value);
-                    }
-                }
-                self.builder.ins().jump(join, &[]);
-                self.builder.switch_to_block(slow);
-                self.builder.set_cold_block(slow);
-                self.hand_off(position, before);
-                self.builder.switch_to_block(join);
+                self.element(position, before, vector, types[0], args[1], dst, result);
             }
             Intrinsic::MatrixElement => {
                 let vector = self.load_register(args[0]);

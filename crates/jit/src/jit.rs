@@ -1082,6 +1082,40 @@ unsafe fn compile<'a>(
     compiled
 }
 
+/// The type of what `symbol` holds for the running activation, or past its own frame if `outer`, or `Bottom` when reading it could
+/// run code.
+unsafe fn visible_type(machine: &Machine<'_>, symbol: Sexp, outer: bool) -> analysis::Ty {
+    unsafe {
+        let settled = |mut value: Sexp| {
+            if value.kind() == SexpType::Promise {
+                value = value.car();
+            }
+            if value == values::unbound() || value == values::missing_arg() {
+                return analysis::Ty::Bottom;
+            }
+            analysis::constant_type(value)
+        };
+        if !outer && let Some(slot) = machine.slot_of(symbol) {
+            return settled(*slot);
+        }
+        let heap = heap();
+        let mut env = match machine.env() {
+            env if outer || env == values::nil() => machine.enclosure(),
+            env => env,
+        };
+        while env != heap.known().empty_env && env != values::nil() {
+            if let Some(cell) = heap.frame_cell(env, symbol) {
+                if cell.has_gp(gp::ACTIVE_BINDING) {
+                    return analysis::Ty::Bottom;
+                }
+                return settled(cell.cdr());
+            }
+            env = env.enclosure();
+        }
+        analysis::Ty::Bottom
+    }
+}
+
 unsafe fn compile_in<'a>(
     arena: &Bump,
     machine: &Machine<'_>,
@@ -1122,6 +1156,7 @@ unsafe fn compile_in<'a>(
             },
             patient,
             state >= 0 && state & runtime::SHARED != 0,
+            &|symbol, outer| visible_type(machine, symbol, outer),
         )?;
         let planned = started.elapsed();
         // Entering a body with loops at the top or at a loop costs about the same, so what
