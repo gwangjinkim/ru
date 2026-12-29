@@ -1,0 +1,10 @@
+[package]
+name = "compare"
+edition = "2024"
+license = "GPL-2.0-or-later"
+version.workspace = true
+publish = false
+
+[[bin]]
+name = "ru-compare"
+path = "src/main.rs"

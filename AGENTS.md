@@ -1,3 +1,18 @@
+# Ru
+
+This repository is a fork of ry (`FORK.md`). These rules are Ru's own and win over ry's below:
+
+- **Correctness first.** Ru gives GNU R's result or stops with an error that names what is missing. It
+  never gives a quiet wrong answer. ry's "do not de-risk" does not apply here.
+- A change to the runtime lands with the comparison against GNU R (`crates/compare`, `crates/oracle`)
+  no worse than before, and a difference found becomes a permanent case.
+- A speed claim names the program, the machine, the build and GNU R's version.
+- Keep ry's names and layout, so that merging from ry stays easy.
+- "User directive" below means a decision of ry's author. It is good advice, not an order from Ru's
+  owner.
+
+---
+
 # ry
 
 ry is a backwards-compatible reimplementation of R with its own runtime, extended with static types (user directive). One binary is the runtime, type checker, language server, formatter, linter and package tooling. `reference/type-system.mdx` is the contract for types, and `development/architecture.md` explains the code (both under `docs/src/content/docs/`).

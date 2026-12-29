@@ -1,3 +1,14 @@
+# Ru
+
+**R, exactly as it is, only faster.** Ru is a fork of [ry](https://github.com/felix-andreas/ry) by
+Felix Andreas and contributors, who wrote the runtime it is built on. Its aim is to give the same
+results as GNU R on every program, to prove that in the open, and to be much faster.
+
+[FORK.md](FORK.md) says what Ru adds, how the two projects relate, and under which licence. The rest
+of this page is ry's own.
+
+---
+
 <div align="center">
 
 <img src="docs/public/logo.svg" alt="" height="96">
