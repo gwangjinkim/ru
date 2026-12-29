@@ -29,6 +29,111 @@ enum Repr {
 /// Guard bits kept below an aligned significand, enough for a correctly rounded sum.
 const GUARD: u32 = 62;
 
+/// `ln 2` to 64 bits, `LN_2 * 2^-64`, and what it leaves out.
+const LN_2: u64 = 0xb172_17f7_d1cf_79ac;
+const LN_2_REST: f64 = -1.145_835_272_679_873_3e-20;
+
+/// The exponential and logarithms, which C's `expl`, `logl` and `log1pl` round to within about a
+/// unit of the 64th bit. So do these, which leaves the double they are rounded to the same.
+impl LongDouble {
+    fn times_two_to(self, power: i32) -> LongDouble {
+        match self.0 {
+            Repr::Finite {
+                negative,
+                significand,
+                exponent,
+            } if significand != 0 => LongDouble(Repr::Finite {
+                negative,
+                significand,
+                exponent: exponent + power,
+            }),
+            _ => self,
+        }
+    }
+
+    pub fn exp(self) -> LongDouble {
+        let value = self.to_f64();
+        if value.is_nan() || value == f64::INFINITY {
+            return self;
+        }
+        // The range of `long double`: C's `expl` underflows and overflows past it.
+        if value < -11_400.0 {
+            return LongDouble::ZERO;
+        }
+        if value > 11_357.0 {
+            return LongDouble::from(f64::INFINITY);
+        }
+        let turns = (value / std::f64::consts::LN_2).round();
+        let ln_2 = LongDouble(Repr::Finite {
+            negative: false,
+            significand: LN_2,
+            exponent: -64,
+        });
+        let turns_exact = LongDouble::from(turns);
+        let rest = self - turns_exact * ln_2 - LongDouble::from(turns * LN_2_REST);
+        // The terms of the series fall below 2^-70 for |r| < 0.35.
+        let one = LongDouble::from(1.0);
+        let mut sum = one;
+        for index in (1..=20).rev() {
+            sum = one + rest * sum / LongDouble::from(f64::from(index));
+        }
+        sum.times_two_to(turns as i32)
+    }
+
+    pub fn ln(self) -> LongDouble {
+        let value = self.to_f64();
+        if value.is_nan() || value < 0.0 {
+            return LongDouble::from(f64::NAN);
+        }
+        let Repr::Finite {
+            significand,
+            exponent,
+            ..
+        } = self.0
+        else {
+            return self;
+        };
+        if significand == 0 {
+            return LongDouble::from(f64::NEG_INFINITY);
+        }
+        // `2 atanh((m - 1) / (m + 1))` keeps every digit for a significand near one, where the
+        // logarithm itself is small. The significand is taken from [0.7, 1.42) for that.
+        let mut power = exponent + 63;
+        if self.times_two_to(-power).to_f64() > std::f64::consts::SQRT_2 {
+            power += 1;
+        }
+        let scaled = self.times_two_to(-power);
+        let one = LongDouble::from(1.0);
+        let ratio = (scaled - one) / (scaled + one);
+        let square = ratio * ratio;
+        let mut sum = LongDouble::ZERO;
+        for index in (0..=14).rev() {
+            sum = one / LongDouble::from(f64::from(2 * index + 1)) + square * sum;
+        }
+        let small = ratio * sum * LongDouble::from(2.0);
+        let ln_2 = LongDouble(Repr::Finite {
+            negative: false,
+            significand: LN_2,
+            exponent: -64,
+        });
+        let turns = f64::from(power);
+        LongDouble::from(turns) * ln_2 + (LongDouble::from(turns * LN_2_REST) + small)
+    }
+
+    /// `ln(1 - self)`, C's `log1pl(-x)`.
+    pub fn ln_of_complement(self) -> LongDouble {
+        let one = LongDouble::from(1.0);
+        if self.to_f64().abs() > 1e-3 {
+            return (one - self).ln();
+        }
+        let mut sum = LongDouble::ZERO;
+        for index in (1..=9).rev() {
+            sum = one / LongDouble::from(f64::from(index)) + self * sum;
+        }
+        LongDouble::ZERO - self * sum
+    }
+}
+
 impl LongDouble {
     pub const ZERO: LongDouble = LongDouble(Repr::Finite {
         negative: false,

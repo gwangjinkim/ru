@@ -1757,6 +1757,7 @@ fn option_name(cell: Gc<'_, Pairlist>) -> Option<Gc<'_, Chars>> {
 /// Removes every option, for a start that sets them again from the C-level defaults.
 pub(crate) unsafe fn clear_options() -> R<()> {
     interp().product_options = crate::linalg::ProductOptions::default();
+    interp().check_bounds = false;
     handles::with(|context| set_options(context, handles::null()))
 }
 
@@ -1827,6 +1828,9 @@ fn set_option<'s>(
             if depth > 0 {
                 interp().max_depth = depth.min(500_000) as u32;
             }
+        }
+        b"check.bounds" => {
+            interp().check_bounds = handles::logical_scalar(context, value) == 1;
         }
         name @ (b"matprod" | b"ry.blas") => {
             let choice = handles::first_string(context, value).map(Cow::into_owned);

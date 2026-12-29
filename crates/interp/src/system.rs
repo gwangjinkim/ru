@@ -2283,7 +2283,7 @@ unsafe fn require_posixlt(value: Sexp, checks: PosixltChecks) -> R<Sexp> {
 
 /// The instants a POSIXlt's wall-clock fields name in the zone `tz`.
 fn posixlt_instants<'s>(context: &mut Cx<'s>, list: Local<'s, List>, tz: &str) -> R<Vec<f64>> {
-    let mut seconds = posixlt_seconds(context, list)?;
+    let mut seconds = posixlt_seconds(context, list, Precision::Fractional)?;
     let zone = resolve_zone(tz);
     // GNU R converts UTC and GMT itself rather than through `mktime`, which ignores `isdst`.
     let name = if tz.is_empty() {
@@ -2375,8 +2375,20 @@ impl<'s> Column<'s> {
     }
 }
 
+/// Whether an instant keeps the fraction of its second. Next to the seconds since the epoch a
+/// fraction has only about six digits left, so a caller that returns it adds it itself.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Precision {
+    Fractional,
+    WholeSeconds,
+}
+
 /// A POSIXlt's wall-clock fields as seconds since the epoch read as UTC.
-fn posixlt_seconds<'s>(context: &mut Cx<'s>, list: Local<'s, List>) -> R<Vec<f64>> {
+fn posixlt_seconds<'s>(
+    context: &mut Cx<'s>,
+    list: Local<'s, List>,
+    precision: Precision,
+) -> R<Vec<f64>> {
     // `wday` and `yday` are derived, so only formatting needs them present.
     require_nonempty_components(context, list, [0, 1, 2, 3, 4, 5, 8].into_iter())?;
     let mut columns = [Column::Missing; 6];
@@ -2408,6 +2420,10 @@ fn posixlt_seconds<'s>(context: &mut Cx<'s>, list: Local<'s, List>) -> R<Vec<f64
             seconds.push(NA_REAL);
             continue;
         }
+        let second = match precision {
+            Precision::Fractional => second,
+            Precision::WholeSeconds => second.floor(),
+        };
         let total_months = year as i64 * 12 + month as i64;
         let year = 1900 + total_months.div_euclid(12);
         let month = total_months.rem_euclid(12) + 1;
@@ -2477,7 +2493,7 @@ unsafe fn balance_posixlt(list: Sexp, fill_only: bool, classed: bool) -> R<Sexp>
         let mut wall = handles::with(|context| {
             let list = handles::adopt(context, list);
             let list = posixlt_list(context, list, WHOLE_POSIXLT)?;
-            posixlt_seconds(context, list)
+            posixlt_seconds(context, list, Precision::WholeSeconds)
         })?;
         let seconds = list.element(0);
         let leap: Vec<bool> = (0..wall.len())
@@ -2491,8 +2507,11 @@ unsafe fn balance_posixlt(list: Sexp, fill_only: bool, classed: bool) -> R<Sexp>
         }
         let full = posixlt_from_seconds(&wall, "UTC")?;
         crate::heap().root(full);
-        for (second, &leap) in values::reals_mut(full.element(0)).iter_mut().zip(&leap) {
-            *second += f64::from(u8::from(leap));
+        for (position, second) in values::reals_mut(full.element(0)).iter_mut().enumerate() {
+            if wall[position].is_finite() {
+                let given = crate::arith::real_at(seconds, position % length(seconds));
+                *second += f64::from(u8::from(leap[position])) + (given - given.floor());
+            }
         }
         let exists = |position: usize| values::ints(full.element(1))[position] != NA_INTEGER;
         for (field, missing) in [(8, -1), (10, NA_INTEGER)] {
@@ -2644,7 +2663,7 @@ fn do_format_posixlt<'s>(context: &mut Cx<'s>, arguments: &Args<'_, 's>) -> R<Lo
     let formats = arguments.value(1);
     let list = posixlt_list(context, arguments.value(0), WHOLE_POSIXLT)?;
     require_nonempty_components(context, list, 0..list.len())?;
-    let seconds = posixlt_seconds(context, list)?;
+    let seconds = posixlt_seconds(context, list, Precision::Fractional)?;
     let format_count = handles::length(context, formats);
     let Some(formats) = handles::dense::<Str>(context, formats)?.filter(|_| format_count > 0)
     else {
@@ -3465,7 +3484,7 @@ fn do_posixlt_to_date<'s>(context: &mut Cx<'s>, arguments: &Args<'_, 's>) -> R<L
         zoned: false,
     };
     let list = posixlt_list(context, arguments.value(0), checks)?;
-    let seconds = posixlt_seconds(context, list)?;
+    let seconds = posixlt_seconds(context, list, Precision::Fractional)?;
     let second_column = Column::of(context, list, 0)?;
     let mut result = context.alloc::<Real>(seconds.len())?;
     for (index, &value) in seconds.iter().enumerate() {

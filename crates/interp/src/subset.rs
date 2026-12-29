@@ -4838,6 +4838,14 @@ fn grow_as<'s, T: Growable>(
     grow_in_caller(context, vector, owned, new_length, final_step, true)
 }
 
+#[cold]
+fn warn_about_growth(context: &mut Cx<'_>, from: usize, to: usize) -> R<()> {
+    crate::conditions::warn(
+        context,
+        format!("assignment outside vector/list limits (extending from {from} to {to})"),
+    )
+}
+
 /// [`grow_as`] compiled into its caller, which an append is hot enough to want. `pad` is false
 /// when the caller stores every new element itself.
 #[inline(always)]
@@ -4850,6 +4858,9 @@ fn grow_in_caller<'s, T: Growable>(
     pad: bool,
 ) -> R<Grown<'s, T>> {
     let count = vector.len();
+    if interp().check_bounds {
+        warn_about_growth(context, count, new_length)?;
+    }
     let mut owned = match owned {
         Some(mut owned) => {
             // A full vector fails the header test, which spares it the call.
@@ -5827,6 +5838,9 @@ where
     Local<'s>: Pointer<T::Element>,
 {
     let count = vector.len();
+    if interp().check_bounds {
+        warn_about_growth(context, count, count + 1)?;
+    }
     let mut result = handles::alloc_with_room::<T>(context, count + 1)?;
     handles::copy_prefix(context, vector, &mut result, count)?;
     result.set(context, count, value);

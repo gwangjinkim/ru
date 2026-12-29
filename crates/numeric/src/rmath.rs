@@ -137,8 +137,14 @@
 // `do ... while (a > b)` they follow does; `a <= b` would loop forever.
 #![allow(clippy::neg_cmp_op_on_partial_ord)]
 
+mod noncentral;
+
+pub use noncentral::{dnbeta, dnchisq, pnbeta, pnchisq, pnt, qnbeta, qnchisq};
+
 use {
-    crate::{c_format::format_g, r_at_least, r_at_least_release, vector_math},
+    crate::{
+        c_format::format_g, long_double::LongDouble, r_at_least, r_at_least_release, vector_math,
+    },
     rustc_hash::FxHashMap,
     std::{cell::RefCell, ffi::c_int, rc::Rc},
 };
@@ -7308,13 +7314,14 @@ pub fn dhyper(x: f64, r: f64, b: f64, n: f64, log: bool) -> f64 {
 /// `phyper(x) / dhyper(x)` in the lower tail, for `x (NR + NB) <= n NR`.
 fn pdhyper(x: f64, nr: f64, nb: f64, n: f64, log: bool) -> f64 {
     let mut x = x;
-    let mut sum = 0.0;
-    let mut term = 1.0;
-    while x > 0.0 && term >= DBL_EPSILON * sum {
-        term *= x * (nb - n + x) / (n + 1.0 - x) / (nr + 1.0 - x);
-        sum += term;
+    let mut sum = LongDouble::ZERO;
+    let mut term = LongDouble::from(1.0);
+    while x > 0.0 && term >= LongDouble::from(DBL_EPSILON) * sum {
+        term = term * LongDouble::from(x * (nb - n + x) / (n + 1.0 - x) / (nr + 1.0 - x));
+        sum = sum + term;
         x -= 1.0;
     }
+    let sum = sum.to_f64();
     if log { sum.ln_1p() } else { 1.0 + sum }
 }
 
@@ -7804,485 +7811,6 @@ pub fn qf(p: f64, df1: f64, df2: f64, lower: bool, log: bool) -> f64 {
     if value.is_nan() { f64::NAN } else { value }
 }
 
-/// The noncentral chi-squared density, the Poisson mixture `sum_i w_i(ncp / 2) f(x; df + 2i)`
-/// of central chi-squared densities (Johnson, Kotz and Balakrishnan (1995), chapter 29).
-/// Neighbouring terms have the ratio `(x ncp / 2) / ((i + 1)(df + 2i))`, which falls as `i`
-/// grows, so the terms rise to a single largest one at the ceiling of the root of
-/// `2i^2 + (df + 2) i + df - x ncp / 2 = 0` and fall geometrically on both sides of it. The sum
-/// starts there and runs outward relative to that term, whose size enters once at the end, on
-/// the log scale when it underflows. Where the peak lies beyond 1e10, the density is Patnaik's
-/// (1949) scaled central chi-squared with the same mean and variance.
-pub fn dnchisq(x: f64, df: f64, ncp: f64, log: bool) -> f64 {
-    if x.is_nan() || df.is_nan() || ncp.is_nan() {
-        return x + df + ncp;
-    }
-    if !finite(df) || !finite(ncp) || ncp < 0.0 || df < 0.0 {
-        return f64::NAN;
-    }
-    if x < 0.0 {
-        return d0(log);
-    }
-    if x == 0.0 && df < 2.0 {
-        return f64::INFINITY;
-    }
-    if ncp == 0.0 {
-        return if df > 0.0 {
-            dchisq(x, df, log)
-        } else {
-            d0(log)
-        };
-    }
-    if x == f64::INFINITY {
-        return d0(log);
-    }
-    let half_ncp = 0.5 * ncp;
-    let product = x * half_ncp;
-    let root = (-(2.0 + df) + ((2.0 - df) * (2.0 - df) + 4.0 * ncp * x).sqrt()) / 4.0;
-    // Past this many terms on each side of the peak the outward sum costs too much, and the
-    // two-moment approximation is already within about `1 / sqrt(root)` relative.
-    if !(root <= 1e10) {
-        let mean = df + ncp;
-        let ratio = (mean + ncp) / mean;
-        let density = dchisq(x / ratio, mean / ratio, log);
-        return if log {
-            density - ratio.ln()
-        } else {
-            density / ratio
-        };
-    }
-    let peak = root.ceil().max(0.0);
-    let peak_df = df + 2.0 * peak;
-    // A remaining tail below this share of the sum cannot change it.
-    let tolerance = f64::EPSILON / 4.0;
-    let mut sum = 1.0;
-    let (mut term, mut index, mut degrees) = (1.0, peak, peak_df);
-    loop {
-        index += 1.0;
-        let ratio = product / (index * degrees);
-        degrees += 2.0;
-        term *= ratio;
-        sum += term;
-        if ratio < 1.0 && term * ratio <= (1.0 - ratio) * tolerance * sum {
-            break;
-        }
-    }
-    (term, index, degrees) = (1.0, peak, peak_df);
-    while index > 0.0 {
-        let ratio = index * (degrees - 2.0) / product;
-        index -= 1.0;
-        degrees -= 2.0;
-        term *= ratio;
-        sum += term;
-        if ratio < 1.0 && term * ratio <= (1.0 - ratio) * tolerance * sum {
-            break;
-        }
-    }
-    if !log {
-        let peak_term = dpois_raw(peak, half_ncp, false) * dchisq(x, peak_df, false);
-        if peak_term >= DBL_MIN {
-            return peak_term * sum;
-        }
-    }
-    let log_density = dpois_raw(peak, half_ncp, true) + dchisq(x, peak_df, true) + sum.ln();
-    d_exp(log_density, log)
-}
-
-/// The noncentral chi-squared distribution function, the Poisson mixture
-/// `sum_k w_k(ncp / 2) P(df / 2 + k, x / 2)` of regularized lower incomplete gamma functions
-/// (Johnson, Kotz and Balakrishnan (1995), chapter 29). Neighbouring components differ by
-/// `P(s, y) - P(s + 1, y) = y^s e^-y / Gamma(s + 1)`, the Poisson density at a real `s`, so
-/// the mixture is summed as `poisson_mixture_tails` describes.
-pub fn pnchisq(x: f64, df: f64, ncp: f64, lower: bool, log: bool) -> f64 {
-    if x.is_nan() || df.is_nan() || ncp.is_nan() {
-        return x + df + ncp;
-    }
-    if !finite(df) || !finite(ncp) || df < 0.0 || ncp < 0.0 {
-        return f64::NAN;
-    }
-    let rate = ncp / 2.0;
-    if x < 0.0 || (x == 0.0 && df > 0.0) {
-        return dt0(lower, log);
-    }
-    if x == 0.0 {
-        // With no degrees of freedom the first component is an atom at zero.
-        return match (lower, log) {
-            (true, _) => d_exp(-rate, log),
-            (false, true) => log1_exp(-rate),
-            (false, false) => -(-rate).exp_m1(),
-        };
-    }
-    if x == f64::INFINITY {
-        return dt1(lower, log);
-    }
-    let mode = rate.floor();
-    if mode > i32::MAX as f64 {
-        precision_warning("pnchisq");
-        return f64::NAN;
-    }
-    let half = x / 2.0;
-    let shape = df / 2.0 + mode;
-    let log_half = half.ln();
-    let (lower_sum, upper_sum) = poisson_mixture_tails(
-        rate,
-        mode,
-        (
-            pgamma(half, shape, 1.0, true, false),
-            pgamma(half, shape, 1.0, false, false),
-        ),
-        dpois_raw(shape, half, true),
-        |index| log_half - (df / 2.0 + index + 1.0).ln(),
-    );
-    // A lower tail below the double range underflows in the linear sum; on the log scale it
-    // is summed term by term, each component's log probability coming straight from pgamma.
-    if lower && log && lower_sum < 1e-280 {
-        let mut total = f64::NEG_INFINITY;
-        let mut index = 0.0;
-        while index < 1e6 {
-            let term =
-                dpois_raw(index, rate, true) + pgamma(half, df / 2.0 + index, 1.0, true, true);
-            total = logspace_add(total, term);
-            // Past the Poisson mode the terms only shrink, so one far below the total ends it.
-            if index > rate && term < total - 40.0 {
-                break;
-            }
-            index += 1.0;
-        }
-        return total;
-    }
-    mixture_tail(lower_sum, upper_sum, lower, log)
-}
-
-/// Both tails of a Poisson mixture `sum_k w_k(rate) F_k` whose component distribution functions
-/// fall by `F_k - F_(k+1) = g_k`, given the tails of `F_mode` at the Poisson mode, `ln g_mode`, and
-/// `ln(g_(k+1) / g_k)` as `log_ratio(k)`: Lenth's (1987) AS 226 summation, with the remainders
-/// bounded by the Poisson tails as in Frick (1990) AS R84.
-///
-/// The sum runs outward from the mode, where the weights are largest. A tail's recurrence subtracts
-/// in one direction, but its rounding error there stays below that of the mode's term, which is a
-/// fixed share of the sum, so both tails are summed directly instead of one being the other's
-/// complement, and a small tail keeps its relative accuracy. The weights beyond index `k` sum to at
-/// most `w_(k+1) / (1 - rate / (k + 2))`, and those below it to at most `w_(k-1) / (1 - (k - 1) /
-/// rate)`; a component's tail lies in [0, 1] and only grows away from the mode on the bounded side.
-fn poisson_mixture_tails(
-    rate: f64,
-    mode: f64,
-    (start_lower, start_upper): (f64, f64),
-    start_log_step: f64,
-    log_ratio: impl Fn(f64) -> f64,
-) -> (f64, f64) {
-    let tolerance = DBL_EPSILON / 4.0;
-    let start_weight = dpois_raw(mode, rate, false);
-    let mut lower_sum = start_weight * start_lower;
-    let mut upper_sum = start_weight * start_upper;
-
-    let (mut index, mut weight, mut log_step) = (mode, start_weight, start_log_step);
-    let (mut lower_part, mut upper_part) = (start_lower, start_upper);
-    while index > 0.0 {
-        log_step -= log_ratio(index - 1.0);
-        let step = log_step.exp();
-        lower_part = (lower_part + step).min(1.0);
-        upper_part = (upper_part - step).max(0.0);
-        weight *= index / rate;
-        index -= 1.0;
-        lower_sum += weight * lower_part;
-        upper_sum += weight * upper_part;
-        let remainder = if index == 0.0 {
-            0.0
-        } else {
-            weight * (index / rate) / (1.0 - (index - 1.0) / rate)
-        };
-        if weight == 0.0
-            || (remainder <= tolerance * lower_sum
-                && upper_part * remainder <= tolerance * upper_sum)
-        {
-            break;
-        }
-    }
-
-    let (mut index, mut weight, mut log_step) = (mode, start_weight, start_log_step);
-    let (mut lower_part, mut upper_part) = (start_lower, start_upper);
-    loop {
-        let step = log_step.exp();
-        lower_part = (lower_part - step).max(0.0);
-        upper_part = (upper_part + step).min(1.0);
-        log_step += log_ratio(index);
-        weight *= rate / (index + 1.0);
-        index += 1.0;
-        lower_sum += weight * lower_part;
-        upper_sum += weight * upper_part;
-        let remainder = weight * (rate / (index + 1.0)) / (1.0 - rate / (index + 2.0));
-        if weight == 0.0
-            || (lower_part * remainder <= tolerance * lower_sum
-                && remainder <= tolerance * upper_sum)
-        {
-            break;
-        }
-    }
-    (lower_sum, upper_sum)
-}
-
-/// The requested tail and scale from both tails of a mixture. A log probability near zero
-/// comes from the other tail, which keeps the digits the direct one has lost.
-fn mixture_tail(lower_sum: f64, upper_sum: f64, lower: bool, log: bool) -> f64 {
-    // The Poisson weights that were summed fall short of 1 by rounding and by the truncated
-    // remainder, so the tails are scaled by their total. Without that, a mixture whose every
-    // component is exactly 1 would come out a few units in the last place below 1.
-    let total = lower_sum + upper_sum;
-    let (lower_sum, upper_sum) = if total > 0.0 {
-        (lower_sum / total, upper_sum / total)
-    } else {
-        (lower_sum, upper_sum)
-    };
-    let (direct, other) = if lower {
-        (lower_sum, upper_sum)
-    } else {
-        (upper_sum, lower_sum)
-    };
-    if !log {
-        direct.min(1.0)
-    } else if direct > 0.5 {
-        (-other).ln_1p()
-    } else {
-        direct.ln()
-    }
-}
-
-/// The quantile of the noncentral chi-squared distribution, by bisection on the distribution
-/// function. The search starts from Patnaik's (1949) approximation, which matches the first
-/// two moments with a scaled central chi-squared, `c * chi2(nu)` with
-/// `c = (df + 2 ncp) / (df + ncp)` and `nu = (df + ncp)^2 / (df + 2 ncp)`, and widens a
-/// bracket around it by doubling or halving.
-pub fn qnchisq(p: f64, df: f64, ncp: f64, lower: bool, log: bool) -> f64 {
-    if p.is_nan() || df.is_nan() || ncp.is_nan() {
-        return p + df + ncp;
-    }
-    if !finite(df) || !finite(ncp) || df < 0.0 || ncp < 0.0 || (df == 0.0 && ncp == 0.0) {
-        return f64::NAN;
-    }
-    if let Some(boundary) = q_p01_boundaries(p, lower, log, 0.0, f64::INFINITY) {
-        return boundary;
-    }
-    let below_root = |x: f64| {
-        let value = pnchisq(x, df, ncp, lower, log);
-        if lower { value < p } else { value > p }
-    };
-    let scale = (df + 2.0 * ncp) / (df + ncp);
-    let shape = (df + ncp) * (df + ncp) / (df + 2.0 * ncp);
-    let mut start = scale * qchisq(p, shape, lower, log);
-    if !(start > 0.0 && start.is_finite()) {
-        start = (df + ncp).max(1.0);
-    }
-    let (mut low, mut high);
-    if below_root(start) {
-        low = start;
-        high = 2.0 * start;
-        while below_root(high) {
-            low = high;
-            high *= 2.0;
-            if high == f64::INFINITY {
-                return f64::INFINITY;
-            }
-        }
-    } else {
-        high = start;
-        low = 0.5 * start;
-        // With df = 0 the distribution has an atom at zero, so the bracket may close on it.
-        while !below_root(low) {
-            high = low;
-            low *= 0.5;
-            if low < DBL_MIN {
-                return 0.0;
-            }
-        }
-    }
-    // GNU R stops at a relative accuracy of about 1e-13, and its own tests compare round trips
-    // with all.equal, which leaves exact matches out of the mean: a quantile that is exact more
-    // often than GNU's shifts that mean, so the search stops at the same accuracy.
-    bisect(low, high, 1e-13, below_root)
-}
-
-/// The density of the noncentral beta distribution, the Poisson mixture
-/// `sum_k w_k(ncp / 2) dbeta(x; a + k, b)` (Johnson, Kotz and Balakrishnan (1995), chapter
-/// 30). Consecutive terms have the ratio `r(k) = (ncp / 2) x (a + b + k) / ((k + 1)(a + k))`,
-/// which decreases in `k`, so the largest term sits where `r(k) = 1`, a quadratic in `k`. The
-/// sum runs outward from there in both directions, and because the ratios keep shrinking
-/// away from the peak, the terms not yet added are bounded by a geometric series.
-pub fn dnbeta(x: f64, a: f64, b: f64, ncp: f64, log: bool) -> f64 {
-    if x.is_nan() || a.is_nan() || b.is_nan() || ncp.is_nan() {
-        return x + a + b + ncp;
-    }
-    if a <= 0.0 || b <= 0.0 || ncp < 0.0 || !finite(a) || !finite(b) || !finite(ncp) {
-        return f64::NAN;
-    }
-    if !(0.0..=1.0).contains(&x) {
-        return d0(log);
-    }
-    if ncp == 0.0 {
-        return dbeta(x, a, b, log);
-    }
-    let rate = ncp / 2.0;
-    if x == 0.0 {
-        // Only the first component can put density at zero.
-        return d_exp(dbeta(0.0, a, b, true) - rate, log);
-    }
-    if x == 1.0 {
-        // Every component has density b^0 (a + k) at one when b = 1, so the mixture is the
-        // Poisson mean shifted by a.
-        return if b < 1.0 {
-            f64::INFINITY
-        } else if b > 1.0 {
-            d0(log)
-        } else {
-            d_val(a + rate, log)
-        };
-    }
-    let linear = a + 1.0 - rate * x;
-    let constant = a - rate * x * (a + b);
-    let root = (-linear + (linear * linear - 4.0 * constant).sqrt()) / 2.0;
-    let peak = if root > 0.0 { root.floor() } else { 0.0 };
-    if peak > i32::MAX as f64 {
-        precision_warning("dnbeta");
-        return f64::NAN;
-    }
-    let peak_log = dbeta(x, a + peak, b, true) + dpois_raw(peak, rate, true);
-    if !peak_log.is_finite() {
-        return if peak_log > 0.0 {
-            f64::INFINITY
-        } else {
-            d0(log)
-        };
-    }
-    let ratio = |k: f64| rate * x * (a + b + k) / ((k + 1.0) * (a + k));
-    let tolerance = DBL_EPSILON / 4.0;
-    let mut sum = 1.0;
-    let mut term = 1.0;
-    let mut index = peak;
-    loop {
-        let step = ratio(index);
-        term *= step;
-        index += 1.0;
-        sum += term;
-        if term == 0.0 || (step < 1.0 && term * step / (1.0 - step) <= tolerance * sum) {
-            break;
-        }
-    }
-    term = 1.0;
-    index = peak;
-    while index > 0.0 {
-        let step = 1.0 / ratio(index - 1.0);
-        term *= step;
-        index -= 1.0;
-        sum += term;
-        if term == 0.0 || (step < 1.0 && term * step / (1.0 - step) <= tolerance * sum) {
-            break;
-        }
-    }
-    d_exp(peak_log + sum.ln(), log)
-}
-
-pub fn pnbeta(x: f64, a: f64, b: f64, ncp: f64, lower: bool, log: bool) -> f64 {
-    if x.is_nan() || a.is_nan() || b.is_nan() || ncp.is_nan() {
-        return x + a + b + ncp;
-    }
-    if a <= 0.0 || b <= 0.0 || ncp < 0.0 || !finite(a) || !finite(b) || !finite(ncp) {
-        return f64::NAN;
-    }
-    if x <= 0.0 {
-        return dt0(lower, log);
-    }
-    if x >= 1.0 {
-        return dt1(lower, log);
-    }
-    pnbeta_both(x, 0.5 - x + 0.5, a, b, ncp, lower, log)
-}
-
-/// The noncentral beta distribution function at `x`, with `complement = 1 - x` passed
-/// separately so that a caller near one keeps its precision. It is the Poisson mixture
-/// `sum_k w_k(ncp / 2) I_x(a + k, b)` of incomplete beta ratios, whose neighbours differ by
-/// `I_x(s, b) - I_x(s + 1, b) = x^s (1 - x)^b / (s B(s, b))`, summed as
-/// `poisson_mixture_tails` describes.
-fn pnbeta_both(x: f64, complement: f64, a: f64, b: f64, ncp: f64, lower: bool, log: bool) -> f64 {
-    let rate = ncp / 2.0;
-    let mode = rate.floor();
-    if mode > i32::MAX as f64 {
-        precision_warning("pnbeta");
-        return f64::NAN;
-    }
-    let shape = a + mode;
-    let (start_lower, start_upper, error) = bratio(shape, b, x, complement, false);
-    if error != 0 {
-        precision_warning("pnbeta");
-    }
-    // Near one, x itself rounds to 1 and only the complement keeps the distance from it.
-    let log_x = if x > 0.5 {
-        (-complement).ln_1p()
-    } else {
-        x.ln()
-    };
-    let start_log_step = shape * log_x + b * complement.ln() - lbeta(shape, b) - shape.ln();
-    let (lower_sum, upper_sum) = poisson_mixture_tails(
-        rate,
-        mode,
-        (start_lower, start_upper),
-        start_log_step,
-        |index| {
-            let shape = a + index;
-            log_x + (shape + b).ln() - (shape + 1.0).ln()
-        },
-    );
-    mixture_tail(lower_sum, upper_sum, lower, log)
-}
-
-/// The quantile of the noncentral beta distribution, by bisection on its distribution
-/// function over (0, 1).
-pub fn qnbeta(p: f64, a: f64, b: f64, ncp: f64, lower: bool, log: bool) -> f64 {
-    if p.is_nan() || a.is_nan() || b.is_nan() || ncp.is_nan() {
-        return p + a + b + ncp;
-    }
-    if a <= 0.0 || b <= 0.0 || ncp < 0.0 || !finite(a) || !finite(b) || !finite(ncp) {
-        return f64::NAN;
-    }
-    if let Some(boundary) = q_p01_boundaries(p, lower, log, 0.0, 1.0) {
-        return boundary;
-    }
-    if (ncp / 2.0).floor() > i32::MAX as f64 {
-        precision_warning("qnbeta");
-        return f64::NAN;
-    }
-    bisect(0.0, 1.0, 0.0, |x| {
-        let value = pnbeta_both(x, 0.5 - x + 0.5, a, b, ncp, lower, log);
-        if lower { value < p } else { value > p }
-    })
-}
-
-/// The point where `below_root` turns from true to false within `(low, high)`, to the
-/// resolution of a double. While the bracket spans more than a factor of four, its geometric
-/// mean is tried, so a root many orders of magnitude below `high` is found in a number of
-/// steps that grows with the number of exponent bits rather than mantissa bits. A positive
-/// `tolerance` stops the search once the bracket is narrower than that fraction of its midpoint.
-fn bisect(mut low: f64, mut high: f64, tolerance: f64, below_root: impl Fn(f64) -> bool) -> f64 {
-    loop {
-        if high - low < tolerance * 0.5 * (low + high) {
-            return 0.5 * (low + high);
-        }
-        let middle = if low == 0.0 {
-            if high > 0.5 { 0.5 * high } else { high * high }
-        } else if high > 4.0 * low {
-            (low.sqrt()) * (high.sqrt())
-        } else {
-            low + 0.5 * (high - low)
-        };
-        if middle <= low || middle >= high {
-            return 0.5 * (low + high);
-        }
-        if below_root(middle) {
-            low = middle;
-        } else {
-            high = middle;
-        }
-    }
-}
-
 pub fn dnf(x: f64, df1: f64, df2: f64, ncp: f64, log: bool) -> f64 {
     if x.is_nan() || df1.is_nan() || df2.is_nan() || ncp.is_nan() {
         return x + df2 + df1 + ncp;
@@ -8337,7 +7865,7 @@ pub fn pnf(x: f64, df1: f64, df2: f64, ncp: f64, lower: bool, log: bool) -> f64 
         return pnchisq(x * df1, df1, ncp, lower, log);
     }
     let y = (df1 / df2) * x;
-    pnbeta_both(
+    noncentral::pnbeta2(
         y / (1.0 + y),
         1.0 / (1.0 + y),
         df1 / 2.0,
@@ -8393,110 +7921,6 @@ pub fn dnt(x: f64, df: f64, ncp: f64, log: bool) -> f64 {
             - (M_LN_SQRT_PI + 0.5 * (df.ln() + ncp * ncp))
     };
     if log { u } else { u.exp() }
-}
-
-/// The non-central t distribution function by Lenth's AS 243.
-pub fn pnt(t: f64, df: f64, ncp: f64, lower: bool, log: bool) -> f64 {
-    const ITRMAX: i32 = 1000;
-    const ERRMAX: f64 = 1e-12;
-    if df <= 0.0 {
-        return f64::NAN;
-    }
-    if ncp == 0.0 {
-        return pt(t, df, lower, log);
-    }
-    if !finite(t) {
-        return if t < 0.0 {
-            dt0(lower, log)
-        } else {
-            dt1(lower, log)
-        };
-    }
-    let (negdel, tt, del);
-    if t >= 0.0 {
-        negdel = false;
-        tt = t;
-        del = ncp;
-    } else {
-        if ncp > 40.0 && (!log || !lower) {
-            return dt0(lower, log);
-        }
-        negdel = true;
-        tt = -t;
-        del = -ncp;
-    }
-    if df > 4e5 || del * del > 2.0 * M_LN2 * -(DBL_MIN_EXP as f64) {
-        // Abramowitz and Stegun 26.7.10.
-        let s = 1.0 / (4.0 * df);
-        return pnorm(
-            tt * (1.0 - s),
-            del,
-            (1.0 + tt * tt * 2.0 * s).sqrt(),
-            lower != negdel,
-            log,
-        );
-    }
-    let mut x = t * t;
-    let mut rxb = df / (x + df);
-    x /= x + df;
-    let mut tnc;
-    'series: {
-        if x > 0.0 {
-            let lambda = del * del;
-            let mut p = 0.5 * (-0.5 * lambda).exp();
-            if p == 0.0 {
-                underflow_warning("pnt");
-                range_warning("pnt");
-                return dt0(lower, log);
-            }
-            let mut q = M_SQRT_2DPI * p * del;
-            let mut s = 0.5 - p;
-            if s < 1e-7 {
-                s = -0.5 * (-0.5 * lambda).exp_m1();
-            }
-            let mut a = 0.5;
-            let b = 0.5 * df;
-            rxb = rxb.powf(b);
-            let albeta = M_LN_SQRT_PI + lgammafn(b) - lgammafn(0.5 + b);
-            let mut xodd = pbeta(x, a, b, true, false);
-            let mut godd = 2.0 * rxb * (a * x.ln() - albeta).exp();
-            tnc = b * x;
-            let mut xeven = if tnc < DBL_EPSILON { tnc } else { 1.0 - rxb };
-            let mut geven = tnc * rxb;
-            tnc = p * xodd + q * xeven;
-            for it in 1..=ITRMAX {
-                a += 1.0;
-                xodd -= godd;
-                xeven -= geven;
-                godd *= x * (a + b - 1.0) / a;
-                geven *= x * (a + b - 0.5) / (a + 0.5);
-                p *= lambda / (2 * it) as f64;
-                q *= lambda / (2 * it + 1) as f64;
-                tnc += p * xodd + q * xeven;
-                s -= p;
-                if s < -1e-10 {
-                    precision_warning("pnt");
-                    break 'series;
-                }
-                if s <= 0.0 && it > 1 {
-                    break 'series;
-                }
-                let errbd = 2.0 * s * (xodd - godd);
-                if errbd.abs() < ERRMAX {
-                    break 'series;
-                }
-            }
-            convergence_warning("pnt");
-        } else {
-            tnc = 0.0;
-        }
-    }
-    tnc += pnorm(-del, 0.0, 1.0, true, false);
-    let lower = lower != negdel;
-    if tnc > 1.0 - 1e-10 && lower {
-        precision_warning("pnt{final}");
-    }
-    dt_val(fmin2(tnc, 1.0), lower, log)
 }
 
 pub fn qnt(p: f64, df: f64, ncp: f64, lower: bool, log: bool) -> f64 {
@@ -8586,16 +8010,17 @@ fn wprob(w: f64, rr: f64, cc: f64) -> f64 {
         pr_w = 0.0;
     }
     let wincr = if w > WLAR { WINCR1 } else { WINCR2 };
-    let mut blb = qsqz;
+    let ld = LongDouble::from;
+    let mut blb = ld(qsqz);
     let binc = (BB - qsqz) / wincr;
-    let mut bub = blb + binc;
-    let mut einsum = 0.0;
+    let mut bub = blb + ld(binc);
+    let mut einsum = LongDouble::ZERO;
     let cc1 = cc - 1.0;
     let mut wi = 1.0;
     while wi <= wincr {
-        let mut elsum = 0.0;
-        let a = 0.5 * (bub + blb);
-        let b = 0.5 * (bub - blb);
+        let mut elsum = LongDouble::ZERO;
+        let a = (ld(0.5) * (bub + blb)).to_f64();
+        let b = (ld(0.5) * (bub - blb)).to_f64();
         for jj in 1..=NLEG {
             let (j, xx) = if IHALF < jj {
                 let j = NLEG - jj + 1;
@@ -8614,16 +8039,16 @@ fn wprob(w: f64, rr: f64, cc: f64) -> f64 {
             let mut rinsum = pplus * 0.5 - pminus * 0.5;
             if rinsum >= (C1 / cc1).exp() {
                 rinsum = (ALEG[j - 1] * (-(0.5 * qexpo)).exp()) * rinsum.powf(cc1);
-                elsum += rinsum;
+                elsum = elsum + ld(rinsum);
             }
         }
-        elsum *= ((2.0 * b) * cc) / M_SQRT_2PI;
-        einsum += elsum;
+        elsum = elsum * ld(((2.0 * b) * cc) * M_1_SQRT_2PI);
+        einsum = einsum + elsum;
         blb = bub;
-        bub += binc;
+        bub = bub + ld(binc);
         wi += 1.0;
     }
-    pr_w += einsum;
+    pr_w += einsum.to_f64();
     if pr_w <= (C1 / rr).exp() {
         return 0.0;
     }

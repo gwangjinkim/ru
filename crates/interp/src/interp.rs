@@ -773,6 +773,8 @@ pub struct Interp {
     /// Evaluation depth, for `expressions` and the C stack check.
     pub depth: u32,
     pub max_depth: u32,
+    /// `options(check.bounds = TRUE)`: an assignment that extends a vector warns.
+    pub check_bounds: bool,
     /// `options(matprod =, ry.blas =)`, which every matrix product reads, kept here by
     /// `set_option` as GNU R keeps `R_Matprod`, so a product does not walk the options.
     pub product_options: linalg::ProductOptions,
@@ -1017,6 +1019,7 @@ pub unsafe fn install(heap_pointer: *mut Heap, hooks: Hooks) {
         connections: connection_table,
         depth: 0,
         max_depth: 5000,
+        check_bounds: false,
         product_options: linalg::ProductOptions::default(),
         stack_floor: 0,
         stack_ceiling: 0,
