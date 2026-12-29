@@ -410,6 +410,35 @@ fn without_nested_prologues<'s>(context: &mut Cx<'s>, body: Local<'s>) -> R<Loca
     Ok(copy)
 }
 
+/// The body GNU R's function has: `body` itself, or what follows the fast path ry put in front
+/// of it. Everything that shows a function's code to R programs goes through this, so a fast
+/// path never appears in `body()`, printed functions, `identical()` or saved files.
+pub fn gnu_body(body: Gc<'_>) -> Gc<'_> {
+    prologue_original(body)
+        .or_else(|| {
+            let (first, original) = two_statements(body)?;
+            crate::methods_core::calls_fast_path(first).then_some(original)
+        })
+        .unwrap_or(body)
+}
+
+/// [`gnu_body`] of a raw object.
+///
+/// # Safety
+///
+/// `body` is live, and stays reachable while the result is used.
+pub unsafe fn gnu_body_raw(body: Sexp) -> Sexp {
+    // SAFETY: the caller keeps `body` live, and nothing here allocates.
+    unsafe { gnu_body(Gc::adopt(body)).raw() }
+}
+
+/// [`gnu_body`] for a function's body whose inner functions may have fast paths too, which only
+/// the base namespace's functions have.
+pub fn gnu_body_deep<'s>(context: &mut Cx<'s>, body: Local<'s>) -> R<Local<'s>> {
+    let body = context.root(gnu_body(body.read(context)));
+    without_nested_prologues(context, body)
+}
+
 /// The original body of a `{ .Internal(ryX()); original }` block, the shape a fast path's
 /// prologue gives a body.
 fn prologue_original(code: Gc<'_>) -> Option<Gc<'_>> {

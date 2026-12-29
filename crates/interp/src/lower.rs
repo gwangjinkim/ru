@@ -369,6 +369,7 @@ fn error_order(
         }
         Unexpected::EndOfInput => (text.len(), 3, 0),
         Unexpected::EndOfLine => (text.len(), 2, 0),
+        Unexpected::LineBreakBefore(_) => (start, 3, 0),
         Unexpected::Nothing | Unexpected::Classed(Classed::EmptyStatement) => (start, 3, 0),
         Unexpected::Classed(Classed::Escape) => {
             let token =
@@ -487,6 +488,13 @@ unsafe fn error_failure(root: &SyntaxNode, text: &str, error: &SyntaxError) -> S
             return SyntaxFailure {
                 message: END_OF_LINE.to_owned(),
                 report: FailureReport::Grammar(text.len()..text.len()),
+                offset,
+            };
+        }
+        Unexpected::LineBreakBefore(next) => {
+            return SyntaxFailure {
+                message: END_OF_LINE.to_owned(),
+                report: FailureReport::Grammar(next.start().into()..next.end().into()),
                 offset,
             };
         }

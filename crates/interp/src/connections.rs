@@ -108,7 +108,12 @@ pub const BUILTINS: &[BuiltinDef] = &[
     internal("close", 2, |call| unsafe { close(call.arg(0)) }).invisible(),
     internal("isOpen", 2, do_is_open),
     internal("isIncomplete", 1, |call| unsafe {
-        scalar_bool((*resolve_con(call.arg(0))?.1).incomplete != 0)
+        let con = resolve_con(call.arg(0))?.1;
+        // An output text connection is incomplete while it holds an unfinished line.
+        if let Ok(Device::TextOutput(output)) = device(con) {
+            return scalar_bool(!output.partial.is_empty());
+        }
+        scalar_bool((*con).incomplete != 0)
     }),
     internal("isSeekable", 1, |call| unsafe {
         scalar_bool((*resolve_con(call.arg(0))?.1).canseek != 0)

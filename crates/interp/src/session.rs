@@ -336,7 +336,7 @@ unsafe fn define_process_variables() -> R<()> {
     (interp().extensions.graphics.define_device_variables)()
 }
 
-/// Locks, or with `false` unlocks, every binding of the base environment but the graphics
+/// Locks, or with `false` unlocks, the base environment and every binding of it but the graphics
 /// device variables, as GNU R does once base's profile has run: `T <<- 0` in a function fails
 /// with "cannot change value of locked binding for 'T'".
 unsafe fn lock_base_bindings(lock: bool) -> R<()> {
@@ -346,6 +346,9 @@ unsafe fn lock_base_bindings(lock: bool) -> R<()> {
         if let Some(cell) = heap.frame_cell(base_env(), symbol) {
             cell.set_gp_bits(gp::BINDING_LOCKED, lock && !open.contains(&symbol));
         }
+    }
+    for environment in [base_env(), base_namespace()] {
+        environment.set_gp_bits(gp::FRAME_LOCKED, lock);
     }
     Ok(())
 }

@@ -362,8 +362,21 @@ pub fn take_warnings() -> Vec<String> {
     WARNINGS.with(|warnings| std::mem::take(&mut *warnings.borrow_mut()))
 }
 
+/// `MATHLIB_ERROR`: the first message since the last [`take_failure`] ends the R call.
+fn failure(message: String) {
+    FAILURE.with(|failure| {
+        failure.borrow_mut().get_or_insert(message);
+    });
+}
+
+/// The error the functions raised since the last call.
+pub fn take_failure() -> Option<String> {
+    FAILURE.with(|failure| failure.borrow_mut().take())
+}
+
 thread_local! {
     static WARNINGS: RefCell<Vec<String>> = const { RefCell::new(Vec::new()) };
+    static FAILURE: RefCell<Option<String>> = const { RefCell::new(None) };
 }
 
 /// `ML_WARNING` for the conditions GNU R reports; a domain error stays silent at this level.
@@ -8924,14 +8937,24 @@ impl WilcoxMemo {
     }
 }
 
-/// The sample sizes as table dimensions, or `None` (a `NaN` result) when they are not
-/// positive, not finite, or need a table larger than `MAX_COUNT_CELLS`.
-fn wilcox_valid(m: f64, n: f64) -> Option<(usize, usize)> {
-    let m = forceint(m);
-    let n = forceint(n);
-    if !(m > 0.0 && n > 0.0 && m.is_finite() && n.is_finite()) {
-        return None;
+/// The sample sizes as whole numbers, or `None` (a `NaN` result) when they are not positive.
+fn wilcox_sizes(m: f64, n: f64) -> Option<(f64, f64)> {
+    let (m, n) = (forceint(m), forceint(n));
+    (m > 0.0 && n > 0.0).then_some((m, n))
+}
+
+/// Whether every named size fits a C `int`; the first that does not is the call's error.
+fn within_int(sizes: &[(&str, f64)]) -> bool {
+    let too_large = sizes.iter().find(|(_, size)| *size > f64::from(i32::MAX));
+    if let Some((name, size)) = too_large {
+        failure(format!("{name}({}) > INT_MAX", format_g(*size)));
     }
+    too_large.is_none()
+}
+
+/// The sample sizes as table dimensions, or `None` (a `NaN` result) when they need a table larger
+/// than `MAX_COUNT_CELLS`.
+fn wilcox_table_sizes(m: f64, n: f64) -> Option<(usize, usize)> {
     let small = m.min(n);
     let cells = if r_at_least(4, 6) {
         m * n / 2.0
@@ -9063,10 +9086,9 @@ pub fn dwilcox(x: f64, m: f64, n: f64, log: bool) -> f64 {
     if x.is_nan() || m.is_nan() || n.is_nan() {
         return x + m + n;
     }
-    let Some((mm, nn)) = wilcox_valid(m, n) else {
+    let Some((m, n)) = wilcox_sizes(m, n) else {
         return f64::NAN;
     };
-    let (m, n) = (forceint(m), forceint(n));
     if (x - forceint(x)).abs() > 1e-7 {
         return d0(log);
     }
@@ -9074,6 +9096,12 @@ pub fn dwilcox(x: f64, m: f64, n: f64, log: bool) -> f64 {
     if x < 0.0 || x > m * n {
         return d0(log);
     }
+    if !within_int(&[("m", m), ("n", n), ("x", x)]) {
+        return f64::NAN;
+    }
+    let Some((mm, nn)) = wilcox_table_sizes(m, n) else {
+        return f64::NAN;
+    };
     let count = wilcox_count(&wilcox_source(mm, nn), x as usize);
     if log {
         count.ln() - lchoose(m + n, n)
@@ -9089,10 +9117,9 @@ pub fn pwilcox(q: f64, m: f64, n: f64, lower: bool, log: bool) -> f64 {
     if !finite(m) || !finite(n) {
         return f64::NAN;
     }
-    let Some((mm, nn)) = wilcox_valid(m, n) else {
+    let Some((m, n)) = wilcox_sizes(m, n) else {
         return f64::NAN;
     };
-    let (m, n) = (forceint(m), forceint(n));
     let q = (q + 1e-7).floor();
     if q < 0.0 {
         return dt0(lower, log);
@@ -9100,6 +9127,12 @@ pub fn pwilcox(q: f64, m: f64, n: f64, lower: bool, log: bool) -> f64 {
     if q >= m * n {
         return dt1(lower, log);
     }
+    if !within_int(&[("m", m), ("n", n)]) {
+        return f64::NAN;
+    }
+    let Some((mm, nn)) = wilcox_table_sizes(m, n) else {
+        return f64::NAN;
+    };
     let counts = wilcox_source(mm, nn);
     let c = choose(m + n, n);
     let mut p = 0.0;
@@ -9125,10 +9158,9 @@ pub fn qwilcox(x: f64, m: f64, n: f64, lower: bool, log: bool) -> f64 {
     if !finite(x) || !finite(m) || !finite(n) || q_p01_invalid(x, log) {
         return f64::NAN;
     }
-    let Some((mm, nn)) = wilcox_valid(m, n) else {
+    let Some((m, n)) = wilcox_sizes(m, n) else {
         return f64::NAN;
     };
-    let (m, n) = (forceint(m), forceint(n));
     if x == dt0(lower, log) {
         return 0.0;
     }
@@ -9139,6 +9171,12 @@ pub fn qwilcox(x: f64, m: f64, n: f64, lower: bool, log: bool) -> f64 {
         dt_qiv(x, lower, log)
     } else {
         x
+    };
+    if !within_int(&[("m", m), ("n", n)]) {
+        return f64::NAN;
+    }
+    let Some((mm, nn)) = wilcox_table_sizes(m, n) else {
+        return f64::NAN;
     };
     let counts = wilcox_source(mm, nn);
     let total = mm * nn;

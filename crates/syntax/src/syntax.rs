@@ -59,6 +59,10 @@ pub enum Unexpected {
     /// The line break that ends the last line, which R reads whether or not the text has one,
     /// at a place where R's grammar does not skip line breaks.
     EndOfLine,
+    /// A line break after a finished `if` branch inside parentheses or brackets, which R's lexer
+    /// hands to a grammar that has no place for it. The range is the token after the break, up to
+    /// which R has read by then.
+    LineBreakBefore(TextRange),
     /// Nothing: the error breaks one of ry's own rules for a construct that parsed in full,
     /// such as a tuple item with a name, so R's grammar has no report for it and ry's message
     /// is the only one.

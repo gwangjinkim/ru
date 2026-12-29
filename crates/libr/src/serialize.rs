@@ -89,7 +89,10 @@ unsafe fn do_lazy_load_insert(call: &Call<'_>) -> ApiResult<Sexp> {
         Format::Xdr
     };
     let kind = interp::values::as_integer_scalar(call.arg(3));
-    let stream = serialize_to_bytes(call.arg(0), format, 3, call.arg(4))?;
+    let outer = KEEP_FAST_PATHS.replace(true);
+    let stream = serialize_to_bytes(call.arg(0), format, 3, call.arg(4));
+    KEEP_FAST_PATHS.set(outer);
+    let stream = stream?;
     let record =
         interp::serialize::compress_record(&stream, if kind == NA_INTEGER { 1 } else { kind })?;
     let failed =
@@ -396,6 +399,7 @@ pub unsafe fn serialize(
         remembered: 0,
         hook,
         known: *runtime().heap.known(),
+        keep_fast_paths: KEEP_FAST_PATHS.get(),
     };
     let result = writer
         .write_header()
@@ -406,6 +410,12 @@ pub unsafe fn serialize(
 }
 
 const FLUSH_THRESHOLD: usize = 64 * 1024;
+
+thread_local! {
+    /// Whether functions are written with the fast paths ry puts in front of them. Only a
+    /// package's lazy-load database keeps them, which this ry's own installation is made of.
+    static KEEP_FAST_PATHS: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
 
 struct Writer<'s, 'h> {
     format: Format,
@@ -421,6 +431,7 @@ struct Writer<'s, 'h> {
     remembered: usize,
     hook: Option<PersistHook<'h>>,
     known: WellKnown,
+    keep_fast_paths: bool,
 }
 
 impl Writer<'_, '_> {
@@ -647,7 +658,12 @@ impl Writer<'_, '_> {
                         self.write_item(object.tag())?;
                     }
                     self.write_item(object.car())?;
-                    object = object.cdr();
+                    object = if kind == SexpType::Closure && !self.keep_fast_paths {
+                        // GNU R could not run a copy that calls an internal of ry's.
+                        interp::base_fast_paths::gnu_body_raw(object.cdr())
+                    } else {
+                        object.cdr()
+                    };
                     continue;
                 }
                 _ => {}

@@ -1424,9 +1424,15 @@ pub(crate) unsafe fn do_match(call: &Call<'_>) -> R<Sexp> {
     } else if spells_dates(table, x) {
         table = dates_of_strings(table)?;
     }
+    // GNU R answers for an empty argument before it turns a classed one into text, so a
+    // `POSIXlt` counts one element per field here.
+    let unmatched = (length(call.arg(1)) == 0).then(|| length(call.arg(0)));
     let x = match_operand(x, call)?;
     let table = match_operand(table, call)?;
     let nomatch = values::as_integer_scalar_warning(call.arg(2))?;
+    if let Some(count) = unmatched {
+        return values::integer_vector(&vec![nomatch; count]);
+    }
     let count = length(x);
     if count == 0 {
         return alloc(SexpType::Integer, 0);
@@ -4039,10 +4045,15 @@ unsafe fn identical_skipping(x: Sexp, y: Sexp, flags: &IdenticalFlags, skipped: 
         SexpType::Closure => {
             let source = [symbols().srcref, symbols().srcfile, symbols().whole_srcref];
             let body_skipped: &[Sexp] = if flags.ignore_srcref { &source } else { &[] };
+            let compiled = |function: Sexp| function.cdr().kind() == SexpType::Bytecode;
+            let body = |function: Sexp| {
+                crate::base_fast_paths::gnu_body_raw(crate::bytecode::closure_body(function))
+            };
             identical(x.car(), y.car(), flags)
+                && (flags.ignore_bytecode || compiled(x) == compiled(y))
                 && identical_skipping(
-                    crate::bytecode::closure_body(x),
-                    crate::bytecode::closure_body(y),
+                    body(x),
+                    body(y),
                     flags,
                     body_skipped,
                 )

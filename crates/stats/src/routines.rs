@@ -4007,7 +4007,9 @@ fn moving_average(x: &[f64], length: usize) -> Vec<f64> {
     let mut sum: f64 = x[..length].iter().sum();
     result.push(sum / length as f64);
     for j in 1..count {
-        sum = sum - x[j - 1] + x[j + length - 1];
+        // The difference is taken first, as GNU R does. Robust fits repeat this many times, and
+        // the other order ends in visibly different components.
+        sum += x[j + length - 1] - x[j - 1];
         result.push(sum / length as f64);
     }
     result

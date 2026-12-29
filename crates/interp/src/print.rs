@@ -328,10 +328,10 @@ unsafe fn print_primitive(value: Sexp) -> R<()> {
             }
         }
     }
-    if !found {
-        header = "function () ".to_owned();
+    if found {
+        header.push(' ');
     }
-    out(&format!("{header} .Primitive(\"{name}\")\n"));
+    out(&format!("{header}.Primitive(\"{name}\")\n"));
     Ok(())
 }
 
@@ -403,7 +403,12 @@ pub unsafe fn print_vector(vector: Sexp, options: &PrintOptions) -> R<()> {
         out(&format!("{}{empty}\n", if named { "named " } else { "" }));
         return Ok(());
     }
-    let shown = count.min(options.max);
+    // One element over the limit is printed rather than announced as left out, as in GNU R.
+    let shown = if count <= options.max.saturating_add(1) {
+        count
+    } else {
+        options.max
+    };
     let names = values::names(vector);
     let na = if vector.kind() == SexpType::String && !options.quote {
         &options.na_string_noquote

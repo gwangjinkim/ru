@@ -1564,7 +1564,18 @@ pub unsafe fn type_name(object: Sexp) -> &'static str {
     match object.kind() {
         SexpType::Record => crate::records::native_kind(object).type_name(),
         SexpType::Object if !object.has_gp(gp::S4_OBJECT) => "object",
+        kind @ (SexpType::Builtin | SexpType::Special) => primitive_type(object, kind).name(),
         kind => kind.name(),
+    }
+}
+
+/// The type GNU R gives a primitive. A few evaluate their arguments themselves there and not
+/// here, or the reverse, which `typeof` must not show.
+unsafe fn primitive_type(object: Sexp, kind: SexpType) -> SexpType {
+    match crate::eval::builtin_def(object).map(|definition| definition.name) {
+        Ok("(" | "browser") => SexpType::Builtin,
+        Ok("call" | "log" | "rep" | "round" | "signif") => SexpType::Special,
+        _ => kind,
     }
 }
 
@@ -1572,6 +1583,9 @@ pub unsafe fn type_name(object: Sexp) -> &'static str {
 pub unsafe fn type_of(object: Sexp) -> R<Sexp> {
     match object.kind() {
         SexpType::Record | SexpType::Object => scalar_string(type_name(object)),
+        kind @ (SexpType::Builtin | SexpType::Special) => values::scalar_string_charsxp(
+            symbols().type_names[primitive_type(object, kind) as usize],
+        ),
         kind => values::scalar_string_charsxp(symbols().type_names[kind as usize]),
     }
 }

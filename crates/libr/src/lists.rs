@@ -609,18 +609,18 @@ pub(crate) unsafe fn bytecode_expression(body: Sexp) -> Sexp {
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn BODY(closure: Sexp) -> Sexp {
     enter(|| {
-        Ok(bytecode_expression(
+        Ok(interp::base_fast_paths::gnu_body_raw(bytecode_expression(
             checked_kind(closure, SexpType::Closure, "BODY")?.cdr(),
-        ))
+        )))
     })
 }
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn R_ClosureBody(closure: Sexp) -> Sexp {
     enter(|| {
-        Ok(bytecode_expression(
+        Ok(interp::base_fast_paths::gnu_body_raw(bytecode_expression(
             checked_kind(closure, SexpType::Closure, "R_ClosureBody")?.cdr(),
-        ))
+        )))
     })
 }
 
@@ -628,9 +628,9 @@ pub unsafe extern "C" fn R_ClosureBody(closure: Sexp) -> Sexp {
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn R_ClosureExpr(closure: Sexp) -> Sexp {
     enter(|| {
-        Ok(bytecode_expression(
+        Ok(interp::base_fast_paths::gnu_body_raw(bytecode_expression(
             checked_kind(closure, SexpType::Closure, "R_ClosureExpr")?.cdr(),
-        ))
+        )))
     })
 }
 

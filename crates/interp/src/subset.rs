@@ -1243,12 +1243,17 @@ struct SubsetArgs<'s> {
     exact: Option<Local<'s>>,
 }
 
-/// Splits a builtin's arguments into the object, the subscripts, and `drop`/`exact`.
+/// Splits a builtin's arguments into the object, the subscripts, and `drop`/`exact`. Only `[[`
+/// takes `exact`; to `[` it is one more subscript.
 ///
 /// # Safety
 ///
 /// The caller keeps the call's arguments rooted until the context's scope ends.
-unsafe fn subset_args<'s>(context: &Cx<'s>, call: &Call<'_>) -> SubsetArgs<'s> {
+unsafe fn subset_args<'s>(
+    context: &Cx<'s>,
+    call: &Call<'_>,
+    takes_exact: bool,
+) -> SubsetArgs<'s> {
     let mut object = None;
     let mut indices = SmallVec::new();
     let mut drop = None;
@@ -1257,7 +1262,7 @@ unsafe fn subset_args<'s>(context: &Cx<'s>, call: &Call<'_>) -> SubsetArgs<'s> {
         let value = handles::held(context, arg.value);
         if arg.tag == symbols().drop {
             drop = Some(value);
-        } else if arg.tag == symbols().exact {
+        } else if takes_exact && arg.tag == symbols().exact {
             exact = Some(value);
         } else if object.is_none() {
             object = Some(value);
@@ -1294,7 +1299,7 @@ unsafe fn do_subset(call: &Call<'_>) -> R<Sexp> {
                 return element(context, object, position).map(Local::raw);
             }
         }
-        let arguments = subset_args(context, call);
+        let arguments = subset_args(context, call, false);
         let drop = match arguments.drop {
             Some(drop) => handles::logical_scalar(context, drop) != 0,
             None => true,
@@ -2599,7 +2604,7 @@ unsafe fn do_subset2(call: &Call<'_>) -> R<Sexp> {
                 return element(context, object, position).map(Local::raw);
             }
         }
-        let arguments = subset_args(context, call);
+        let arguments = subset_args(context, call, true);
         let object = arguments.object;
         if arguments.indices.is_empty() {
             return Err(call.error("no index specified"));
@@ -7870,7 +7875,12 @@ fn bind<'s>(context: &mut Cx<'s>, arguments: &Args<'_, 's>, by_row: bool) -> R<L
                 let name = expression.read(context).name();
                 bound_names.set(context, offset, name);
             } else if deparse_level == 2 {
-                let text = handles::deparse_one_line(context, item.expression);
+                let mut text = handles::deparse_one_line(context, item.expression);
+                // GNU R keeps the first ten bytes of an expression.
+                if text.len() > 10 {
+                    text.truncate(text.floor_char_boundary(10));
+                    text.push_str("...");
+                }
                 handles::set_text(context, bound_names, offset, &text)?;
             } else {
                 bound_names.set(context, offset, handles::blank());

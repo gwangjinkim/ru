@@ -1306,9 +1306,7 @@ fn do_lock_environment<'s>(context: &mut Cx<'s>, arguments: &Args<'_, 's>) -> R<
             }
         }
     }
-    if !environment.is(handles::base_environment()) && !environment.is(handles::base_namespace()) {
-        handles::lock_frame(environment);
-    }
+    handles::lock_frame(environment);
     Ok(handles::null())
 }
 
@@ -3503,7 +3501,12 @@ fn do_formals<'s>(context: &mut Cx<'s>, arguments: &Args<'_, 's>) -> R<Local<'s>
 fn do_body<'s>(context: &mut Cx<'s>, arguments: &Args<'_, 's>) -> R<Local<'s>> {
     let function = arguments.value(0);
     if let Some(closure) = function.downcast::<Closure>() {
-        return Ok(context.root(body_source(closure.read(context).body())));
+        let body = context.root(body_source(closure.read(context).body()));
+        let of_base = context.root(closure.read(context).environment());
+        if of_base.is(handles::base_namespace()) {
+            return crate::base_fast_paths::gnu_body_deep(context, body);
+        }
+        return Ok(context.root(crate::base_fast_paths::gnu_body(body.read(context))));
     }
     if !values::is_function_type(function.r_type()) {
         arguments.warning(context, "argument is not a function")?;

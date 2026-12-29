@@ -14,8 +14,14 @@ use {
     std::ffi::c_int,
 };
 
-/// Hands the warnings the last Rmath call collected to R's warning machinery.
+/// Hands the warnings the last Rmath call collected to R's warning machinery, or ends the caller
+/// with the error it raised.
 fn raise_warnings() {
+    if let Some(message) = take_failure() {
+        take_warnings();
+        // SAFETY: the callers are `extern "C"` entry points that hold nothing to drop.
+        unsafe { boundary::raise(boundary::error(message)) }
+    }
     for message in take_warnings() {
         boundary::warn(message);
     }

@@ -33,6 +33,10 @@ pub(crate) fn validate(tree: &Tree, errors: &mut Vec<SyntaxError>) {
                 | STRING
                 | RAW_STRING
                 | SUFFIXED_NUMBER
+                | EQ
+                | COLON2
+                | COLON3
+                | IF_KW
         )
     }) {
         let Some(parent) = token.parent() else {
@@ -68,6 +72,25 @@ pub(crate) fn validate(tree: &Tree, errors: &mut Vec<SyntaxError>) {
             (FUNCTION_KW | BACKSLASH, FUNCTION_DEF) => repeated_parameters(parent, errors),
             (PIPE_GREATER, BINARY_EXPR) => pipes.push(parent),
             (UNDERSCORE, NAME) => placeholders.push(parent),
+            (EQ, BINARY_EXPR) if !takes_assignment(parent) => errors.push(refused(
+                token,
+                "`=` cannot assign here: write `<-`, or put the assignment in parentheses",
+            )),
+            (COLON2 | COLON3, NAMESPACE_EXPR)
+                if parent.child_nodes().next().is_none_or(|package| {
+                    package.kind() != NAME
+                        && !(package.kind() == LITERAL
+                            && package
+                                .first_token()
+                                .is_some_and(|token| matches!(token.kind(), STRING | RAW_STRING)))
+                }) =>
+            {
+                errors.push(refused(
+                    token,
+                    "a package is named by a name or a string: nothing else can stand before `::`",
+                ));
+            }
+            (IF_KW, IF_EXPR) => broken_branch(parent, errors),
             _ => {}
         }
     }
@@ -476,6 +499,151 @@ fn inexact_integer(token: TokenRef<'_>, literal: NodeRef<'_>, errors: &mut Vec<S
     let mut error = SyntaxError::new(message, range);
     error.unexpected = Unexpected::Nothing;
     errors.push(error);
+}
+
+/// The error for R's grammar stopping on `token`, in text ry's parser reads on from.
+fn refused(token: TokenRef<'_>, message: &str) -> SyntaxError {
+    let mut error = SyntaxError::new(message, token.range());
+    error.unexpected = Unexpected::Token(token.range());
+    error
+}
+
+/// Whether R's grammar has a statement where the `=` assignment `node` stands: at the top level,
+/// in braces and parentheses, as a body, and as an operand of `=` or `?` there. An argument, a
+/// condition, an index and a default hold an expression, which `=` is not.
+fn takes_assignment(node: NodeRef<'_>) -> bool {
+    let mut position = node;
+    loop {
+        let Some(parent) = position.parent() else {
+            return true;
+        };
+        match parent.kind() {
+            BINARY_EXPR | UNARY_EXPR
+                if parent
+                    .child_tokens()
+                    .find(|token| !token.kind().is_trivia())
+                    .is_some_and(|token| matches!(token.kind(), EQ | QUESTION)) =>
+            {
+                position = parent;
+            }
+            // A body follows the head's closing parenthesis.
+            FUNCTION_DEF | IF_EXPR | WHILE_EXPR | FOR_EXPR => {
+                let after_head = parent
+                    .child_tokens()
+                    .any(|token| {
+                        matches!(token.kind(), R_PAREN | ELSE_KW)
+                            && token.range().end() <= position.range().start()
+                    })
+                    || parent.child_nodes().any(|child| {
+                        child.kind() == PARAMETER_LIST
+                            && child.range().end() <= position.range().start()
+                    });
+                return after_head;
+            }
+            ARGUMENT | PARAMETER | BINARY_EXPR | UNARY_EXPR => return false,
+            _ => return true,
+        }
+    }
+}
+
+/// R's lexer skips line breaks inside parentheses and brackets, except after an operand of an
+/// `if` branch: there it looks past the break for an `else`, and without one hands the break to
+/// the grammar, which refuses it. So `(if (a) b` and `+ c)` on two lines is a syntax error,
+/// unless the next token closes something, is a comma, or is that `else`.
+fn broken_branch(node: NodeRef<'_>, errors: &mut Vec<SyntaxError>) {
+    let encloser = std::iter::successors(node.parent(), |ancestor| ancestor.parent()).find(
+        |ancestor| {
+            matches!(
+                ancestor.kind(),
+                BRACE_EXPR
+                    | SOURCE_FILE
+                    | PAREN_EXPR
+                    | ARGUMENT_LIST
+                    | SUBSET_EXPR
+                    | SUBSET2_EXPR
+            )
+        },
+    );
+    if encloser.is_none_or(|encloser| matches!(encloser.kind(), BRACE_EXPR | SOURCE_FILE)) {
+        return;
+    }
+    let Some(branch) = node
+        .child_tokens()
+        .find(|token| token.kind() == R_PAREN)
+        .and_then(|close| {
+            node.child_nodes()
+                .find(|child| child.range().start() >= close.range().end())
+        })
+    else {
+        return;
+    };
+    let mut previous: Option<TokenRef<'_>> = None;
+    let mut line_break = None;
+    for token in branch.tokens_outside(SyntaxKind::is_erased, |_| true) {
+        if token.kind() == NEWLINE {
+            line_break = line_break.or(Some(token));
+            continue;
+        }
+        if token.kind().is_trivia() {
+            continue;
+        }
+        if let (Some(line_break), Some(previous)) = (line_break.take(), previous)
+            && !matches!(
+                token.kind(),
+                R_PAREN | R_BRACKET | R_BRACE | COMMA | ELSE_KW
+            )
+            && ends_operand(previous)
+            && in_plain_branch(line_break, node)
+        {
+            let mut error = SyntaxError::new(
+                "R ends an `if` inside parentheses at the end of its line: put the rest on the same line, or the `if` in braces",
+                line_break.range(),
+            );
+            error.unexpected = Unexpected::LineBreakBefore(token.range());
+            errors.push(error);
+            return;
+        }
+        previous = Some(token);
+    }
+}
+
+/// Whether an expression can end with `token`: after an operator, a keyword or the head of a loop
+/// or a function R skips a line break.
+fn ends_operand(token: TokenRef<'_>) -> bool {
+    let parent = token.parent().map(|parent| parent.kind());
+    match token.kind() {
+        R_BRACE | R_BRACKET => true,
+        R_PAREN => matches!(parent, Some(PAREN_EXPR | ARGUMENT_LIST)),
+        _ => matches!(parent, Some(NAME | LITERAL | BREAK_EXPR | NEXT_EXPR)),
+    }
+}
+
+/// Whether `line_break` stands in the branch of the `if` itself, with no bracket, brace or
+/// inner `if` between them. An inner `if` reports its own breaks.
+fn in_plain_branch(line_break: TokenRef<'_>, node: NodeRef<'_>) -> bool {
+    let mut ancestor = line_break.parent();
+    while let Some(current) = ancestor {
+        if current.position() == node.position() {
+            return true;
+        }
+        let start = line_break.range().start();
+        let head_open = |kinds: &[SyntaxKind]| {
+            current
+                .child_tokens()
+                .any(|token| kinds.contains(&token.kind()) && token.range().start() < start)
+        };
+        let blocked = match current.kind() {
+            BRACE_EXPR => true,
+            WHILE_EXPR | FOR_EXPR => !head_open(&[R_PAREN]),
+            IF_EXPR => !head_open(&[ELSE_KW]),
+            _ => head_open(&[L_PAREN, L_BRACKET, L_BRACKET2, L_BRACE]),
+        };
+        if blocked {
+            return false;
+        }
+        ancestor = current.parent();
+    }
+    false
 }
 
 fn repeated_parameters(function: NodeRef<'_>, errors: &mut Vec<SyntaxError>) {

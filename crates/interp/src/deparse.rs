@@ -470,8 +470,11 @@ impl Deparser {
             SexpType::Nil => self.print("NULL"),
             SexpType::Symbol => {
                 let name = symbol_name(object);
-                // The empty symbol, `R_MissingArg`, prints as nothing even when quoted.
-                if !name.is_empty() {
+                // The empty symbol, `R_MissingArg`, prints as nothing even when quoted. At the start
+                // of a line that nothing still brings the line's indentation, as in GNU R.
+                if name.is_empty() {
+                    self.print("");
+                } else {
                     let quoted = self.opts & options::QUOTE_EXPRESSIONS != 0;
                     if quoted {
                         self.print("quote(");
@@ -681,7 +684,7 @@ impl Deparser {
         }
         self.print(" ");
         self.write_line();
-        self.deparse(crate::bytecode::closure_body(function));
+        self.deparse(crate::base_fast_paths::gnu_body_raw(crate::bytecode::closure_body(function)));
         self.opts = saved;
     }
 
@@ -775,7 +778,7 @@ impl Deparser {
             let name = name_text.as_bytes();
             let symbols = symbols();
             if head == symbols.brace {
-                self.curly(arguments);
+                self.curly(call);
                 return;
             }
             // A keyword's call is written in the keyword's form whatever arguments it holds,
@@ -1017,7 +1020,7 @@ impl Deparser {
             }
             // A primitive's name and a `%op%` follow `backtick`, as an argument's tag does, and
             // any other function's name is written in backticks.
-            let primitive = crate::builtins::primitive(&name_text).is_some();
+            let primitive = crate::builtins::is_language_primitive(&name_text);
             let quoted = if matches!(name, b"[<-" | b"[[<-" | b"$<-" | b"@<-") {
                 format!("`{name_text}`")
             } else if primitive || user_binop {
@@ -1372,7 +1375,14 @@ impl Deparser {
         self.print(")");
     }
 
-    unsafe fn curly(&mut self, mut statements: Sexp) {
+    unsafe fn curly(&mut self, call: Sexp) {
+        // An inner function of a base function can have a fast path of its own.
+        let shown = crate::base_fast_paths::gnu_body_raw(call);
+        if shown != call {
+            self.deparse(shown);
+            return;
+        }
+        let mut statements = call.cdr();
         self.print("{");
         self.in_curly += 1;
         self.indent += 1;

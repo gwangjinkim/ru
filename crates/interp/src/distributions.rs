@@ -302,6 +302,10 @@ impl Deviates for SessionDeviates {
 }
 
 unsafe fn raise_warnings() -> R<()> {
+    if let Some(message) = take_failure() {
+        take_warnings();
+        return Err(error(message));
+    }
     for message in take_warnings() {
         warning(message)?;
     }
@@ -1027,7 +1031,8 @@ pub fn rchisq(deviates: &mut impl Deviates, df: f64) -> R<f64> {
 }
 
 pub fn rnchisq(deviates: &mut impl Deviates, df: f64, lambda: f64) -> R<f64> {
-    if !df.is_finite() || !lambda.is_finite() || df < 0.0 || lambda < 0.0 {
+    // An infinite `df` is allowed, and gives `Inf`.
+    if df.is_nan() || !lambda.is_finite() || df < 0.0 || lambda < 0.0 {
         return Ok(f64::NAN);
     }
     if lambda == 0.0 {

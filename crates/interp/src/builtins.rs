@@ -631,6 +631,15 @@ pub unsafe fn primitive(name: &str) -> Option<Sexp> {
     interp.builtins[index as usize].object
 }
 
+/// Whether R code calls `name` as a primitive, which leaves out what `.Internal` alone reaches.
+pub unsafe fn is_language_primitive(name: &str) -> bool {
+    let interp = interp();
+    interp
+        .builtin_index
+        .get(name)
+        .is_some_and(|&index| !interp.builtins[index as usize].is_internal())
+}
+
 impl Call<'_> {
     pub fn len(&self) -> usize {
         self.args.len()

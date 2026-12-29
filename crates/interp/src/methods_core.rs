@@ -236,7 +236,7 @@ pub fn install_fast_paths<'s>(context: &mut Cx<'s>, namespace: Local<'s, Environ
 
 /// Whether `expression` calls one of the `.Internal(ryS4...)` fast paths, which marks the first
 /// statement of a body as a fast path an older ry put there.
-fn calls_fast_path(expression: Gc<'_>) -> bool {
+pub(crate) fn calls_fast_path(expression: Gc<'_>) -> bool {
     let Some(call) = expression.downcast::<Language>() else {
         return false;
     };

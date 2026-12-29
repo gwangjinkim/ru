@@ -4864,6 +4864,9 @@ unsafe fn rep_classed(call: &Call<'_>, count: &str, tagged: bool) -> R<Option<Se
 
 /// The internal code keeps a factor a factor, and drops every other attribute.
 unsafe fn keep_factor(object: Sexp, result: Sexp) -> R<Sexp> {
+    if result != object && result != nil() {
+        values::set_attr(result, symbols().names, nil())?;
+    }
     if values::inherits(object, "factor") {
         values::set_attr(result, symbols().class, values::class_attr(object))?;
         values::set_attr(result, symbols().levels, get_attr(object, symbols().levels))?;

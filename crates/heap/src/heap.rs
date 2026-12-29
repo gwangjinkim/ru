@@ -842,6 +842,8 @@ pub enum HeapError {
     LockedBinding { name: String },
     LockedEnvironment,
     LockedEnvironmentRemove,
+    LockedBase { name: String },
+    RemoveFromBase { place: &'static str },
     NotResizable,
     ResizeBeyondCapacity { capacity: isize, length: isize },
     IncompatibleRetype { from: SexpType, to: SexpType },
@@ -917,6 +919,15 @@ impl fmt::Display for HeapError {
                     formatter,
                     "cannot remove bindings from a locked environment"
                 )
+            }
+            HeapError::LockedBase { name } => {
+                write!(
+                    formatter,
+                    "cannot add binding of '{name}' to the base environment"
+                )
+            }
+            HeapError::RemoveFromBase { place } => {
+                write!(formatter, "cannot remove variables from {place}")
             }
             HeapError::NotResizable => write!(formatter, "the vector is not resizable"),
             HeapError::IncompatibleRetype { from, to } => write!(
@@ -2919,7 +2930,12 @@ impl Heap {
             cell.set_gp_bits(gp::BINDING_LOCKED, true);
             return written;
         }
-        self.define(env, symbol, value)
+        // The session's own variables, such as `.Last.value`, may appear in the locked frame.
+        let locked = env.has_gp(gp::FRAME_LOCKED);
+        env.set_gp_bits(gp::FRAME_LOCKED, false);
+        let written = self.define(env, symbol, value);
+        env.set_gp_bits(gp::FRAME_LOCKED, locked);
+        written
     }
 
     /// [`Heap::define`] for a `symbol` that `env`'s own frame does not bind, which the caller
@@ -2934,7 +2950,13 @@ impl Heap {
             return Err(HeapError::EmptyEnvironment);
         }
         if env.has_gp(gp::FRAME_LOCKED) {
-            return Err(HeapError::LockedEnvironment);
+            return Err(if self.is_symbol_frame(env) {
+                HeapError::LockedBase {
+                    name: String::from_utf8_lossy(symbol.car().bytes()).into_owned(),
+                }
+            } else {
+                HeapError::LockedEnvironment
+            });
         }
         if env.has_gp(gp::SLOT_FRAME) {
             // The probe that found the symbol unbound may not have asked the frame's slots.
@@ -3305,6 +3327,12 @@ impl Heap {
 
     /// Removes `symbol` from `env`'s own frame and reports whether it was bound.
     pub unsafe fn remove_binding(&mut self, env: Sexp, symbol: Sexp) -> HeapResult<bool> {
+        if env == self.known.base_namespace {
+            return Err(HeapError::RemoveFromBase { place: "base namespace" });
+        }
+        if env == self.known.base_env {
+            return Err(HeapError::RemoveFromBase { place: "the base environment" });
+        }
         if env.has_gp(gp::FRAME_LOCKED) {
             return Err(HeapError::LockedEnvironmentRemove);
         }

@@ -3411,6 +3411,29 @@ unsafe fn do_set_s4_object(call: &Call<'_>) -> R<Sexp> {
     if values::as_integer_scalar_warning(call.arg(2))? == crate::NA_INTEGER {
         return Err(error("invalid 'complete' argument"));
     }
+    if object.has_gp(gp::S4_OBJECT) == flag {
+        return Ok(object);
+    }
+    let complete = values::as_integer_scalar(call.arg(2));
+    if !flag && complete != 0 {
+        let (data, refused) = crate::handles::with(|context| {
+            let object = crate::handles::adopt(context, object);
+            let data = context.root(crate::subset::s4_data_part(context, object));
+            Ok((data.raw(), data.r_type() == SexpType::Nil || is_s4(data)))
+        })?;
+        if !refused {
+            return Ok(data);
+        }
+        if complete == 1 {
+            let classes = values::class_attr(object);
+            return Err(error(format!(
+                "object of class \"{}\" does not correspond to a valid S3 object",
+                values::string_at(classes, 0).unwrap_or_default()
+            )));
+        }
+        // `complete = 2` leaves an object without an S3 value as it is.
+        return Ok(object);
+    }
     let result = if values::maybe_shared(object) {
         values::shallow_duplicate(object)?
     } else {

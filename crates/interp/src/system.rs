@@ -3676,7 +3676,10 @@ unsafe fn do_list_files(call: &Call<'_>) -> R<Sexp> {
     }
     let pattern = match call.arg(1) {
         pattern if pattern.kind() == SexpType::String && length(pattern) > 0 => {
-            values::first_string(pattern)
+            match values::first_string(pattern) {
+                Some(pattern) => Some(pattern),
+                None => return Err(error("invalid 'pattern' argument")),
+            }
         }
         pattern if pattern.kind() == SexpType::String || pattern == nil() => None,
         _ => return Err(error("invalid 'pattern' argument")),
@@ -5773,7 +5776,7 @@ impl Converter {
                             let code = u32::from(character);
                             let text = match (substitute, code > 0xFFFF) {
                                 ("Unicode", false) => format!("<U+{code:04X}>"),
-                                ("Unicode", true) => format!("<U+{code:08X}>"),
+                                ("Unicode", true) => format!("<U+{code:04X}>"),
                                 (_, false) => format!("\\u{code:04x}"),
                                 (_, true) => format!("\\U{code:08x}"),
                             };

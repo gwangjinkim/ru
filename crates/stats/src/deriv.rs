@@ -24,7 +24,7 @@ pub unsafe fn do_d(call: &NativeCall<'_>) -> R<Sexp> {
         expression = if length(expression) > 0 {
             values::list_elt(expression, 0)
         } else {
-            nil()
+            return Err(call.error("attempt access index 0/0 in VECTOR_ELT"));
         };
     }
     if !matches!(
@@ -67,7 +67,7 @@ pub unsafe fn deriv(call: &NativeCall<'_>) -> R<Sexp> {
         expression = if length(expression) > 0 {
             values::list_elt(expression, 0)
         } else {
-            nil()
+            return Err(call.error("attempt access index 0/0 in VECTOR_ELT"));
         };
     }
     let names_argument = call.arg(1);
