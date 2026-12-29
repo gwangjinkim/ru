@@ -5677,7 +5677,10 @@ pub fn set_body_constant(
 
 /// The argument list of an "unused argument" error, each argument deparsed and named as it
 /// was passed, a promise as its code (`deparse::unused_arguments`).
-pub fn unused_arguments(context: &mut Cx<'_>, arguments: &[(Option<&str>, Local<'_>)]) -> String {
+pub fn unused_arguments(
+    context: &mut Cx<'_>,
+    arguments: &[(Option<&str>, Local<'_>)],
+) -> R<String> {
     let arguments: SmallVec<[(Option<&str>, Sexp); 4]> = arguments
         .iter()
         .map(|&(name, value)| {

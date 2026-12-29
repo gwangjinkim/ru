@@ -266,6 +266,12 @@ fn dot_dot_digits(digits: &[u8]) -> Option<usize> {
     std::str::from_utf8(digits).ok()?.parse().ok()
 }
 
+/// Whether `value` is what a call binds `...` to: its arguments, or the empty argument for none.
+/// An assignment can bind the name to anything.
+pub(crate) fn is_dots_value(value: Local<'_>) -> bool {
+    value.r_type() == SexpType::Dots || handles::is_missing_argument(value)
+}
+
 /// The value of `..index` in `environment`: the `index`th element of `...`, forced.
 fn dot_dot_value<'s>(
     context: &mut Cx<'s>,
@@ -278,7 +284,8 @@ fn dot_dot_value<'s>(
         return Err(error("indexing '...' with non-positive index 0"));
     }
     let dots_symbol = handles::permanent_symbol(|symbols| symbols.dots);
-    let Some(dots) = found_value(context, dots_symbol, environment, false)? else {
+    let found = found_value(context, dots_symbol, environment, false)?;
+    let Some(dots) = found.filter(|&dots| is_dots_value(dots)) else {
         return Err(error(format!(
             "..{index} used in an incorrect context, no ... to look in"
         )));
@@ -3291,7 +3298,7 @@ unsafe fn check_argument_names(definition: &BuiltinDef, call: Sexp, args: &[Arg]
             [formal] => format!("supplied argument name '{name}' does not match '{formal}'"),
             _ => format!(
                 "unused argument {}",
-                crate::deparse::unused_arguments(&[(Some(&name), arg.value)])
+                crate::deparse::unused_arguments(&[(Some(&name), arg.value)])?
             ),
         };
         return Err(error_in(call, message));
@@ -7294,7 +7301,7 @@ fn match_plan(
         format!(
             "unused argument{} {}",
             if unused.len() == 1 { "" } else { "s" },
-            handles::unused_arguments(context, &arguments)
+            handles::unused_arguments(context, &arguments)?
         ),
     ))
 }

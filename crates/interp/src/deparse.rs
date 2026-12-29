@@ -137,32 +137,27 @@ pub unsafe fn deparse_to_compare(object: Sexp) -> String {
 }
 
 /// The parenthesized arguments of an "unused argument" message, as GNU R deparses the
-/// pairlist of them on one line with no option: an integer loses its `L` and a vector its names
+/// pairlist of them with no option, in lines of about 500 bytes: an integer loses its `L` and a vector its names
 /// (`f(1L, 4L)` reports `unused argument (4)`), a name that is not syntactic gets backticks,
 /// the lines of a block are joined by newlines, and a list with an empty argument reads as the
 /// `alist()` that makes it.
-pub unsafe fn unused_arguments(arguments: &[(Option<&str>, Sexp)]) -> String {
-    let missing = crate::values::missing_arg();
-    let items: Vec<String> = arguments
-        .iter()
-        .map(|&(name, value)| {
-            let text = if value == missing {
-                String::new()
-            } else {
-                deparse_lines(value, usize::MAX, 0).join("\n")
-            };
-            match name {
-                Some(name) => format!("{} = {text}", quote_name(name)),
-                None => text,
-            }
-        })
-        .collect();
-    let items = items.join(", ");
-    if arguments.iter().any(|&(_, value)| value == missing) {
-        format!("(alist({items}))")
-    } else {
-        format!("({items})")
+pub unsafe fn unused_arguments(arguments: &[(Option<&str>, Sexp)]) -> R<String> {
+    let mut items = Vec::with_capacity(arguments.len());
+    for &(name, value) in arguments {
+        let tag = match name {
+            Some(name) => crate::values::install(name)?,
+            None => crate::values::nil(),
+        };
+        items.push((tag, value));
     }
+    // GNU R deparses the arguments as one list, which breaks into lines, and leaves out the name
+    // of the function that makes the list.
+    let list = crate::values::pairlist(&items, SexpType::Pairlist)?;
+    crate::heap().root(list);
+    let mut text = deparse_lines_checked(list, 500, 0)?.join("\n");
+    let open = text.find('(').unwrap_or(0);
+    text.drain(..open);
+    Ok(text)
 }
 
 /// The deparse `as.character` of a list stores for an element, GNU R's `deparse1line` with no

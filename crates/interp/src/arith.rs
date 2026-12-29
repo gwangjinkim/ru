@@ -4391,7 +4391,7 @@ unsafe fn do_any_na(call: &Call<'_>) -> R<Sexp> {
                 let name = values::symbol_name(argument.tag);
                 return Err(call.error(format!(
                     "unused argument {}",
-                    crate::deparse::unused_arguments(&[(Some(&name), argument.value)])
+                    crate::deparse::unused_arguments(&[(Some(&name), argument.value)])?
                 )));
             }
             (matched[0].unwrap_or(nil()), matched[1])
@@ -4990,6 +4990,19 @@ unsafe fn do_rep(call: &Call<'_>) -> R<Sexp> {
             "attempt to replicate an object of type '{}'",
             crate::coerce::type_name(object)
         )));
+    }
+    if length_out.is_none()
+        && object != nil()
+        && let Some(times) = times
+        && !matches!(length(times), 1)
+        && length(times) as f64 != length(object) as f64 * each as f64
+        && length(object) > 0
+    {
+        return Err(call.error(if each == 1 {
+            "invalid 'times' argument"
+        } else {
+            "invalid 'times' argument, given the value of 'each'"
+        }));
     }
     // Checked before `x` is expanded, since a long sequence is a few bytes until then.
     if length_out.is_none()

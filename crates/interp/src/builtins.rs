@@ -781,7 +781,7 @@ pub unsafe fn match_builtin_args(
                 call,
                 format!(
                     "unused argument {}",
-                    crate::deparse::unused_arguments(&[(names[arg_index].as_deref(), arg.value)])
+                    crate::deparse::unused_arguments(&[(names[arg_index].as_deref(), arg.value)])?
                 ),
             ));
         }
@@ -805,7 +805,7 @@ pub unsafe fn match_builtin_args(
                 call,
                 format!(
                     "unused argument {}",
-                    crate::deparse::unused_arguments(&[(None, arg.value)])
+                    crate::deparse::unused_arguments(&[(None, arg.value)])?
                 ),
             ));
         }

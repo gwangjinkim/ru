@@ -1107,8 +1107,17 @@ pub unsafe fn compiled_in_gnu_r(function: Sexp) -> bool {
         return false;
     }
     let body = function.cdr();
-    body.kind() == SexpType::Bytecode
-        || !function.has_gp(gp::CLOSURE_MAYBE_JIT) && binds_at_compile(function, body)
+    if body.kind() == SexpType::Bytecode {
+        return true;
+    }
+    if function.has_gp(gp::CLOSURE_MAYBE_JIT) {
+        return false;
+    }
+    // [`schedule`] has not marked a closure that runs the code another one compiled. GNU R
+    // compiles a package's functions, and at its first call only a hot function of the session.
+    let enclosure = function.tag();
+    crate::envir::is_namespace(crate::dispatch::top_env(enclosure))
+        || enclosure == crate::heap().known().global_env && jit_score(body) >= MIN_JIT_SCORE
 }
 
 /// Why a closure body runs on the AST evaluator rather than as compiled code. It is a property

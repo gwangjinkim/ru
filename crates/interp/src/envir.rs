@@ -3513,6 +3513,7 @@ fn dots_of<'s>(context: &mut Cx<'s>, arguments: &Args<'_, 's>) -> R<Local<'s>> {
     let environment = arguments.environment(context)?;
     let dots = handles::permanent_symbol(|symbols| symbols.dots);
     eval::variable(context, dots, environment)?
+        .filter(|&dots| eval::is_dots_value(dots))
         .ok_or_else(|| error("incorrect context: the current call has no '...' to look in"))
 }
 
