@@ -10,8 +10,8 @@ use {
         Classed, PipeCheck, SyntaxError, Unexpected,
         kind::SyntaxKind::{self, *},
         lexer::{
-            EscapePiece, I64TextError, NumberType, exact_i64, raw_string_content,
-            split_number_suffix, unescape_quoted,
+            I64TextError, NumberType, exact_i64, raw_string_content, split_number_suffix,
+            unescape_quoted,
         },
         tree::{NodeOrToken, NodeRef, TokenRef, Tree},
     },
@@ -692,12 +692,7 @@ fn decoded_name(token: TokenRef<'_>) -> Cow<'_, [u8]> {
         return Cow::Borrowed(inner_bytes);
     }
     let mut bytes = Vec::with_capacity(inner.len());
-    let decoded = unescape_quoted(inner, |piece| match piece {
-        EscapePiece::Text(character) | EscapePiece::Unicode(character) => {
-            bytes.extend_from_slice(character.encode_utf8(&mut [0; 4]).as_bytes());
-        }
-        EscapePiece::Byte(byte) => bytes.push(byte),
-    });
+    let decoded = unescape_quoted(inner, backquoted, |piece| piece.push_to(&mut bytes));
     // The lexer reports an escape it rejects, so the spelling stands in for the name here.
     match decoded {
         Ok(()) => {

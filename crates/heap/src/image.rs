@@ -603,7 +603,11 @@ impl Heap {
         self.roots.handouts = handouts;
     }
 
-    pub(crate) unsafe fn live_objects(&self) -> Vec<Sexp> {
+    /// The objects the last major collection found reachable.
+    ///
+    /// # Safety
+    /// Nothing may have been freed since that collection.
+    pub unsafe fn live_objects(&self) -> Vec<Sexp> {
         let mut live: Vec<Sexp> = self.space.marked_objects().collect();
         let mut large: Vec<Sexp> = self.large.iter().copied().collect();
         large.sort_unstable_by_key(|object| object.as_ptr() as usize);

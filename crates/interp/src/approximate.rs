@@ -70,7 +70,7 @@ unsafe fn agrep(call: &Call<'_>, logical: bool) -> R<Sexp> {
             Some(element) => {
                 characters.clear();
                 characters.extend(element.chars());
-                regex.search_with(&characters, false, &params)?.is_some()
+                regex.matches(&characters, &params)?
             }
             None => false,
         };
@@ -134,8 +134,16 @@ fn compile(pattern: &str, fixed: bool, ignore_case: bool) -> Result<ApproximateR
         }
         (translated.pattern, translated.scopes)
     };
+    let expression = if ignore_case {
+        tre::fold_case(&expression).into_owned()
+    } else {
+        expression
+    };
     let mut regex = ApproximateRegex::compile(&expression, &scopes, ignore_case)?;
-    if !fixed && scopes.is_empty() {
+    if fixed {
+        let literal = regex_syntax::escape(pattern);
+        regex.tagged = tre::compile(&literal, ignore_case, regex.group_count);
+    } else if scopes.is_empty() {
         regex.tagged = tre::compile(pattern, ignore_case, regex.group_count);
     }
     Ok(regex)
@@ -976,12 +984,20 @@ impl ApproximateRegex {
     /// The best match as TRE's `regaexec` reports it to `adist`, with its cost and edits.
     fn search_costs(&self, text: &[char], defaults: &Params) -> R<Option<Found>> {
         if let Some(tagged) = &self.tagged {
-            Ok(tre::search_approximate(tagged, text, defaults))
+            Ok(tre::search_approximate(tagged, text, defaults, true))
         } else if self.scoped {
             self.search_levels::<{ MOST_DEPTH + 1 }>(text, false, defaults)
         } else {
             self.search_levels::<1>(text, false, defaults)
         }
+    }
+
+    /// Whether `agrep` finds a match in `text`.
+    fn matches(&self, text: &[char], params: &Params) -> R<bool> {
+        if let Some(tagged) = &self.tagged {
+            return Ok(tre::search_approximate(tagged, text, params, false).is_some());
+        }
+        Ok(self.search_with(text, false, params)?.is_some())
     }
 
     /// [`search`](Self::search) as TRE's `regaexec` runs it, with `defaults` as the settings
@@ -993,7 +1009,7 @@ impl ApproximateRegex {
         defaults: &Params,
     ) -> R<Option<ApproximateMatch>> {
         let found = if let Some(tagged) = &self.tagged {
-            tre::search_approximate(tagged, text, defaults)
+            tre::search_approximate(tagged, text, defaults, true)
         } else if self.scoped {
             self.search_levels::<{ MOST_DEPTH + 1 }>(text, not_bol, defaults)?
         } else {

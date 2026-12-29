@@ -69,7 +69,7 @@ use {
     },
     regex_syntax::hir::{Class, ClassUnicode, ClassUnicodeRange, HirKind},
     smallvec::SmallVec,
-    std::{cell::RefCell, cmp::Ordering, collections::VecDeque},
+    std::{borrow::Cow, cell::RefCell, cmp::Ordering, collections::VecDeque},
     syntax::is_letter,
 };
 
@@ -536,11 +536,20 @@ impl Approximate {
 /// The best match in `text` within `params`, and its groups, as TRE's `tre_tnfa_run_approx`
 /// finds them. Each step visits the states and their transitions in TRE's order, because which
 /// of several equally cheap paths survives, and so where the groups lie, depends on it.
-pub(crate) fn search_approximate(tnfa: &Tnfa, text: &[char], params: &Params) -> Option<Found> {
+/// The cheapest match of `tnfa` in `text`. Without `tagged` it follows a pattern compiled with
+/// `REG_NOSUB`, as `agrep` compiles it: of two equally cheap paths to a state the first stays,
+/// which decides whether the limits on single kinds of edits leave a match, and the match found
+/// has no span.
+pub(crate) fn search_approximate(
+    tnfa: &Tnfa,
+    text: &[char],
+    params: &Params,
+    tagged: bool,
+) -> Option<Found> {
     // GNU R matches approximately on wide characters even in ASCII text.
     let machine = &tnfa.wide;
     let states = machine.state_sets.len();
-    let tag_count = machine.tag_count;
+    let tag_count = if tagged { machine.tag_count } else { 0 };
     let row = |state: usize| state * tag_count..(state + 1) * tag_count;
     let stale = Approximate {
         at: -2,
@@ -560,6 +569,9 @@ pub(crate) fn search_approximate(tnfa: &Tnfa, text: &[char], params: &Params) ->
             ..machine.transition_starts[state + 1] as usize]
     };
     let set_tags = |path: &mut [i64], transition: &Transition, here: i64| {
+        if tag_count == 0 {
+            return;
+        }
         for &tag in
             &machine.transition_tags[transition.tags_start as usize..transition.tags_end as usize]
         {
@@ -717,9 +729,20 @@ pub(crate) fn search_approximate(tnfa: &Tnfa, text: &[char], params: &Params) ->
     if match_end < 0 {
         return None;
     }
+    let [cost, insertions, deletions, substitutions] = match_costs;
+    if !tagged {
+        return Some(Found {
+            start: 0,
+            end: match_end as usize,
+            groups: Vec::new(),
+            cost,
+            insertions,
+            deletions,
+            substitutions,
+        });
+    }
     let mut spans = group_spans(machine, &match_tags, match_end).into_iter();
     let (start, end) = spans.next().flatten()?;
-    let [cost, insertions, deletions, substitutions] = match_costs;
     Some(Found {
         start,
         end,
@@ -875,12 +898,168 @@ impl CharSets {
     }
 }
 
+/// A translated pattern that matches under Unicode case folding what TRE matches under
+/// `ignore.case`. TRE lets a character match only itself, its upper case and its lower case, while
+/// folding also joins the long s to `s`, the Kelvin sign to `k` and the final sigma to the other
+/// one. Each atom where the two differ is written out as the set TRE uses.
+pub(crate) fn fold_case(pattern: &str) -> Cow<'_, str> {
+    use regex_syntax::ast::{
+        Ast, ClassSet, ClassSetItem, Flags, FlagsItemKind, GroupKind, Visitor, parse::Parser, visit,
+    };
+
+    struct Atoms {
+        /// The byte span of each atom to replace, with its replacement.
+        edits: Vec<(usize, usize, String)>,
+        changes_case: bool,
+    }
+
+    fn sets_case(flags: &Flags) -> bool {
+        flags.items.iter().any(|item| {
+            matches!(
+                item.kind,
+                FlagsItemKind::Flag(regex_syntax::ast::Flag::CaseInsensitive)
+            )
+        })
+    }
+
+    /// Adds the ranges of `item`; `false` when it holds a named class or a nested negation.
+    fn ranges_of(item: &ClassSetItem, ranges: &mut SmallVec<[Item; 8]>) -> bool {
+        match item {
+            ClassSetItem::Empty(_) => true,
+            ClassSetItem::Literal(literal) => {
+                ranges.push(Item::Range(literal.c as u32, literal.c as u32));
+                true
+            }
+            ClassSetItem::Range(range) => {
+                ranges.push(Item::Range(range.start.c as u32, range.end.c as u32));
+                true
+            }
+            ClassSetItem::Union(union) => union.items.iter().all(|item| ranges_of(item, ranges)),
+            ClassSetItem::Bracketed(nested) => match &nested.kind {
+                ClassSet::Item(item) if !nested.negated => ranges_of(item, ranges),
+                _ => false,
+            },
+            _ => false,
+        }
+    }
+
+    /// The set TRE makes of `ranges`, when folding gives another one.
+    fn differing_set(ranges: &[Item], negated: bool) -> Option<String> {
+        let class = |items: &[Item]| {
+            ClassUnicode::new(items.iter().filter_map(|item| match item {
+                Item::Range(low, high) => Some(ClassUnicodeRange::new(
+                    char::from_u32(*low)?,
+                    char::from_u32(*high)?,
+                )),
+                Item::Class(_) => None,
+            }))
+        };
+        let mut both_cases: SmallVec<[Item; 8]> = SmallVec::new();
+        for item in ranges {
+            if let Item::Range(low, high) = *item {
+                both_cases.push(Item::Range(low, high));
+                push_case_counterparts(low, high, &mut both_cases);
+            }
+        }
+        let by_tre = class(&both_cases);
+        let mut folded = class(ranges);
+        folded.case_fold_simple();
+        if folded == by_tre {
+            return None;
+        }
+        let mut set = String::from(if negated { "(?-i:[^" } else { "(?-i:[" });
+        for range in by_tre.ranges() {
+            let (low, high) = (range.start() as u32, range.end() as u32);
+            set.push_str(&format!("\\x{{{low:x}}}-\\x{{{high:x}}}"));
+        }
+        set.push_str("])");
+        Some(set)
+    }
+
+    impl Visitor for Atoms {
+        type Output = Atoms;
+        type Err = std::convert::Infallible;
+
+        fn finish(self) -> Result<Atoms, Self::Err> {
+            Ok(self)
+        }
+
+        fn visit_pre(&mut self, ast: &Ast) -> Result<(), Self::Err> {
+            let (span, set) = match ast {
+                Ast::Literal(literal) => {
+                    let code = literal.c as u32;
+                    (
+                        literal.span,
+                        differing_set(&[Item::Range(code, code)], false),
+                    )
+                }
+                Ast::ClassBracketed(class) => {
+                    let mut ranges = SmallVec::new();
+                    let plain = matches!(
+                        &class.kind,
+                        ClassSet::Item(item) if ranges_of(item, &mut ranges)
+                    );
+                    let set = plain
+                        .then(|| differing_set(&ranges, class.negated))
+                        .flatten();
+                    (class.span, set)
+                }
+                Ast::Flags(set) => {
+                    self.changes_case |= sets_case(&set.flags);
+                    return Ok(());
+                }
+                Ast::Group(group) => {
+                    if let GroupKind::NonCapturing(flags) = &group.kind {
+                        self.changes_case |= sets_case(flags);
+                    }
+                    return Ok(());
+                }
+                _ => return Ok(()),
+            };
+            if let Some(set) = set {
+                self.edits.push((span.start.offset, span.end.offset, set));
+            }
+            Ok(())
+        }
+    }
+
+    // Only these letters of ASCII have a third form, and a set holds one of them in a range.
+    if pattern.is_ascii() && !pattern.contains(['s', 'S', 'k', 'K', '[', '\\']) {
+        return Cow::Borrowed(pattern);
+    }
+    let Ok(ast) = Parser::new().parse(pattern) else {
+        return Cow::Borrowed(pattern);
+    };
+    let atoms = Atoms {
+        edits: Vec::new(),
+        changes_case: false,
+    };
+    let Ok(atoms) = visit(&ast, atoms);
+    if atoms.changes_case || atoms.edits.is_empty() {
+        return Cow::Borrowed(pattern);
+    }
+    let mut folded = String::with_capacity(pattern.len() + 16 * atoms.edits.len());
+    let mut copied = 0;
+    for (start, end, set) in atoms.edits {
+        folded.push_str(&pattern[copied..start]);
+        folded.push_str(&set);
+        copied = end;
+    }
+    folded.push_str(&pattern[copied..]);
+    Cow::Owned(folded)
+}
+
 /// The characters a translated atom matches, read as the DFA reads it.
 fn snippet_class(snippet: &str, ignore_case: bool) -> Option<ClassUnicode> {
+    let folded = if ignore_case {
+        fold_case(snippet)
+    } else {
+        Cow::Borrowed(snippet)
+    };
     let hir = regex_syntax::ParserBuilder::new()
         .case_insensitive(ignore_case)
         .build()
-        .parse(snippet)
+        .parse(&folded)
         .ok()?;
     match hir.kind() {
         HirKind::Literal(literal) => {
@@ -1563,6 +1742,10 @@ fn simple_uppercase(character: char) -> char {
 }
 
 fn simple_lowercase(character: char) -> char {
+    // The one letter whose full lower case is longer than `towlower()`'s.
+    if character == '\u{130}' {
+        return 'i';
+    }
     let mut mapped = character.to_lowercase();
     match (mapped.next(), mapped.next()) {
         (Some(single), None) => single,

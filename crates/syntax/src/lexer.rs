@@ -246,9 +246,28 @@ pub enum EscapePiece {
     Text(char),
     /// The byte an octal or `\x` escape names, which need not be UTF-8.
     Byte(u8),
-    /// The character a `\u` or `\U` escape names. R keeps a lone surrogate, which is not a
-    /// `char`, so one arrives as U+FFFD.
+    /// The character a `\u` or `\U` escape names, or a pair of them that name its surrogates.
     Unicode(char),
+    /// A surrogate a `\u` or `\U` escape names without the other half beside it. R keeps it,
+    /// as the three bytes UTF-8 would give it if it were a character.
+    Surrogate(u16),
+}
+
+impl EscapePiece {
+    /// Appends the bytes R stores for the piece.
+    pub fn push_to(self, bytes: &mut Vec<u8>) {
+        match self {
+            EscapePiece::Text(character) | EscapePiece::Unicode(character) => {
+                bytes.extend_from_slice(character.encode_utf8(&mut [0; 4]).as_bytes());
+            }
+            EscapePiece::Byte(byte) => bytes.push(byte),
+            EscapePiece::Surrogate(unit) => bytes.extend_from_slice(&[
+                0xE0 | (unit >> 12) as u8,
+                0x80 | (unit >> 6 & 0x3F) as u8,
+                0x80 | (unit & 0x3F) as u8,
+            ]),
+        }
+    }
 }
 
 /// An escape R's lexer rejects in a string or a backquoted name.
@@ -280,6 +299,8 @@ pub enum EscapeErrorKind {
         braced: bool,
         value: u32,
     },
+    /// `\u` (or `\U` when `upper`) in a backquoted name.
+    UnicodeInBackquotes { upper: bool },
     /// A backslash before a character that starts no escape.
     Unrecognized(char),
     /// A `\u` or `\U` escape in one literal with an octal or `\x` escape.
@@ -289,10 +310,30 @@ pub enum EscapeErrorKind {
 /// Decodes the content of a string literal or a backquoted name (the text between its quotes),
 /// handing each piece to `piece`, or stops at the first escape R's lexer rejects. This is the
 /// one reading of R's escapes: the lexer validates with it, and the runtime builds its strings
-/// with it.
-pub fn unescape_quoted(text: &str, mut piece: impl FnMut(EscapePiece)) -> Result<(), EscapeError> {
+/// with it. A `backquoted` name takes no `\u` or `\U` escape.
+pub fn unescape_quoted(
+    text: &str,
+    backquoted: bool,
+    mut emit: impl FnMut(EscapePiece),
+) -> Result<(), EscapeError> {
     let mut byte_escape = false;
     let mut unicode = false;
+    // A high surrogate waits for the next piece, which may be its other half.
+    let mut high: Option<u16> = None;
+    let mut piece = |piece: EscapePiece| {
+        if let Some(first) = high.take() {
+            if let EscapePiece::Surrogate(second @ 0xDC00..=0xDFFF) = piece {
+                let value = 0x10000 + (u32::from(first & 0x3FF) << 10) + u32::from(second & 0x3FF);
+                emit(char::from_u32(value).map_or(piece, EscapePiece::Unicode));
+                return;
+            }
+            emit(EscapePiece::Surrogate(first));
+        }
+        match piece {
+            EscapePiece::Surrogate(unit @ 0xD800..=0xDBFF) => high = Some(unit),
+            _ => emit(piece),
+        }
+    };
     let mut characters = text.char_indices().peekable();
     while let Some((backslash, character)) = characters.next() {
         if character != '\\' {
@@ -344,6 +385,12 @@ pub fn unescape_quoted(text: &str, mut piece: impl FnMut(EscapePiece)) -> Result
             }
             'u' | 'U' => {
                 let upper = escape == 'U';
+                if backquoted {
+                    return Err(failure(
+                        EscapeErrorKind::UnicodeInBackquotes { upper },
+                        last,
+                    ));
+                }
                 let limit = if upper { 8 } else { 4 };
                 let braced = characters.next_if(|&(_, next)| next == '{');
                 if let Some((offset, _)) = braced {
@@ -370,8 +417,12 @@ pub fn unescape_quoted(text: &str, mut piece: impl FnMut(EscapePiece)) -> Result
                         }
                     }
                 }
-                let surrogate = (0xD800..0xE000).contains(&value).then_some('\u{fffd}');
-                let Some(decoded) = char::from_u32(value).or(surrogate) else {
+                let decoded = match (char::from_u32(value), value) {
+                    (Some(decoded), _) => Some(EscapePiece::Unicode(decoded)),
+                    (None, 0xD800..=0xDFFF) => Some(EscapePiece::Surrogate(value as u16)),
+                    _ => None,
+                };
+                let Some(decoded) = decoded else {
                     return Err(failure(
                         EscapeErrorKind::UnicodeInvalid {
                             upper,
@@ -385,10 +436,13 @@ pub fn unescape_quoted(text: &str, mut piece: impl FnMut(EscapePiece)) -> Result
                     return Err(failure(EscapeErrorKind::Nul, last));
                 }
                 unicode = true;
-                piece(EscapePiece::Unicode(decoded));
+                piece(decoded);
             }
             other => return Err(failure(EscapeErrorKind::Unrecognized(other), last)),
         }
+    }
+    if let Some(unit) = high {
+        emit(EscapePiece::Surrogate(unit));
     }
     if unicode && byte_escape {
         return Err(EscapeError {
@@ -445,6 +499,9 @@ fn escape_message(kind: EscapeErrorKind) -> String {
         }
         EscapeErrorKind::UnicodeInvalid { value, .. } => {
             format!("`{value:x}` is not a Unicode code point; the largest is `10ffff`")
+        }
+        EscapeErrorKind::UnicodeInBackquotes { upper } => {
+            format!("a name in backquotes takes no `\\{}` escape", letter(upper))
         }
         EscapeErrorKind::Unrecognized(character) => {
             format!("`\\{character}` is not an escape R knows. Write `\\\\` for a backslash")
@@ -773,7 +830,7 @@ impl Lexer<'_> {
             }
         }
         // An f-string is not R, so R has no report for its escapes and ry's message stands.
-        if escaped && let Err(error) = unescape_quoted(&self.text[start..self.pos], |_| {}) {
+        if escaped && let Err(error) = unescape_quoted(&self.text[start..self.pos], false, |_| {}) {
             self.error_rule(escape_message(error.kind), start + error.backslash);
         }
         FSTRING_TEXT
@@ -897,7 +954,8 @@ impl Lexer<'_> {
     /// Reports the first escape R's lexer rejects in the quoted token from `start` to here.
     fn check_escapes(&mut self, start: usize) {
         let inner = &self.text[start + 1..self.pos - 1];
-        let Err(error) = unescape_quoted(inner, |_| {}) else {
+        let backquoted = self.text[start..].starts_with('`');
+        let Err(error) = unescape_quoted(inner, backquoted, |_| {}) else {
             return;
         };
         let range = match error.kind {

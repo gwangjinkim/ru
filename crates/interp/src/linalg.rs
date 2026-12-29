@@ -1083,6 +1083,12 @@ unsafe fn la_chol(call: &Call<'_>) -> R<Sexp> {
             -info
         )));
     }
+    // `dpstrf` leaves rounding errors in the triangle below the rank.
+    for col in rank as usize..n {
+        for row in rank as usize..=col {
+            values_out[row + n * col] = 0.0;
+        }
+    }
     values::set_attr(result, values::install("pivot")?, pivots)?;
     values::set_attr(
         result,

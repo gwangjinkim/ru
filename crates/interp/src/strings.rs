@@ -4217,7 +4217,12 @@ impl Matcher {
             remember(key, &matcher);
             return Ok(matcher);
         }
-        let translated = translate(pattern);
+        let mut translated = translate(pattern);
+        if options.ignore_case
+            && let Cow::Owned(folded) = tre::fold_case(&translated.pattern)
+        {
+            translated.pattern = folded;
+        }
         let failure = |reason: String| -> CompileFailure {
             match errors {
                 CompileErrors::Quoted => CompileFailure {

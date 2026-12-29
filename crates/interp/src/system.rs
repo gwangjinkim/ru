@@ -100,9 +100,7 @@ pub const BUILTINS: &[BuiltinDef] = &[
         Err(call.error("no browser context to query"))
     }),
     internal("browserSetDebug", 1, |_| Ok(nil())).invisible(),
-    internal("memory.profile", 0, |_| unsafe {
-        values::integer_vector(&[])
-    }),
+    internal("memory.profile", 0, |_| unsafe { do_memory_profile() }),
     internal("file.symlink", 2, |call| unsafe {
         link_paths(call, "symlink", |from, to| {
             crate::platform::symlink(Path::new(from), Path::new(to))
@@ -4771,6 +4769,34 @@ unsafe fn do_curl_get_headers(call: &Call<'_>) -> R<Sexp> {
             Err(error(format!("libcurl error code {code}:\n\t{detail}\n")))
         }
     }
+}
+
+/// `memory.profile()`: how many objects of each type a full collection leaves. A binding of a
+/// frame counts as the pairlist cell GNU R stores it in, and a record as the object it is in R.
+unsafe fn do_memory_profile() -> R<Sexp> {
+    let codes =
+        || (0..=SexpType::Logical.code()).chain(SexpType::Integer.code()..=SexpType::Object.code());
+    let heap = crate::heap();
+    heap.collect(heap::Collection::Major);
+    let mut counts = [0i32; SexpType::Object as usize + 1];
+    for object in heap.live_objects() {
+        let kind = match object.kind() {
+            SexpType::Binding => SexpType::Pairlist,
+            SexpType::Record => SexpType::Object,
+            kind => kind,
+        };
+        if let Some(count) = counts.get_mut(kind.code() as usize) {
+            *count += 1;
+        }
+    }
+    let names: Vec<&str> = codes()
+        .map(|code| SexpType::from_code(code).map_or("", SexpType::name))
+        .collect();
+    let counts: Vec<i32> = codes().map(|code| counts[code as usize]).collect();
+    let result = values::integer_vector(&counts)?;
+    let names = values::string_vector(&names)?;
+    values::set_attr(result, symbols().names, names)?;
+    Ok(result)
 }
 
 /// `gc(verbose, reset, full)`: runs a collection, a major one unless `full` is false, and

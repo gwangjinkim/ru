@@ -510,7 +510,7 @@ unsafe fn error_failure(root: &SyntaxNode, text: &str, error: &SyntaxError) -> S
             let failure = token.as_ref().and_then(|token| {
                 let token_text = token.text();
                 let inner = token_text.get(1..token_text.len().saturating_sub(1))?;
-                unescape_bytes(inner).err()
+                unescape_bytes(inner, token_text.starts_with('`')).err()
             });
             return match (token, failure) {
                 (Some(token), Some(failure)) => {
@@ -618,12 +618,12 @@ unsafe fn error_failure(root: &SyntaxNode, text: &str, error: &SyntaxError) -> S
                     SyntaxKind::RAW_STRING => encode_string(raw_string_content(token_text), None),
                     SyntaxKind::FSTRING_TEXT => {
                         let text = token_text.replace("{{", "{").replace("}}", "}");
-                        unescape_bytes(&text)
+                        unescape_bytes(&text, false)
                             .map_or_else(|_| String::new(), |(bytes, _)| encode_bytes(&bytes, None))
                     }
                     _ => token_text
                         .get(1..token_text.len().saturating_sub(1))
-                        .and_then(|inner| unescape_bytes(inner).ok())
+                        .and_then(|inner| unescape_bytes(inner, false).ok())
                         .map_or_else(String::new, |(bytes, _)| encode_bytes(&bytes, None)),
                 }
             });
@@ -1299,7 +1299,8 @@ fn unterminated_failure(root: &SyntaxNode, text: &str) -> Option<(usize, SyntaxF
             };
             // GNU R reports mixed escapes at the closing quote, which this literal lacks.
             if escapes
-                && let Err(failure) = unescape_bytes(&text[start + 1..])
+                && let Err(failure) =
+                    unescape_bytes(&text[start + 1..], text[start..].starts_with('`'))
                 && failure.class != "mixedEscapes"
             {
                 return Some((start, escape_syntax_failure(start, failure)));
@@ -2643,7 +2644,7 @@ pub fn string_literal(text: &str) -> R<String> {
 /// Resolves R's string escapes, with each byte a byte escape leaves outside UTF-8 as its
 /// stand-in.
 pub fn unescape(text: &str) -> Result<String, String> {
-    let (bytes, _) = unescape_bytes(text).map_err(|failure| failure.message)?;
+    let (bytes, _) = unescape_bytes(text, false).map_err(|failure| failure.message)?;
     Ok(values::escape_invalid_bytes(&bytes).into_owned())
 }
 
@@ -2651,9 +2652,20 @@ pub fn unescape(text: &str) -> Result<String, String> {
 /// literal is marked as UTF-8 when it holds a `\u` escape, or when the parser knows the whole
 /// text to be UTF-8 and the literal has no byte escape; otherwise it carries no mark.
 unsafe fn string_literal_value(text: &str, known_utf8: bool) -> R<Sexp> {
-    let (bytes, mark) = unescape_bytes(text).map_err(|failure| error(failure.message))?;
+    let (bytes, mark) = unescape_bytes(text, false).map_err(|failure| error(failure.message))?;
+    if mark == LiteralMark::Surrogates {
+        let mut lone = Vec::new();
+        let _ = unescape_quoted(text, false, |piece| {
+            if let EscapePiece::Surrogate(unit) = piece {
+                lone.push(unit);
+            }
+        });
+        for unit in lone {
+            crate::conditions::warning(format!("unpaired surrogate Unicode point {unit:x}"))?;
+        }
+    }
     let encoding = match mark {
-        LiteralMark::Unicode => Encoding::Utf8,
+        LiteralMark::Unicode | LiteralMark::Surrogates => Encoding::Utf8,
         LiteralMark::Text if known_utf8 => Encoding::Utf8,
         LiteralMark::Text | LiteralMark::Bytes => Encoding::Native,
     };
@@ -2669,6 +2681,8 @@ pub enum LiteralMark {
     Bytes,
     /// A `\u` escape, which cannot appear beside a byte escape.
     Unicode,
+    /// A `\u` escape that names half of a surrogate pair without the other half.
+    Surrogates,
 }
 
 /// A string escape GNU R's lexer rejects: the class of its parse error, the message, and the
@@ -2682,10 +2696,13 @@ pub struct EscapeFailure {
 
 /// Resolves R's string escapes. Octal and `\x` escapes give single bytes, so the result need
 /// not be UTF-8.
-pub fn unescape_bytes(text: &str) -> Result<(Vec<u8>, LiteralMark), EscapeFailure> {
+pub fn unescape_bytes(
+    text: &str,
+    backquoted: bool,
+) -> Result<(Vec<u8>, LiteralMark), EscapeFailure> {
     let mut bytes = Vec::with_capacity(text.len());
     let mut mark = LiteralMark::Text;
-    let decoded = unescape_quoted(text, |piece| match piece {
+    let decoded = unescape_quoted(text, backquoted, |piece| match piece {
         EscapePiece::Text(character) => match escaped_byte(character) {
             Some(byte) => {
                 bytes.push(byte);
@@ -2697,9 +2714,15 @@ pub fn unescape_bytes(text: &str) -> Result<(Vec<u8>, LiteralMark), EscapeFailur
             bytes.push(byte);
             mark = LiteralMark::Bytes;
         }
-        EscapePiece::Unicode(character) => {
-            mark = LiteralMark::Unicode;
-            bytes.extend_from_slice(character.encode_utf8(&mut [0; 4]).as_bytes());
+        EscapePiece::Unicode(_) => {
+            if mark != LiteralMark::Surrogates {
+                mark = LiteralMark::Unicode;
+            }
+            piece.push_to(&mut bytes);
+        }
+        EscapePiece::Surrogate(_) => {
+            mark = LiteralMark::Surrogates;
+            piece.push_to(&mut bytes);
         }
     });
     let Err(refused) = decoded else {
@@ -2755,6 +2778,14 @@ pub fn unescape_bytes(text: &str) -> Result<(Vec<u8>, LiteralMark), EscapeFailur
                 ConditionValue::Integer(value as i32),
             )
         }
+        EscapeErrorKind::UnicodeInBackquotes { upper } => (
+            "unicodeInBackticks",
+            format!(
+                "\\{} sequences not supported inside backticks",
+                if upper { "Uxxxxxxxx" } else { "uxxxx" }
+            ),
+            ConditionValue::Null,
+        ),
         EscapeErrorKind::Unrecognized(other) => (
             "unrecognizedEscape",
             format!("'\\{other}' is an unrecognized escape in character string"),
