@@ -916,7 +916,10 @@ unsafe fn compiled_for<'a>(
             counters[profile::RECORDING] = 0;
             return None;
         }
-        if state & runtime::SIZE_WAITED == 0 && MODE.with(Cell::get) == Mode::On {
+        // The first compile for a hot loop does not wait: [`unpaid_loop`] already weighs what the
+        // loop saves against what a body of this length costs to compile.
+        let weighed = looping.is_some() && runtime::compiles(state) == 0;
+        if state & runtime::SIZE_WAITED == 0 && !weighed && MODE.with(Cell::get) == Mode::On {
             let rounds = (values::ints(machine.code.car()).len() / SIZE_WAIT_WORDS)
                 << runtime::compiles(state);
             if rounds > 0 {
