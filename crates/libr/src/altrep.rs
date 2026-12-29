@@ -1763,7 +1763,7 @@ unsafe fn serialized_sequence(state: Sexp) -> ApiResult<(R_xlen_t, f64, f64)> {
     Ok((value(0)? as R_xlen_t, value(1)?, value(2)?))
 }
 
-// Deferred string conversion. data1 is the pairlist (source, scipen) until every element is
+// Deferred string conversion. data1 is the pairlist (source, options) until every element is
 // converted, then `NULL`; data2 is `NULL` until the first element is converted, then a
 // character vector whose unconverted elements hold `NULL`.
 
@@ -1782,11 +1782,20 @@ pub unsafe fn deferred_string(source: Sexp) -> ApiResult<Sexp> {
     let class = builtins()?.deferred_string;
     let heap = &mut runtime().heap;
     source.mark_not_mutable();
-    let scipen = heap.alloc_vector(SexpType::Integer, 1)?;
-    heap.root(scipen);
-    // Elements read later format as they would have now, whatever `scipen` is then.
-    scipen.slice_mut::<i32>()[0] = interp::format::Settings::current_scipen();
-    let state = heap.cons(source, scipen)?;
+    // Elements read later format as they would have now, whatever `scipen` and `OutDec` are
+    // then: the options are kept as the penalty and the code points of the decimal mark.
+    let mark = interp::format::output_decimal();
+    let options = heap.alloc_vector(SexpType::Integer, 1 + mark.chars().count() as R_xlen_t)?;
+    heap.root(options);
+    let (scipen, codes) = options
+        .slice_mut::<i32>()
+        .split_first_mut()
+        .ok_or_else(|| error("a deferred string has no options"))?;
+    *scipen = interp::format::Settings::current_scipen();
+    for (code, character) in codes.iter_mut().zip(mark.chars()) {
+        *code = character as i32;
+    }
+    let state = heap.cons(source, options)?;
     heap.root(state);
     let nil = heap.nil();
     new_altrep(class, state, nil)
@@ -1824,17 +1833,22 @@ unsafe fn deferred_elt(object: Sexp, index: R_xlen_t) -> ApiResult<Sexp> {
     // The storage is allocated before the element, so nothing allocates between converting the
     // element and storing it where the collector finds it.
     let converted = deferred_storage(object)?;
-    let element =
-        interp::coerce::number_as_charsxp(source, index as usize, deferred_scipen(object))?;
+    let (scipen, mark) = deferred_options(object);
+    let element = interp::coerce::number_as_charsxp(source, index as usize, scipen, &mark)?;
     runtime()
         .heap
         .set_element(converted, index as usize, element);
     Ok(element)
 }
 
-/// The `scipen` option as it was when the conversion was deferred.
-unsafe fn deferred_scipen(object: Sexp) -> i32 {
-    object.car().cdr().slice::<i32>()[0]
+/// The options `scipen` and `OutDec` as they were when the conversion was deferred.
+unsafe fn deferred_options(object: Sexp) -> (i32, String) {
+    let options = object.car().cdr().slice::<i32>();
+    let mark = options[1..]
+        .iter()
+        .filter_map(|&code| char::from_u32(code as u32))
+        .collect();
+    (options[0], mark)
 }
 
 unsafe fn deferred_storage(object: Sexp) -> ApiResult<Sexp> {
@@ -1860,7 +1874,8 @@ unsafe fn deferred_expand(object: Sexp) -> ApiResult<Sexp> {
         let untouched = object.cdr() == runtime().nil();
         let converted = deferred_storage(object)?;
         if untouched {
-            interp::coerce::write_number_strings(source, converted, deferred_scipen(object))?;
+            let (scipen, mark) = deferred_options(object);
+            interp::coerce::write_number_strings(source, converted, scipen, &mark)?;
         } else {
             for index in 0..deferred_length(object)? {
                 deferred_elt(object, index)?;

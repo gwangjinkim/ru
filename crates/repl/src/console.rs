@@ -35,7 +35,7 @@ use {
         },
         time::Duration,
     },
-    syntax::{input_is_unfinished, parse},
+    syntax::input_is_unfinished,
 };
 
 pub fn run(api: RApi, mut options: RunOptions) -> Result<(), ReplError> {
@@ -957,107 +957,9 @@ impl Validator for LexerValidator {
 /// Whether the editor submits `text` rather than open a continuation line: R's console rule,
 /// so a command R would report as an error is submitted too, and R reports it.
 pub fn input_is_complete(text: &str) -> bool {
-    // R's lexer reads an unterminated quote to the end of the input, and R then asks for more
-    // unless the code before the quote is already an error. The syntax crate's lexer cuts such
-    // a quote at its line break instead, which suits an editor but not this question.
-    let Some(start) = open_quote_start(text) else {
-        // The editor asks before the last line has its line break, and the rule that waits for
-        // the line a `#:` block annotates needs the break to see a blank line end the wait.
-        return !input_is_unfinished(&format!("{text}\n"));
-    };
-    let code = &text[..start];
-    let has_error = parse(code)
-        .errors()
-        .iter()
-        .any(|error| !error.in_annotation);
-    has_error && !input_is_unfinished(code)
-}
-
-/// Where the string, backtick name or raw string still open at the end of `text` starts, read
-/// as R's lexer reads it: comments and `%op%` operators hide quotes, and a backslash escapes
-/// the character after it.
-fn open_quote_start(text: &str) -> Option<usize> {
-    let bytes = text.as_bytes();
-    let mut index = 0;
-    while let Some(&byte) = bytes.get(index) {
-        let start = index;
-        index += 1;
-        match byte {
-            b'#' => {
-                while bytes.get(index).is_some_and(|&byte| byte != b'\n') {
-                    index += 1;
-                }
-            }
-            b'%' => {
-                while bytes
-                    .get(index)
-                    .is_some_and(|&byte| byte != b'%' && byte != b'\n')
-                {
-                    index += 1;
-                }
-                index += 1;
-            }
-            b'r' | b'R'
-                if matches!(bytes.get(index), Some(b'"' | b'\''))
-                    && !start
-                        .checked_sub(1)
-                        .and_then(|previous| bytes.get(previous))
-                        .is_some_and(|&byte| {
-                            byte.is_ascii_alphanumeric() || matches!(byte, b'.' | b'_')
-                        }) =>
-            {
-                let quote = bytes[index];
-                let mut cursor = index + 1;
-                let dashes = bytes[cursor..]
-                    .iter()
-                    .take_while(|&&byte| byte == b'-')
-                    .count();
-                cursor += dashes;
-                let close = match bytes.get(cursor) {
-                    Some(b'(') => b')',
-                    Some(b'[') => b']',
-                    Some(b'{') => b'}',
-                    // A malformed raw string is R's error, not an open quote.
-                    _ => {
-                        index = cursor;
-                        continue;
-                    }
-                };
-                let mut closer = vec![close];
-                closer.extend(std::iter::repeat_n(b'-', dashes));
-                closer.push(quote);
-                match bytes[cursor..]
-                    .windows(closer.len())
-                    .position(|window| window == closer)
-                {
-                    Some(offset) => index = cursor + offset + closer.len(),
-                    None => return Some(start),
-                }
-            }
-            // An identifier can contain `r` followed by a quote only at its end, so skipping the
-            // whole identifier keeps `bar"x"` from reading as a raw string.
-            byte if byte.is_ascii_alphanumeric() || matches!(byte, b'.' | b'_') => {
-                while bytes.get(index).is_some_and(|&byte| {
-                    byte.is_ascii_alphanumeric() || matches!(byte, b'.' | b'_')
-                }) {
-                    index += 1;
-                }
-            }
-            b'"' | b'\'' | b'`' => loop {
-                match bytes.get(index) {
-                    None => return Some(start),
-                    Some(b'\\') => index += 2,
-                    Some(&closing) if closing == byte => {
-                        index += 1;
-                        break;
-                    }
-                    Some(_) => index += 1,
-                }
-            },
-            _ => {}
-        }
-    }
-    None
+    // The editor asks before the last line has its line break, and the rule that waits for the
+    // line a `#:` block annotates needs the break to see a blank line end the wait.
+    !input_is_unfinished(&format!("{text}\n"))
 }
 
 #[cfg(test)]

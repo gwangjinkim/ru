@@ -451,17 +451,15 @@ fn resolve<'s>(context: &mut Cx<'s>, found: Bound<'s>) -> R<Option<Local<'s>>> {
 
 /// The call whose frame evaluates code in `env`, which GNU R names in an error about a missing
 /// variable: so a promise forced inside a callee still blames the caller's code, and top-level
-/// code blames no call. An environment no frame owns, like one `eval` was handed, falls back to
-/// the innermost call.
+/// code blames no call, and neither does code in an environment no frame owns, like one
+/// `do.call` was handed.
 pub(crate) unsafe fn lexical_call(env: Sexp) -> Sexp {
     let frames = &interp().frames;
-    if let Some(frame) = frames.iter().rev().find(|frame| frame.owns(env)) {
-        return frame.call.raw();
-    }
-    if env == values::global_env() {
-        return nil();
-    }
-    crate::unwind::current_call()
+    frames
+        .iter()
+        .rev()
+        .find(|frame| frame.owns(env))
+        .map_or_else(nil, |frame| frame.call.raw())
 }
 
 /// `findVar`: the value bound to `symbol` from `env` outward, or `R_UnboundValue`. Promises are
@@ -1160,7 +1158,9 @@ fn force_unforced<'s>(context: &mut Cx<'s>, promise: Local<'_, Promise>) -> R<Lo
             // evaluation, as in GNU R, where the next force reports the recursive reference.
             conditions::warn(context, "restarting interrupted promise evaluation")?;
         }
+        let promise_frames = bytecode::enter_promise();
         let result = promise_result(context, promise);
+        bytecode::leave_promise(promise_frames);
         promise.read(context).set_flags(PROMISE_SEEN, false);
         promise
             .read(context)
@@ -10248,6 +10248,7 @@ pub unsafe fn reuse_permitted(env: Sexp, value: Sexp) -> bool {
         frame.owns(env)
             && frame.function.raw().kind() == SexpType::Closure
             && bytecode::is_compiled(frame.function.raw())
+            && !bytecode::runs_promise()
     }) || !bytecode::registers_hold(value)
 }
 
@@ -10402,7 +10403,10 @@ pub fn complex_assign<'s>(
     } else {
         local_binding
     };
-    let locked = written.is_some_and(|cell| cell.read(context).is_locked());
+    // The function of an active binding may return another variable's value, which stays as it
+    // is: the binding's function decides what an assignment changes.
+    let locked = written
+        .is_some_and(|cell| cell.read(context).is_locked() || cell.read(context).is_active());
     let holder = found.map_or_else(handles::empty_environment, |(holder, _)| holder);
     // Ending a move into this frame hands the caller `base` back, which makes it shared, and
     // must come before any level changes in place, since an inner level is an element of it.

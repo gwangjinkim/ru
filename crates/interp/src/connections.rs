@@ -2286,16 +2286,22 @@ unsafe fn do_seek(call: &Call<'_>) -> R<Sexp> {
     if unread == 0.0 || matches!(side, SeekSide::Write) {
         return values::scalar_real(method_seek(con, position, origin, side)?);
     }
-    let current = method_seek(con, f64::NAN, SeekOrigin::Current, side)? - unread;
-    if !position.is_nan() {
-        take_buffer(con);
-        let position = match origin {
-            SeekOrigin::Current => position - unread,
-            SeekOrigin::Start | SeekOrigin::End => position,
-        };
-        method_seek(con, position, origin, side)?;
+    if position.is_nan() {
+        let current = method_seek(con, position, SeekOrigin::Current, side)?;
+        return values::scalar_real(current - unread);
     }
-    values::scalar_real(current)
+    // A seek that moves reports where the device stood, past the text in `buff`, and one that
+    // stays within `buff` skips that text without moving the device, both as in GNU R.
+    let position = match origin {
+        SeekOrigin::Current if position < unread => {
+            (*con).buff_pos += position as usize;
+            return values::scalar_real(method_seek(con, f64::NAN, origin, side)?);
+        }
+        SeekOrigin::Current => position - unread,
+        SeekOrigin::Start | SeekOrigin::End => position,
+    };
+    take_buffer(con);
+    values::scalar_real(method_seek(con, position, origin, side)?)
 }
 
 /// `truncate(con)`: cuts the file at the current position.
@@ -3704,7 +3710,7 @@ pub fn invalid_multibyte(rest: &[u8]) -> Unwind {
 /// The bytes a binary writer puts out for one string: `NA` as the text "NA", Latin-1 text
 /// re-encoded for the UTF-8 session unless `use_bytes`, and any other string as the bytes it
 /// holds, valid text or not.
-unsafe fn output_bytes<'a>(charsxp: Sexp, use_bytes: bool) -> Cow<'a, [u8]> {
+pub(crate) unsafe fn output_bytes<'a>(charsxp: Sexp, use_bytes: bool) -> Cow<'a, [u8]> {
     if charsxp == values::na_string() {
         Cow::Borrowed(b"NA")
     } else if !use_bytes && charsxp.has_gp(gp::LATIN1) {

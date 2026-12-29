@@ -188,14 +188,14 @@ fn gnu_r_unlink(name: &Path, recursive: bool, force: bool) -> u32 {
     if force {
         chmod(name, mode | 0o200);
     }
-    if recursive && mode & libc::S_IFDIR != 0 {
+    if recursive && mode & libc::S_IFDIR as u32 != 0 {
         let mut failures = 0;
         match fs::read_dir(name) {
             Ok(entries) => {
                 for entry in entries {
                     let path = entry.expect("read an entry").path();
                     let mode = fs::symlink_metadata(&path).map_or(0, |metadata| metadata.mode());
-                    if mode & libc::S_IFDIR != 0 {
+                    if mode & libc::S_IFDIR as u32 != 0 {
                         if force {
                             chmod(&path, mode | 0o300);
                         }

@@ -79,6 +79,8 @@ pub struct Rng {
     /// another kind, as GNU R's `User_unif_fun` does, so a saved `.Random.seed` naming it
     /// still restores.
     user: Option<UserGenerator>,
+    /// `user_norm_rand` of `RNGkind(normal.kind = "user-supplied")`.
+    user_normal: Option<NativeSymbol>,
 }
 
 impl Default for Rng {
@@ -94,12 +96,12 @@ impl Default for Rng {
             sample_kind: SampleKind::Rejection,
             box_muller_saved: 0.0,
             user: None,
+            user_normal: None,
         }
     }
 }
 
-/// A uniform generator and its state. GNU R also offers Knuth's TAOCP generators, which ry
-/// does not implement, so they have no variant.
+/// A uniform generator and its state.
 pub(crate) enum State {
     WichmannHill([u32; 3]),
     MarsagliaMulticarry([u32; 2]),
@@ -110,6 +112,13 @@ pub(crate) enum State {
         words: Box<[u32; TWISTER_WORDS]>,
     },
     LecuyerCmrg([u32; 6]),
+    /// Knuth's lagged Fibonacci generator. The 1997 and 2002 editions differ in how a seed
+    /// starts it. The last word is the index of the next word to return; at 100 the words are
+    /// regenerated.
+    Knuth {
+        edition: Kind,
+        words: Box<[u32; KNUTH_WORDS + 1]>,
+    },
     UserSupplied(UserGenerator),
 }
 
@@ -126,7 +135,7 @@ pub(crate) struct UserGenerator {
 
 /// GNU R's codes for the uniform generators, which `.Random.seed[1] %% 100` and `RNGkind` use.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-enum Kind {
+pub(crate) enum Kind {
     WichmannHill = 0,
     MarsagliaMulticarry = 1,
     SuperDuper = 2,
@@ -154,6 +163,12 @@ enum SampleKind {
 }
 
 const TWISTER_WORDS: usize = 624;
+/// The long and the short lag of Knuth's generator.
+const KNUTH_WORDS: usize = 100;
+const KNUTH_SHORT_LAG: usize = 37;
+const KNUTH_MODULUS: u32 = 1 << 30;
+/// How many numbers are generated for each hundred that are used.
+const KNUTH_QUALITY: usize = 1009;
 const TWISTER_SHIFT: usize = 397;
 /// `1 / (2^32 - 1)`, the scale of the 32-bit generators.
 const INVERSE_2_32_MINUS_1: f64 = 2.328306437080797e-10;
@@ -451,14 +466,8 @@ impl<U: Uniform> Draws<'_, U> {
         if self.sample_kind == SampleKind::Rounding {
             // Past the integer range one deviate's 32 bits cannot reach every index, so GNU R's
             // `sample` combines two into 25 more bits (its `ru`).
-            let deviate = if n > i32::MAX as u64 {
-                const SCALE: f64 = 33554432.0;
-                ((SCALE * self.uniform.next()).floor() + self.uniform.next()) / SCALE
-            } else {
-                self.uniform.next()
-            };
             // Saturating, as the double's conversion is for a negative user-supplied deviate.
-            return (n as f64 * deviate) as u64;
+            return (n as f64 * rounding_deviate(&mut self.uniform, n as f64)) as u64;
         }
         if n == 0 {
             return 0;
@@ -552,6 +561,12 @@ pub trait Uniform {
         let first = self.next();
         let probability = inversion_probability(first, self.next());
         qnorm(probability, 0.0, 1.0, true, false)
+    }
+
+    /// The largest range one deviate covers when an index is drawn by rounding. A generator
+    /// with fewer than 31 bits has a smaller one.
+    fn rounding_limit(&self) -> f64 {
+        f64::from(i32::MAX)
     }
 
     /// `floor(65536 * next())`: the sixteen bits of an index draw that one deviate gives.
@@ -774,12 +789,20 @@ impl Uniform for &mut State {
             State::SuperDuper(seeds) => slots.fill_with(|| super_duper(seeds)),
             State::MersenneTwister { position, words } => Twister { position, words }.fill(slots),
             State::LecuyerCmrg(seeds) => slots.fill_with(|| lecuyer_cmrg(seeds)),
+            State::Knuth { words, .. } => slots.fill_with(|| knuth(words)),
             State::UserSupplied(generator) => slots.fill_with(|| user_supplied(generator)),
         }
     }
 
     fn open(&self) -> bool {
         !matches!(**self, State::UserSupplied(_))
+    }
+
+    fn rounding_limit(&self) -> f64 {
+        match **self {
+            State::Knuth { .. } | State::UserSupplied(_) => 33554431.0,
+            _ => f64::from(i32::MAX),
+        }
     }
 }
 
@@ -1361,28 +1384,25 @@ unsafe fn set_kinds(kind: Sexp, normal_kind: Sexp, sample_kind: Sexp) -> R<()> {
             code => NormalKind::from_code(code)
                 .ok_or_else(|| error("invalid Normal type in 'RNGkind'"))?,
         };
-        if !matches!(
-            normal_kind,
-            NormalKind::Inversion
-                | NormalKind::BoxMuller
-                | NormalKind::KindermanRamage
-                | NormalKind::BuggyKindermanRamage
-        ) {
-            return Err(error(format!(
-                "normal.kind \"{}\" is not supported by ry",
-                normal_kind.name()
-            )));
+        // The warnings ask for the uniform kind of the previous call, before `.Random.seed` is
+        // read again.
+        if rng().state.kind() == Kind::MarsagliaMulticarry {
+            match normal_kind {
+                NormalKind::KindermanRamage => warning(
+                    "RNGkind: severe deviations from normality for Kinderman-Ramage + Marsaglia-Multicarry",
+                )?,
+                NormalKind::AhrensDieter => warning(
+                    "RNGkind: deviations from normality for Ahrens-Dieter + Marsaglia-Multicarry",
+                )?,
+                _ => {}
+            }
+        }
+        if normal_kind == NormalKind::UserSupplied {
+            let generate = (interp().hooks.find_native_symbol)("user_norm_rand")
+                .ok_or_else(|| error("'user_norm_rand' not in load table"))?;
+            rng().user_normal = Some(generate);
         }
         get_rng_state()?;
-        if matches!(
-            normal_kind,
-            NormalKind::KindermanRamage | NormalKind::BuggyKindermanRamage
-        ) && rng().state.kind() == Kind::MarsagliaMulticarry
-        {
-            warning(
-                "RNGkind: severe deviations from normality for Kinderman-Ramage + Marsaglia-Multicarry",
-            )?;
-        }
         let rng = rng();
         if normal_kind == NormalKind::BoxMuller {
             rng.box_muller_saved = 0.0;
@@ -1458,6 +1478,7 @@ impl State {
                 // SAFETY: the routines are the loaded package's, called as GNU R calls them.
                 return unsafe { init_user_generator(seed) }.map(State::UserSupplied);
             }
+            let knuth_seed = seed % 1_073_741_821;
             let mut words = vec![0u32; kind.seed_count()];
             for word in words.iter_mut() {
                 seed = lcg_step(seed);
@@ -1467,6 +1488,16 @@ impl State {
                     }
                 }
                 *word = seed;
+            }
+            // Knuth's generators start from the scrambled seed itself, below their own bound.
+            if matches!(kind, Kind::KnuthTaocp | Kind::KnuthTaocp2002) {
+                return Ok(State::Knuth {
+                    edition: kind,
+                    words: match kind {
+                        Kind::KnuthTaocp => start_knuth_1997(knuth_seed),
+                        _ => start_knuth_2002(knuth_seed),
+                    },
+                });
             }
             let mut state = State::from_words(kind, &words)?;
             if fixup_seeds(&mut state, true) {
@@ -1506,12 +1537,10 @@ impl State {
                 }
                 State::UserSupplied(generator)
             }
-            Kind::KnuthTaocp | Kind::KnuthTaocp2002 => {
-                return Err(error(format!(
-                    "RNG kind \"{}\" is not supported by ry",
-                    kind.name()
-                )));
-            }
+            Kind::KnuthTaocp | Kind::KnuthTaocp2002 => State::Knuth {
+                edition: kind,
+                words: Box::new(std::array::from_fn(word)),
+            },
         })
     }
 
@@ -1522,6 +1551,7 @@ impl State {
             State::SuperDuper(_) => Kind::SuperDuper,
             State::MersenneTwister { .. } => Kind::MersenneTwister,
             State::LecuyerCmrg(_) => Kind::LecuyerCmrg,
+            State::Knuth { edition, .. } => *edition,
             State::UserSupplied(_) => Kind::UserSupplied,
         }
     }
@@ -1534,6 +1564,7 @@ impl State {
             State::MarsagliaMulticarry(words) | State::SuperDuper(words) => (None, words),
             State::MersenneTwister { position, words } => (Some(*position as u32), &words[..]),
             State::LecuyerCmrg(words) => (None, words),
+            State::Knuth { words, .. } => (None, &words[..]),
             State::UserSupplied(generator) if generator.seeds.is_null() => (None, &[]),
             // SAFETY: `user_unif_nseed` vouches for `seed_count` words.
             State::UserSupplied(generator) => (None, unsafe {
@@ -1621,6 +1652,13 @@ fn fixup_seeds(state: &mut State, initial: bool) -> bool {
             };
             valid(first, LECUYER_MODULUS_1) && valid(second, LECUYER_MODULUS_2)
         }
+        State::Knuth { words, .. } => {
+            let (numbers, position) = words.split_at_mut(KNUTH_WORDS);
+            if position[0] as i32 <= 0 {
+                position[0] = KNUTH_WORDS as u32;
+            }
+            numbers.iter().any(|&word| word != 0)
+        }
         State::UserSupplied(_) => true,
     }
 }
@@ -1634,8 +1672,144 @@ fn next_uniform(state: &mut State) -> f64 {
         State::SuperDuper(seeds) => super_duper(seeds),
         State::MersenneTwister { position, words } => fixup(mersenne_twister(position, words)),
         State::LecuyerCmrg(seeds) => lecuyer_cmrg(seeds),
+        State::Knuth { words, .. } => knuth(words),
         State::UserSupplied(generator) => user_supplied(generator),
     }
+}
+
+/// `(left - right) mod 2^30`, the recurrence of Knuth's generator.
+fn knuth_difference(left: u32, right: u32) -> u32 {
+    left.wrapping_sub(right) & (KNUTH_MODULUS - 1)
+}
+
+/// The next deviate of Knuth's generator, which is a multiple of 2^-30.
+fn knuth(words: &mut [u32; KNUTH_WORDS + 1]) -> f64 {
+    const SCALE: f64 = 9.31322574615479e-10;
+    if words[KNUTH_WORDS] as usize >= KNUTH_WORDS {
+        advance_knuth(words, KNUTH_QUALITY);
+        words[KNUTH_WORDS] = 0;
+    }
+    let position = words[KNUTH_WORDS] as usize;
+    words[KNUTH_WORDS] += 1;
+    fixup(f64::from(words[position]) * SCALE)
+}
+
+/// Knuth's `ran_array`: moves the state `count` numbers on, for `count` of at least 100.
+fn advance_knuth(words: &mut [u32; KNUTH_WORDS + 1], count: usize) {
+    const LONG: usize = KNUTH_WORDS;
+    const SHORT: usize = KNUTH_SHORT_LAG;
+    let mut numbers = Vec::with_capacity(count + LONG);
+    numbers.extend_from_slice(&words[..LONG]);
+    for index in LONG..count + LONG {
+        numbers.push(knuth_difference(
+            numbers[index - LONG],
+            numbers[index - SHORT],
+        ));
+    }
+    words[..LONG].copy_from_slice(&numbers[count..]);
+}
+
+/// Knuth's `ran_start` of 2002.
+fn start_knuth_2002(seed: u32) -> Box<[u32; KNUTH_WORDS + 1]> {
+    const LONG: usize = KNUTH_WORDS;
+    const SHORT: usize = KNUTH_SHORT_LAG;
+    let mut buffer = [0u32; 2 * LONG - 1];
+    let mut shifted = (seed + 2) & (KNUTH_MODULUS - 2);
+    for slot in &mut buffer[..LONG] {
+        *slot = shifted;
+        shifted <<= 1;
+        if shifted >= KNUTH_MODULUS {
+            shifted -= KNUTH_MODULUS - 2;
+        }
+    }
+    buffer[1] += 1;
+    let mut bits = seed & (KNUTH_MODULUS - 1);
+    let mut remaining = KNUTH_STREAMS - 1;
+    while remaining > 0 {
+        for index in (1..LONG).rev() {
+            buffer[2 * index] = buffer[index];
+            buffer[2 * index - 1] = 0;
+        }
+        for index in (LONG..=2 * LONG - 2).rev() {
+            let near = index - (LONG - SHORT);
+            buffer[near] = knuth_difference(buffer[near], buffer[index]);
+            buffer[index - LONG] = knuth_difference(buffer[index - LONG], buffer[index]);
+        }
+        if bits & 1 == 1 {
+            buffer.copy_within(0..LONG, 1);
+            buffer[0] = buffer[LONG];
+            buffer[SHORT] = knuth_difference(buffer[SHORT], buffer[LONG]);
+        }
+        if bits != 0 {
+            bits >>= 1;
+        } else {
+            remaining -= 1;
+        }
+    }
+    let mut words = knuth_words(&buffer);
+    for _ in 0..10 {
+        advance_knuth(&mut words, 2 * LONG - 1);
+    }
+    words
+}
+
+/// Knuth's `ran_start` of 1997, which GNU R runs as the R function `.TAOCP1997init`.
+fn start_knuth_1997(seed: u32) -> Box<[u32; KNUTH_WORDS + 1]> {
+    const LONG: usize = KNUTH_WORDS;
+    const SHORT: usize = KNUTH_SHORT_LAG;
+    const LAST: usize = 2 * LONG - 2;
+    let mut buffer = [0u32; 2 * LONG - 1];
+    let mut shifted = seed - seed % 2 + 2;
+    for slot in &mut buffer[..LONG] {
+        *slot = shifted;
+        shifted += shifted;
+        if shifted >= KNUTH_MODULUS {
+            shifted = shifted - KNUTH_MODULUS + 2;
+        }
+    }
+    buffer[1] += 1;
+    let mut bits = seed;
+    let mut remaining = KNUTH_STREAMS - 1;
+    while remaining > 0 {
+        for index in (1..LONG).rev() {
+            buffer[2 * index] = buffer[index];
+        }
+        for index in (LONG - SHORT..=LAST).rev().step_by(2) {
+            buffer[LAST - index + 1] = buffer[index] & !1;
+        }
+        for index in (LONG..=LAST).rev() {
+            if buffer[index] & 1 == 1 {
+                let near = index - (LONG - SHORT);
+                buffer[near] = knuth_difference(buffer[near], buffer[index]);
+                buffer[index - LONG] = knuth_difference(buffer[index - LONG], buffer[index]);
+            }
+        }
+        if bits & 1 == 1 {
+            buffer.copy_within(0..LONG, 1);
+            buffer[0] = buffer[LONG];
+            if buffer[LONG] & 1 == 1 {
+                buffer[SHORT] = knuth_difference(buffer[SHORT], buffer[LONG]);
+            }
+        }
+        if bits != 0 {
+            bits >>= 1;
+        } else {
+            remaining -= 1;
+        }
+    }
+    knuth_words(&buffer)
+}
+
+/// How far apart the streams of different seeds are guaranteed to start, as a power of two.
+const KNUTH_STREAMS: u32 = 70;
+
+/// The state a preparation buffer gives, whose first draw regenerates it.
+fn knuth_words(buffer: &[u32]) -> Box<[u32; KNUTH_WORDS + 1]> {
+    let mut words = Box::new([KNUTH_WORDS as u32; KNUTH_WORDS + 1]);
+    let (head, tail) = buffer[..KNUTH_WORDS].split_at(KNUTH_SHORT_LAG);
+    words[..tail.len()].copy_from_slice(tail);
+    words[tail.len()..KNUTH_WORDS].copy_from_slice(head);
+    words
 }
 
 #[inline]
@@ -1996,10 +2170,110 @@ fn next_normal(uniform: &mut impl Uniform, kind: NormalKind, saved: &mut f64) ->
         }
         NormalKind::KindermanRamage => Ok(kinderman_ramage(uniform, false)),
         NormalKind::BuggyKindermanRamage => Ok(kinderman_ramage(uniform, true)),
-        other => Err(error(format!(
-            "normal.kind \"{}\" is not supported by ry",
-            other.name()
-        ))),
+        NormalKind::AhrensDieter => Ok(ahrens_dieter(uniform)),
+        NormalKind::UserSupplied => {
+            let generate = rng()
+                .user_normal
+                .ok_or_else(|| error("'user_norm_rand' not in load table"))?;
+            // SAFETY: `user_norm_rand` returns a pointer to its current deviate.
+            Ok(unsafe { *generate().cast::<f64>() })
+        }
+    }
+}
+
+/// Ahrens and Dieter's (1973) extension of Forsythe's method, as GNU R's `norm_rand` runs it.
+/// `CENTERS`, `WIDTHS`, `LIMITS` and `SCALES` are the article's a, d, t and h.
+fn ahrens_dieter(uniform: &mut impl Uniform) -> f64 {
+    #[rustfmt::skip]
+    const CENTERS: [f64; 32] = [
+        0.0000000, 0.03917609, 0.07841241, 0.1177699, 0.1573107, 0.19709910, 0.23720210, 0.2776904,
+        0.3186394, 0.36012990, 0.40225010, 0.4450965, 0.4887764, 0.53340970, 0.57913220, 0.6260990,
+        0.6744898, 0.72451440, 0.77642180, 0.8305109, 0.8871466, 0.94678180, 1.00999000, 1.0775160,
+        1.1503490, 1.22985900, 1.31801100, 1.4177970, 1.5341210, 1.67594000, 1.86273200, 2.1538750,
+    ];
+    #[rustfmt::skip]
+    const WIDTHS: [f64; 31] = [
+        0.0000000, 0.0000000, 0.0000000, 0.0000000, 0.0000000, 0.2636843, 0.2425085, 0.2255674,
+        0.2116342, 0.1999243, 0.1899108, 0.1812252, 0.1736014, 0.1668419, 0.1607967, 0.1553497,
+        0.1504094, 0.1459026, 0.1417700, 0.1379632, 0.1344418, 0.1311722, 0.1281260, 0.1252791,
+        0.1226109, 0.1201036, 0.1177417, 0.1155119, 0.1134023, 0.1114027, 0.1095039,
+    ];
+    #[rustfmt::skip]
+    const LIMITS: [f64; 31] = [
+        7.673828e-4, 0.002306870, 0.003860618, 0.005438454, 0.007050699, 0.008708396, 0.010423570,
+        0.012209530, 0.014081250, 0.016055790, 0.018152900, 0.020395730, 0.022811770, 0.025434070,
+        0.028302960, 0.031468220, 0.034992330, 0.038954830, 0.043458780, 0.048640350, 0.054683340,
+        0.061842220, 0.070479830, 0.081131950, 0.094624440, 0.112300100, 0.136498000, 0.171688600,
+        0.227624100, 0.330498000, 0.584703100,
+    ];
+    #[rustfmt::skip]
+    const SCALES: [f64; 31] = [
+        0.03920617, 0.03932705, 0.03950999, 0.03975703, 0.04007093, 0.04045533, 0.04091481,
+        0.04145507, 0.04208311, 0.04280748, 0.04363863, 0.04458932, 0.04567523, 0.04691571,
+        0.04833487, 0.04996298, 0.05183859, 0.05401138, 0.05654656, 0.05953130, 0.06308489,
+        0.06737503, 0.07264544, 0.07926471, 0.08781922, 0.09930398, 0.11555990, 0.14043440,
+        0.18361420, 0.27900160, 0.70104740,
+    ];
+    // Whether a deviate of the interval that starts at `center` and has the density bound
+    // `bound` is accepted, trying again with new deviates until one decides.
+    let accepts = |uniform: &mut dyn FnMut() -> f64, mut second: f64, mut bound: f64| loop {
+        if second > bound {
+            return true;
+        }
+        let first = uniform();
+        if second < first {
+            return false;
+        }
+        bound = first;
+        second = uniform();
+    };
+    let mut next = || uniform.next();
+    let mut first = next();
+    let negative = first > 0.5;
+    first = (first + first - f64::from(u8::from(negative))) * 32.0;
+    let interval = (first as usize).min(31);
+    let (center, offset) = if interval != 0 {
+        let index = interval - 1;
+        let center = CENTERS[index];
+        let mut second = first - interval as f64;
+        loop {
+            if second > LIMITS[index] {
+                break (center, (second - LIMITS[index]) * SCALES[index]);
+            }
+            let offset = next() * (CENTERS[interval] - center);
+            let bound = (offset * 0.5 + center) * offset;
+            if accepts(&mut next, second, bound) {
+                break (center, offset);
+            }
+            second = next();
+        }
+    } else {
+        // The tail beyond the last center.
+        let mut index = 5;
+        let mut center = CENTERS[31];
+        loop {
+            first += first;
+            if first >= 1.0 {
+                break;
+            }
+            center += WIDTHS[index];
+            index += 1;
+        }
+        first -= 1.0;
+        loop {
+            let offset = first * WIDTHS[index];
+            let bound = (offset * 0.5 + center) * offset;
+            let second = next();
+            if accepts(&mut next, second, bound) {
+                break (center, offset);
+            }
+            first = next();
+        }
+    };
+    if negative {
+        -(center + offset)
+    } else {
+        center + offset
     }
 }
 
@@ -2133,7 +2407,7 @@ fn next_exponential(generator: &mut impl Uniform) -> f64 {
 /// past `n`, which avoids the bias of scaling one uniform.
 fn next_index(uniform: &mut impl Uniform, kind: SampleKind, n: f64) -> f64 {
     if kind == SampleKind::Rounding {
-        return (n * uniform.next()).floor();
+        return (n * rounding_deviate(uniform, n)).floor();
     }
     if n <= 0.0 {
         return 0.0;
@@ -2144,6 +2418,18 @@ fn next_index(uniform: &mut impl Uniform, kind: SampleKind, n: f64) -> f64 {
         if (candidate as f64) < n {
             return candidate as f64;
         }
+    }
+}
+
+/// The deviate that scales to an index below `n`: past the generator's range two deviates
+/// make one of 25 more bits (GNU R's `ru`).
+#[inline]
+fn rounding_deviate(uniform: &mut impl Uniform, n: f64) -> f64 {
+    const SCALE: f64 = 33554432.0;
+    if n > uniform.rounding_limit() {
+        ((SCALE * uniform.next()).floor() + uniform.next()) / SCALE
+    } else {
+        uniform.next()
     }
 }
 
@@ -2474,14 +2760,17 @@ mod tests {
     /// draws would, for every generator, normal method and starting position in the stream.
     #[test]
     fn batched_draws_match_single_draws() {
-        const KINDS: [Kind; 5] = [
+        const KINDS: [Kind; 7] = [
             Kind::WichmannHill,
             Kind::MarsagliaMulticarry,
             Kind::SuperDuper,
             Kind::MersenneTwister,
             Kind::LecuyerCmrg,
+            Kind::KnuthTaocp,
+            Kind::KnuthTaocp2002,
         ];
-        const NORMALS: [NormalKind; 4] = [
+        const NORMALS: [NormalKind; 5] = [
+            NormalKind::AhrensDieter,
             NormalKind::Inversion,
             NormalKind::BoxMuller,
             NormalKind::KindermanRamage,

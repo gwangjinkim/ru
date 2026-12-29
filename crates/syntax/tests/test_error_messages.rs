@@ -58,6 +58,11 @@ fn a_console_reads_on_only_when_the_input_ended_too_early() {
         "x +\n",
         "x$\n",
         "f(a::\n",
+        // R's lexer reads an open quote through line breaks, whatever the later lines hold.
+        "x <- \"a\n",
+        "x <- 'a (\n b c } # d\n",
+        "x <- r\"(a\n b \" c\n",
+        "`a\nb\n",
         "if (TRUE) {\n  1\n",
         // A check R makes when a construct closes does not end the wait for the rest.
         "f(x |> y,\n",
@@ -103,6 +108,9 @@ fn a_console_reads_on_only_when_the_input_ended_too_early() {
         "f(``,\n",
         "f(`\0a`,\n",
         "f(\"\\q\",\n",
+        // The code before an open quote is an error already.
+        "a b 'c\n",
+        "x <- \"a\nb\"\n",
     ];
     for text in unfinished {
         assert!(syntax::input_is_unfinished(text), "unfinished: {text:?}");

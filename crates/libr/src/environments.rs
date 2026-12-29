@@ -9,6 +9,7 @@ use {
         strings::utf8_text,
     },
     heap::object::{Sexp, SexpType, gp},
+    interp::bindings::{self, BindingType, DotType, base_binds_missing_arg, binding_of_type},
     std::ffi::c_int,
 };
 
@@ -343,14 +344,6 @@ pub unsafe extern "C" fn R_existsVarInFrame(env: Sexp, symbol: Sexp) -> Rboolean
     )
 }
 
-/// GNU R's `R_MissingArg` is a symbol whose base value is itself (`mkSymMarker`), so the base
-/// frames report a binding for it. rlang's `captureArgInfo()` relies on that: it looks up the
-/// missing argument as a symbol and finds it bound, as missing, in base.
-unsafe fn base_binds_missing_arg(env: Sexp, symbol: Sexp) -> bool {
-    let known = runtime().heap.known();
-    symbol == known.missing_arg && (env == known.base_env || env == known.base_namespace)
-}
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn R_removeVarFromFrame(symbol: Sexp, env: Sexp) {
     enter(|| {
@@ -577,108 +570,19 @@ unsafe fn option_value(tag: Sexp) -> Sexp {
     runtime().nil()
 }
 
-/// `R_BindingType_t`, with GNU R's numbering.
-#[repr(C)]
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum BindingType {
-    Unbound = 0,
-    Value = 1,
-    Missing = 2,
-    Delayed = 3,
-    Forced = 4,
-    Active = 5,
-}
-
-/// `R_DotType_t`, with GNU R's numbering.
-#[repr(C)]
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum DotType {
-    Value = 0,
-    Missing = 1,
-    Delayed = 2,
-    Forced = 3,
-}
-
-/// A promise whose value is a promise again (as `delayedAssign` of a promise produces) is
-/// classified and read through to the innermost one.
-unsafe fn innermost_promise(mut promise: Sexp) -> Sexp {
-    let unbound = runtime().heap.known().unbound;
-    while promise.car() != unbound && promise.car().kind() == SexpType::Promise {
-        promise = promise.car();
-    }
-    promise
-}
-
-unsafe fn promise_is_forced(promise: Sexp) -> bool {
-    innermost_promise(promise).car() != runtime().heap.known().unbound
-}
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn R_GetBindingType(symbol: Sexp, env: Sexp) -> BindingType {
     direct(
-        |runtime| {
+        |_| {
             (symbol.kind() == SexpType::Symbol && env.kind() == SexpType::Environment)
-                .then(|| classify_binding(runtime, symbol, env))
+                .then(|| bindings::classify_binding(symbol, env))
         },
-        || binding_type(symbol, env),
+        || bindings::binding_type(symbol, env),
     )
-}
-
-unsafe fn binding_type(symbol: Sexp, env: Sexp) -> ApiResult<BindingType> {
-    if symbol.kind() != SexpType::Symbol {
-        return Err(error("not a symbol"));
-    }
-    Ok(classify_binding(
-        runtime(),
-        symbol,
-        environment(env, "R_GetBindingType")?,
-    ))
-}
-
-unsafe fn classify_binding(runtime: &Runtime, symbol: Sexp, env: Sexp) -> BindingType {
-    let Some(cell) = runtime.heap.frame_cell(env, symbol) else {
-        return if base_binds_missing_arg(env, symbol) {
-            BindingType::Missing
-        } else {
-            BindingType::Unbound
-        };
-    };
-    if cell.has_gp(gp::ACTIVE_BINDING) {
-        return BindingType::Active;
-    }
-    let value = cell.cdr();
-    if value == runtime.heap.known().missing_arg {
-        BindingType::Missing
-    } else if value.kind() == SexpType::Promise {
-        if promise_is_forced(value) {
-            BindingType::Forced
-        } else {
-            BindingType::Delayed
-        }
-    } else {
-        BindingType::Value
-    }
 }
 
 impl crate::boundary::Handout for BindingType {}
 impl crate::boundary::Handout for DotType {}
-
-unsafe fn binding_of_type(symbol: Sexp, env: Sexp, wanted: BindingType) -> ApiResult<Sexp> {
-    let found = binding_type(symbol, env)?;
-    if found != wanted {
-        return Err(error(match wanted {
-            BindingType::Active if found == BindingType::Unbound => {
-                format!("no binding for \"{}\"", symbol_name(symbol))
-            }
-            BindingType::Active => {
-                format!("no active binding for \"{}\"", symbol_name(symbol))
-            }
-            BindingType::Forced => "not a forced binding".to_owned(),
-            _ => "not a delayed binding".to_owned(),
-        }));
-    }
-    Ok(binding(symbol, env)?.cdr())
-}
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn R_ActiveBindingFunction(symbol: Sexp, env: Sexp) -> Sexp {
@@ -691,7 +595,7 @@ pub unsafe extern "C" fn R_DelayedBindingExpression(symbol: Sexp, env: Sexp) -> 
         |runtime| Some(Reachable(delayed_promise(runtime, symbol, env)?.cdr())),
         || {
             let promise = binding_of_type(symbol, env, BindingType::Delayed)?;
-            Ok(innermost_promise(promise).cdr())
+            Ok(promise.cdr())
         },
     )
 }
@@ -709,7 +613,7 @@ pub unsafe extern "C" fn R_DelayedBindingEnvironment(symbol: Sexp, env: Sexp) ->
         },
         || {
             let promise = binding_of_type(symbol, env, BindingType::Delayed)?;
-            interp::eval::promise_env(innermost_promise(promise))
+            interp::eval::promise_env(promise)
         },
     )
 }
@@ -739,7 +643,7 @@ unsafe fn delayed_promise(runtime: &Runtime, symbol: Sexp, env: Sexp) -> Option<
 pub unsafe extern "C" fn R_ForcedBindingExpression(symbol: Sexp, env: Sexp) -> Sexp {
     enter(|| {
         let promise = binding_of_type(symbol, env, BindingType::Forced)?;
-        Ok(innermost_promise(promise).cdr())
+        Ok(promise.cdr())
     })
 }
 
@@ -846,181 +750,51 @@ pub unsafe extern "C" fn R_MakeMissingBinding(symbol: Sexp, env: Sexp) {
     })
 }
 
-/// `...` bound in `env`'s own frame: a `DOTSXP` list, or `R_MissingArg` when the call passed no
-/// dots, or `None` when `env` has no `...` at all.
-unsafe fn dots_in_frame(env: Sexp) -> ApiResult<Option<Sexp>> {
-    let env = environment(env, "dots")?;
-    let value = frame_value(env, crate::globals::R_DotsSymbol.get());
-    let known = *runtime().heap.known();
-    if value == known.unbound {
-        return Ok(None);
-    }
-    if value == known.missing_arg || value.kind() == SexpType::Dots {
-        return Ok(Some(value));
-    }
-    Err(error("bad ... value"))
-}
-
-unsafe fn dots_required(env: Sexp) -> ApiResult<Sexp> {
-    dots_in_frame(env)?
-        .ok_or_else(|| error("incorrect context: the current call has no '...' to look in"))
-}
-
-unsafe fn dots_length(dots: Sexp) -> usize {
-    let mut count = 0;
-    let mut cell = dots;
-    while cell.kind() == SexpType::Dots {
-        count += 1;
-        cell = cell.cdr();
-    }
-    count
-}
-
-/// The `i`th (from one) element of `...` in `env`'s frame.
-unsafe fn dot(index: c_int, env: Sexp) -> ApiResult<Sexp> {
-    if index <= 0 {
-        return Err(error(format!(
-            "indexing '...' with non-positive index {index}"
-        )));
-    }
-    let dots = dots_required(env)?;
-    let mut cell = dots;
-    let mut position = 1;
-    while cell.kind() == SexpType::Dots {
-        if position == index {
-            return Ok(cell.car());
-        }
-        position += 1;
-        cell = cell.cdr();
-    }
-    let count = dots_length(dots);
-    Err(error(if count == 1 {
-        format!("the ... list contains fewer than {index} element")
-    } else {
-        format!("the ... list contains fewer than {index} elements")
-    }))
-}
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn R_findDotsEnv(env: Sexp) -> Sexp {
-    enter(|| {
-        let empty = runtime().heap.known().empty_env;
-        let mut env = environment(env, "R_findDotsEnv")?;
-        while env != empty {
-            if dots_in_frame(env)?.is_some() {
-                return Ok(env);
-            }
-            env = environment(env.enclosure(), "R_findDotsEnv")?;
-        }
-        Ok(empty)
-    })
+    enter(|| bindings::find_dots_environment(env))
 }
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn R_DotsExist(env: Sexp) -> Rboolean {
-    // Unlike the other accessors, a `...` bound to anything else answers FALSE, not an error.
-    enter(|| {
-        let env = environment(env, "dots")?;
-        let value = frame_value(env, crate::globals::R_DotsSymbol.get());
-        Ok(
-            (value == runtime().heap.known().missing_arg || value.kind() == SexpType::Dots)
-                as Rboolean,
-        )
-    })
+    enter(|| Ok(bindings::dots_exist(env)? as Rboolean))
 }
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn R_DotsLength(env: Sexp) -> c_int {
-    enter(|| Ok(dots_length(dots_required(env)?) as c_int))
+    enter(|| Ok(bindings::dots_length(env)? as c_int))
 }
 
 /// The names of `...`, with `""` for unnamed elements, or `NULL` when none is named.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn R_DotsNames(env: Sexp) -> Sexp {
-    enter(|| {
-        let dots = dots_required(env)?;
-        let runtime = runtime();
-        let count = dots_length(dots);
-        let mut cell = dots;
-        let mut names = runtime.nil();
-        for index in 0..count {
-            if cell.tag().kind() == SexpType::Symbol {
-                if names == runtime.nil() {
-                    names = runtime
-                        .heap
-                        .alloc_vector(SexpType::String, count as isize)?;
-                    runtime.heap.root(names);
-                    let blank = runtime.heap.mk_char(b"", heap::strings::Encoding::Native)?;
-                    for position in 0..count {
-                        runtime.heap.set_element(names, position, blank);
-                    }
-                }
-                runtime.heap.set_element(names, index, cell.tag().car());
-            }
-            cell = cell.cdr();
-        }
-        Ok(names)
-    })
+    enter(|| bindings::dots_names(env))
 }
 
 /// `R_DotsElt(i, env)`: the `i`th element of `...`, evaluated.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn R_DotsElt(index: c_int, env: Sexp) -> Sexp {
-    enter(|| {
-        let value = dot(index, env)?;
-        if value.kind() == SexpType::Promise || value == runtime().heap.known().missing_arg {
-            return crate::eval::eval(value, env);
-        }
-        Ok(value)
-    })
+    enter(|| bindings::dots_element(index, env))
 }
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn R_GetDotType(index: c_int, env: Sexp) -> DotType {
-    enter(|| {
-        let value = dot(index, env)?;
-        Ok(if value == runtime().heap.known().missing_arg {
-            DotType::Missing
-        } else if value.kind() == SexpType::Promise {
-            if promise_is_forced(value) {
-                DotType::Forced
-            } else {
-                DotType::Delayed
-            }
-        } else {
-            DotType::Value
-        })
-    })
-}
-
-unsafe fn dot_promise(index: c_int, env: Sexp, wanted: DotType) -> ApiResult<Sexp> {
-    let value = dot(index, env)?;
-    if R_GetDotType(index, env) != wanted {
-        return Err(error(if wanted == DotType::Forced {
-            "not a forced ... element"
-        } else {
-            "not a delayed ... element"
-        }));
-    }
-    Ok(innermost_promise(value))
+    enter(|| bindings::dot_type(index, env))
 }
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn R_DotDelayedExpression(index: c_int, env: Sexp) -> Sexp {
-    enter(|| Ok(dot_promise(index, env, DotType::Delayed)?.cdr()))
+    enter(|| Ok(bindings::dot_promise(index, env, DotType::Delayed)?.cdr()))
 }
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn R_DotDelayedEnvironment(index: c_int, env: Sexp) -> Sexp {
-    enter(|| {
-        let promise = dot_promise(index, env, DotType::Delayed)?;
-        interp::eval::promise_env(promise)
-    })
+    enter(|| interp::eval::promise_env(bindings::dot_promise(index, env, DotType::Delayed)?))
 }
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn R_DotForcedExpression(index: c_int, env: Sexp) -> Sexp {
-    enter(|| Ok(dot_promise(index, env, DotType::Forced)?.cdr()))
+    enter(|| Ok(bindings::dot_promise(index, env, DotType::Forced)?.cdr()))
 }
 
 /// `R_envSymbols(env)`: the symbols bound in `env`'s frame, as a list, in frame order.

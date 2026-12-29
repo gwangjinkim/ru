@@ -2064,7 +2064,7 @@ unsafe fn complex_arithmetic(op: Op, left: Sexp, right: Sexp, count: usize) -> R
 unsafe fn comparable(value: Sexp) -> R<Sexp> {
     match value.kind() {
         SexpType::Symbol => values::scalar_string_charsxp(value.car()),
-        SexpType::Language => values::scalar_string(&crate::deparse::deparse_one_line(value)),
+        SexpType::Language => values::scalar_string(&crate::deparse::deparse_to_compare(value)),
         _ => Ok(value),
     }
 }
@@ -3532,7 +3532,19 @@ unsafe fn summary_args(call: &Call<'_>, read: SequenceRead) -> R<SmallVec<[Sexp;
     Ok(items)
 }
 
+/// Refuses a second `na.rm`, before a summary reads its first.
+unsafe fn check_na_rm_once(call: &Call<'_>) -> R<()> {
+    let given = call.args.iter().filter(|arg| arg.tag == symbols().na_rm);
+    if given.count() > 1 {
+        return Err(error(
+            "formal argument \"na.rm\" matched by multiple actual arguments",
+        ));
+    }
+    Ok(())
+}
+
 unsafe fn summary_na_rm(call: &Call<'_>) -> R<bool> {
+    check_na_rm_once(call)?;
     call.args
         .iter()
         .rfind(|arg| arg.tag == symbols().na_rm)
@@ -3923,6 +3935,7 @@ unsafe fn extreme(call: Sexp, extremes: &NumericExtremes, na_rm: bool, is_max: b
 }
 
 unsafe fn do_range(call: &Call<'_>) -> R<Sexp> {
+    check_na_rm_once(call)?;
     // `range.default` tests its flags with `if`, so it words the errors of any but a plain one.
     let plain = |flag: Sexp| {
         matches!(
@@ -4076,6 +4089,7 @@ unsafe fn range_calls(passes_na_rm: bool) -> R<[Sexp; 2]> {
 }
 
 unsafe fn all_any(call: &Call<'_>, is_all: bool) -> R<Sexp> {
+    check_na_rm_once(call)?;
     let items = summary_args(call, SequenceRead::Contents)?;
     // A missing `na.rm` drops missing values, but one of several elements is an error.
     let na_rm = match call.args.iter().rfind(|arg| arg.tag == symbols().na_rm) {
@@ -4996,7 +5010,8 @@ unsafe fn do_rep(call: &Call<'_>) -> R<Sexp> {
         return values::duplicate(object);
     }
     let too_long = || call.error("invalid 'times' argument");
-    let base_count = count.checked_mul(each).ok_or_else(too_long)?;
+    let too_large = || call.error("length(x) * 'times' * 'each' is too large");
+    let base_count = count.checked_mul(each).ok_or_else(too_large)?;
     let plan = match (length_out, times) {
         (Some(out), _) => RepPlan::Cycle {
             total: out as usize,
@@ -5015,14 +5030,14 @@ unsafe fn do_rep(call: &Call<'_>) -> R<Sexp> {
             let times_count = length(times);
             if times_count == 1 {
                 let repeat = values::as_real_scalar(times);
-                if invalid(repeat) {
+                if invalid(repeat) || repeat >= LONGEST_REPETITION as f64 + 1.0 {
                     return Err(call.error("invalid 'times' argument"));
                 }
                 RepPlan::Cycle {
                     total: base_count
                         .checked_mul(repeat as usize)
                         .filter(|&total| total <= LONGEST_REPETITION)
-                        .ok_or_else(too_long)?,
+                        .ok_or_else(too_large)?,
                 }
             } else if times_count == base_count {
                 let mut counts = Vec::with_capacity(base_count);
@@ -5039,12 +5054,18 @@ unsafe fn do_rep(call: &Call<'_>) -> R<Sexp> {
                     counts.push(repeat as usize);
                 }
                 RepPlan::Counts { counts, total }
-            } else {
+            } else if each == 1 {
                 return Err(call.error("invalid 'times' argument"));
+            } else {
+                return Err(call.error("invalid 'times' argument, given the value of 'each'"));
             }
         }
         (None, None) => RepPlan::Cycle { total: base_count },
     };
+    let (RepPlan::Cycle { total } | RepPlan::Counts { total, .. }) = plan;
+    if total > LONGEST_REPETITION {
+        return Err(too_large());
+    }
     let result = match plan {
         RepPlan::Cycle { total } if each == 1 => match repeat_plain(object, total)? {
             Some(result) => result,

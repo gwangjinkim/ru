@@ -459,6 +459,7 @@ pub(crate) unsafe fn install_all() {
     let mut package_ry = None;
     for table in [
         crate::eval::BUILTINS,
+        crate::bindings::BUILTINS,
         crate::envir::BUILTINS,
         crate::conditions::BUILTINS,
         crate::dispatch::BUILTINS,

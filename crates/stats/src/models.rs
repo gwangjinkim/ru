@@ -14,7 +14,6 @@ use {
         builtin_libraries::NativeCall,
         deparse::{deparse_lines, options},
         eval, linalg,
-        sort::{IdenticalFlags, identical},
         unwind::R,
         values::{self, length, nil, symbols},
     },
@@ -48,7 +47,7 @@ pub unsafe fn termsform(call: &NativeCall<'_>) -> R<Sexp> {
         parity: true,
         frame_names,
         allow_dot_as_name,
-        call: call.call,
+        call,
     };
     if has_response {
         let lhs = formula.cdr().car();
@@ -260,6 +259,8 @@ pub unsafe fn modelframe(call: &NativeCall<'_>) -> R<Sexp> {
         columns.push(value);
         names.push(format!("({name})"));
     }
+    // GNU R checks each variable's type and then its length before it looks at the next one.
+    let mut rows = None;
     for (column, name) in columns.iter().zip(&names) {
         match column.kind() {
             SexpType::Logical
@@ -268,16 +269,15 @@ pub unsafe fn modelframe(call: &NativeCall<'_>) -> R<Sexp> {
             | SexpType::Complex
             | SexpType::String
             | SexpType::Raw => {}
-            SexpType::List
-                if values::inherits(*column, "AsIs") || values::inherits(*column, "data.frame") => {
-            }
-            SexpType::Object => {}
             other => {
                 return Err(call.error(format!(
                     "invalid type ({}) for variable '{name}'",
                     other.name()
                 )));
             }
+        }
+        if rows_of(*column) != *rows.get_or_insert_with(|| rows_of(columns[0])) {
+            return Err(call.error(format!("variable lengths differ (found for '{name}')")));
         }
     }
     // Without variables the frame keeps the data's rows, which only its row names describe,
@@ -291,11 +291,6 @@ pub unsafe fn modelframe(call: &NativeCall<'_>) -> R<Sexp> {
         }
         None => length(row_names),
     };
-    for (column, name) in columns.iter().zip(&names) {
-        if rows_of(*column) != rows {
-            return Err(call.error(format!("variable lengths differ (found for '{name}')")));
-        }
-    }
     let data = values::list_vector(&columns)?;
     values::set_attr(data, symbols().names, values::string_vector(&names)?)?;
     values::set_attr(data, symbols().class, values::scalar_string("data.frame")?)?;
@@ -396,6 +391,8 @@ pub unsafe fn modelmatrix(call: &NativeCall<'_>) -> R<Sexp> {
             }
         } else if index + 1 == response {
             Variable::Numeric { columns: 0 }
+        } else if variable.kind() == SexpType::Complex {
+            return Err(call.error("complex variables are not currently allowed in model matrices"));
         } else {
             return Err(call.error(format!(
                 "variables of type '{}' are not allowed in model matrices",
@@ -592,6 +589,15 @@ pub unsafe fn modelmatrix(call: &NativeCall<'_>) -> R<Sexp> {
 /// with each case left out in turn.
 pub unsafe fn influence(call: &NativeCall<'_>) -> R<Sexp> {
     let fit = call.arg(0);
+    for part in ["qr", "qraux"] {
+        let part = values::list_get(fit, part);
+        if part.kind() != SexpType::Real {
+            return Err(call.error(format!(
+                "REAL() can only be applied to a 'numeric', not a '{}'",
+                interp::coerce::type_name(part)
+            )));
+        }
+    }
     let qr = as_reals(values::list_get(fit, "qr"))?;
     let qraux = crate::routines::real_values(values::list_get(fit, "qraux"))?;
     let rank = values::as_integer_scalar(values::list_get(fit, "rank")).max(0) as usize;
@@ -740,7 +746,35 @@ enum Variable {
     Factor { levels: usize },
 }
 
-struct Model {
+/// Whether two formula variables are one to `terms()`: symbols and strings by name, calls part by
+/// part, and numbers and logicals by value whatever their types, so `f(0)` and `f(FALSE)` are the
+/// same variable, as are all the missing values.
+unsafe fn same_variable(left: Sexp, right: Sexp) -> bool {
+    let is_pairlist = |x: Sexp| matches!(x.kind(), SexpType::Language | SexpType::Pairlist);
+    let is_number = |x: Sexp| {
+        matches!(
+            x.kind(),
+            SexpType::Logical | SexpType::Integer | SexpType::Real
+        ) && !values::inherits(x, "factor")
+    };
+    if left == right {
+        return true;
+    }
+    if is_pairlist(left) && is_pairlist(right) {
+        return same_variable(left.car(), right.car())
+            && same_variable(left.tag(), right.tag())
+            && same_variable(left.cdr(), right.cdr());
+    }
+    if is_number(left) && is_number(right) {
+        let (left, right) = (values::as_real_scalar(left), values::as_real_scalar(right));
+        return left == right || left.is_nan() && right.is_nan();
+    }
+    left.kind() == SexpType::String
+        && right.kind() == SexpType::String
+        && values::string_at(left, 0) == values::string_at(right, 0)
+}
+
+struct Model<'a> {
     variables: Vec<Sexp>,
     intercept: bool,
     /// Inside the right operand of `-`, `1` removes the intercept and `0` restores it.
@@ -748,16 +782,15 @@ struct Model {
     /// The data columns `.` stands for.
     frame_names: Vec<String>,
     allow_dot_as_name: bool,
-    call: Sexp,
+    call: &'a NativeCall<'a>,
 }
 
-impl Model {
+impl Model<'_> {
     unsafe fn install(&mut self, variable: Sexp) -> R<usize> {
-        let flags = IdenticalFlags::default();
         if let Some(index) = self
             .variables
             .iter()
-            .position(|&known| identical(known, variable, &flags))
+            .position(|&known| same_variable(known, variable))
         {
             return Ok(index);
         }
@@ -766,7 +799,7 @@ impl Model {
     }
 
     fn error(&self, message: &str) -> interp::unwind::Unwind {
-        interp::unwind::error_in(self.call, message)
+        self.call.error(message)
     }
 
     /// Installs the variables of `expression` in the order they appear, so that the variable
@@ -776,8 +809,13 @@ impl Model {
             SexpType::Nil => Ok(()),
             SexpType::Symbol => {
                 if is_dot(expression) && !self.frame_names.is_empty() {
-                    for name in self.frame_names.clone() {
-                        self.install(values::install(&name)?)?;
+                    for (index, name) in self.frame_names.clone().iter().enumerate() {
+                        if self.frame_names[..index].contains(name) {
+                            return Err(self.error(&format!(
+                                "duplicated name '{name}' in data frame using '.'"
+                            )));
+                        }
+                        self.install(values::install(name)?)?;
                     }
                     Ok(())
                 } else if is_dot(expression) && !self.allow_dot_as_name {

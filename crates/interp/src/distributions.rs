@@ -2116,7 +2116,7 @@ impl Hypergeometric {
             drawn,
         };
         let limit = f64::from(i32::MAX);
-        if red >= limit || black >= limit || drawn >= limit {
+        if red + black > limit || drawn >= limit {
             if drawn == 1.0 {
                 return with(HypergeometricKind::Single {
                     probability: red / (red + black),

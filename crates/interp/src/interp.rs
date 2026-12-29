@@ -50,6 +50,7 @@ pub mod arith;
 pub mod arrays;
 pub mod attribute_access;
 pub mod base_fast_paths;
+pub mod bindings;
 pub mod builtin_libraries;
 pub mod builtins;
 pub mod bytecode;
@@ -80,6 +81,7 @@ pub mod http;
 pub mod image;
 pub mod kernels;
 pub mod latex;
+mod latex_grammar;
 pub mod linalg;
 pub mod lower;
 #[path = "../../rcmd/src/makeconf.rs"]

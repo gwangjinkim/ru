@@ -904,17 +904,10 @@ unsafe fn la_solve<T: LapackScalar>(call: &Call<'_>) -> R<Sexp> {
         )));
     }
     if info > 0 {
-        return Err(error(if T::KIND == SexpType::Real {
-            format!(
-                "Lapack routine {}gesv: system is exactly singular: U[{info},{info}] = 0",
-                T::PREFIX
-            )
-        } else {
-            format!(
-                "Lapack routine {}gesv: system is exactly singular",
-                T::PREFIX
-            )
-        }));
+        return Err(error(format!(
+            "Lapack routine {}gesv: system is exactly singular: U[{info},{info}] = 0",
+            T::PREFIX
+        )));
     }
     if tol > 0.0 {
         // GNU R takes the norm of its working copy, which for a coerced `a` (an integer or
@@ -1597,6 +1590,13 @@ unsafe fn la_lange<T: LapackScalar>(call: &Call<'_>) -> R<Sexp> {
     }
     let source = coerce_vector(a, T::KIND)?;
     let letter = norm_type(&first_text(norm), true)?;
+    // Some LAPACK releases skip missing values in the Frobenius norm.
+    if letter == b'F'
+        && T::KIND == SexpType::Real
+        && let Some(&missing) = values::reals(source).iter().find(|value| value.is_nan())
+    {
+        return values::scalar_real(missing);
+    }
     let (m, n) = (rows as i32, cols as i32);
     let work_len = T::lange_work_len(letter, rows);
     let mut work = Placed::zeroed(work_len, Allocation::Scratch);

@@ -5313,12 +5313,20 @@ fn brcomp(a: f64, b: f64, x: f64, y: f64, log: bool) -> f64 {
             let h = a / b;
             x0 = h / (h + 1.0);
             y0 = 1.0 / (h + 1.0);
-            lambda = a - (a + b) * x;
+            lambda = if finite(a + b) {
+                a - (a + b) * x
+            } else {
+                a * y - b * x
+            };
         } else {
             let h = b / a;
             x0 = 1.0 / (h + 1.0);
             y0 = h / (h + 1.0);
-            lambda = (a + b) * y - b;
+            lambda = if finite(a + b) {
+                (a + b) * y - b
+            } else {
+                a * y - b * x
+            };
         }
         let mut e = -lambda / a;
         let u = if e.abs() > 0.6 {

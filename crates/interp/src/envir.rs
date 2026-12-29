@@ -1071,6 +1071,16 @@ fn do_remove<'s>(context: &mut Cx<'s>, arguments: &Args<'_, 's>) -> R<Local<'s>>
     };
     let environment = environment_arg(context, arguments.value(1), "invalid 'envir' argument")?;
     let inherits = handles::required_flag(context, arguments.value(2), "inherits")?;
+    // The session cannot run without base R's bindings, so GNU R refuses to remove any.
+    let refusal = |frame: Local<'s, Environment>| {
+        if frame.is(handles::base_namespace()) {
+            Err(error("cannot remove variables from base namespace"))
+        } else if frame.is(handles::base_environment()) {
+            Err(error("cannot remove variables from the base environment"))
+        } else {
+            Ok(())
+        }
+    };
     for index in 0..names.len() {
         let name = names.get(context, index);
         let name = if handles::is_na(name) {
@@ -1082,6 +1092,7 @@ fn do_remove<'s>(context: &mut Cx<'s>, arguments: &Args<'_, 's>) -> R<Local<'s>>
         let mut frame = environment;
         let mut done = false;
         while !frame.is(handles::empty_environment()) {
+            refusal(frame)?;
             if handles::remove_binding(context, frame, symbol)? {
                 done = true;
                 break;
@@ -1926,6 +1937,9 @@ fn do_options<'s>(context: &mut Cx<'s>, arguments: &Args<'_, 's>) -> R<Local<'s>
         };
         let names = handles::names_attribute(context, value);
         let names = handles::dense::<Str>(context, names)?;
+        if names.is_none() && list.len() > 0 {
+            return Err(error("list argument has no valid names"));
+        }
         for element in 0..list.len() {
             let tag = match names {
                 Some(names) if !names.get(context, element).bytes().is_empty() => {
@@ -1944,7 +1958,14 @@ fn do_options<'s>(context: &mut Cx<'s>, arguments: &Args<'_, 's>) -> R<Local<'s>
     for item in &items {
         if let Some(symbol) = item.tag.downcast::<Symbol>() {
             let symbol = handles::permanent(symbol);
-            let value = validate_option(context, &handles::text(symbol.name()), item.value)?;
+            let name = handles::text(symbol.name());
+            let value = if item.value.r_type() != SexpType::Nil {
+                validate_option(context, &name, item.value)?
+            } else if MANDATORY_OPTIONS.contains(&&*name) {
+                return Err(error(format!("option '{name}' cannot be deleted")));
+            } else {
+                item.value
+            };
             let old = set_option(context, symbol, value)?;
             entries.push((context.root(symbol.name()), old));
             changed = true;
@@ -1996,6 +2017,45 @@ pub(crate) unsafe fn option_sets_quietly(name: &str, value: Sexp) -> bool {
     })
     .is_ok()
 }
+
+/// The options GNU R refuses to delete, because its C code reads them.
+const MANDATORY_OPTIONS: [&str; 35] = [
+    "prompt",
+    "continue",
+    "expressions",
+    "width",
+    "deparse.cutoff",
+    "digits",
+    "echo",
+    "quiet",
+    "verbose",
+    "check.bounds",
+    "keep.source",
+    "keep.source.pkgs",
+    "keep.parse.data",
+    "keep.parse.data.pkgs",
+    "warning.length",
+    "nwarnings",
+    "OutDec",
+    "CBoundsCheck",
+    "matprod",
+    "PCRE_study",
+    "PCRE_use_JIT",
+    "PCRE_limit_recursion",
+    "rl_word_breaks",
+    "max.contour.segments",
+    "warnPartialMatchDollar",
+    "warnPartialMatchArgs",
+    "warnPartialMatchAttr",
+    "showWarnCalls",
+    "showErrorCalls",
+    "showNCalls",
+    "browserNLdisabled",
+    "warn",
+    "max.print",
+    "show.error.messages",
+    "scipen",
+];
 
 fn validate_option<'s>(context: &mut Cx<'s>, name: &str, value: Local<'s>) -> R<Local<'s>> {
     match name {
@@ -2072,7 +2132,13 @@ fn validate_option<'s>(context: &mut Cx<'s>, name: &str, value: Local<'s>) -> R<
             handles::integer(context, number as i32)
         }
         "OutDec" => {
-            let Some(mark) = handles::first_string(context, value).map(Cow::into_owned) else {
+            let mark = match handles::length(context, value) {
+                1 if value.r_type() == SexpType::String => {
+                    handles::first_string(context, value).map(Cow::into_owned)
+                }
+                _ => None,
+            };
+            let Some(mark) = mark else {
                 return Err(error("invalid value for 'OutDec'"));
             };
             if mark.chars().count() != 1 {
@@ -2126,6 +2192,66 @@ fn validate_option<'s>(context: &mut Cx<'s>, name: &str, value: Local<'s>) -> R<
             } else {
                 Ok(value)
             }
+        }
+        // One logical value, which may be `NA`.
+        "keep.source" | "check.bounds" | "echo" | "quiet" | "verbose" => {
+            if value.r_type() != SexpType::Logical || handles::length(context, value) != 1 {
+                return Err(error(format!("invalid value for '{name}'")));
+            }
+            Ok(value)
+        }
+        "show.error.messages"
+        | "catch.script.errors"
+        | "warnPartialMatchDollar"
+        | "warnPartialMatchArgs"
+        | "warnPartialMatchAttr"
+        | "showWarnCalls"
+        | "showErrorCalls"
+        | "browserNLdisabled"
+        | "CBoundsCheck" => {
+            if value.r_type() != SexpType::Logical
+                || handles::length(context, value) != 1
+                || handles::logical_scalar(context, value) == NA_INTEGER
+            {
+                return Err(error(format!("invalid value for '{name}'")));
+            }
+            Ok(value)
+        }
+        "prompt" | "continue" => match handles::first_string(context, value) {
+            Some(text) if !text.is_empty() => Ok(value),
+            _ => Err(error(format!("invalid value for '{name}'"))),
+        },
+        "contrasts" => {
+            if value.r_type() != SexpType::String || handles::length(context, value) != 2 {
+                return Err(error("invalid value for 'contrasts'"));
+            }
+            Ok(value)
+        }
+        "showNCalls" => {
+            let count = handles::integer_scalar(context, value);
+            if !(30..=500).contains(&count) || handles::length(context, value) != 1 {
+                return Err(error("invalid value for 'showNCalls'"));
+            }
+            handles::integer(context, count)
+        }
+        "max.contour.segments" => {
+            let count = handles::integer_scalar(context, value);
+            if count < 0 {
+                return Err(error("invalid value for 'max.contour.segments'"));
+            }
+            handles::integer(context, count)
+        }
+        "error" | "warning.expression"
+            if !matches!(
+                value.r_type(),
+                SexpType::Symbol | SexpType::Language | SexpType::Expression
+            ) && !(name == "error"
+                && matches!(
+                    value.r_type(),
+                    SexpType::Closure | SexpType::Builtin | SexpType::Special
+                )) =>
+        {
+            Err(error(format!("invalid value for '{name}'")))
         }
         // GNU R stores a function given as the error handler as a call to it.
         "error"
@@ -2959,7 +3085,18 @@ fn do_mapply<'s>(context: &mut Cx<'s>, arguments: &Args<'_, 's>) -> R<Local<'s>>
     let Some(dots) = handles::dense::<List>(context, arguments.value(1))? else {
         return Err(arguments.error("argument 'dots' is not a list"));
     };
-    let more = handles::dense::<List>(context, arguments.value(2))?;
+    // GNU R accepts a pairlist or a call here and then passes none of its elements on.
+    let more = match arguments.value(2).r_type() {
+        SexpType::Nil | SexpType::Pairlist | SexpType::Language => None,
+        _ => match handles::dense::<List>(context, arguments.value(2))? {
+            Some(more) => Some(more),
+            None => {
+                return Err(error(
+                    "argument 'MoreArgs' of 'mapply' is not a list or pairlist",
+                ));
+            }
+        },
+    };
     let caller = arguments.environment(context)?;
     let lists: SmallVec<[Local<'s>; 4]> = (0..dots.len())
         .map(|index| context.root(dots.get(context, index)))
