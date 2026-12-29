@@ -1,0 +1,28 @@
+[stdout]
+| f((a = 1)) => accepted 
+| if (a = 1) 2 => syntax error 
+| while (a = 1) 2 => syntax error 
+| 1 + a = 2 => accepted 
+| f(a = b = 2) => syntax error 
+| x[[a = b = 1]] => syntax error 
+| f()::g => syntax error 
+| (a)::b => syntax error 
+| (if (TRUE) 1
+| else 2) => accepted 
+| (if (TRUE) 1
+| ) => accepted 
+| {if (TRUE) 1
+| else 2} => accepted 
+| a = b = 2 => accepted 
+| `a`::`b` => accepted 
+| 'a'::b => accepted 
+| stop(if (x) "a" else "b")
+| [1] "x[a, ]"
+| [1] TRUE
+| [1] 6
+[messages]
+[warnings]
+[errors]
+[value]
+integer
+| 6L

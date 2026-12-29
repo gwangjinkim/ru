@@ -1,0 +1,18 @@
+[stdout]
+| NULL
+| .Primitive("if")
+| .Primitive("if")
+| .Primitive("(")
+| [1] "builtin" "builtin" "special" "special" "special" "special" "special"
+| match(x, table, nomatch = 0L) > 0L
+| is.logical(x) && length(x) == 1L && !is.na(x) && !x
+| `{`
+[messages]
+[warnings]
+[errors]
+[value]
+character
+| structure("Error in attributes(.Data) <- c(attributes(.Data), attrib) : \n  cannot set an attribute on a 'symbol'\n", class = "try-error", condition = structure(list(
+|     message = "cannot set an attribute on a 'symbol'", call = attributes(.Data) <- c(attributes(.Data), 
+|         attrib)), class = c("simpleError", "error", "condition"
+| )))

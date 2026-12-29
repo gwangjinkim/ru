@@ -943,8 +943,30 @@ pub(crate) fn fold_case(pattern: &str) -> Cow<'_, str> {
         }
     }
 
+    /// The two cases TRE makes of a letter outside brackets, when folding gives another set.
+    fn differing_letter(letter: char) -> Option<String> {
+        let mut cases: SmallVec<[Item; 8]> = SmallVec::new();
+        for case in [simple_uppercase(letter), simple_lowercase(letter)] {
+            cases.push(Item::Range(case as u32, case as u32));
+        }
+        let code = letter as u32;
+        differing(&[Item::Range(code, code)], &cases, false)
+    }
+
     /// The set TRE makes of `ranges`, when folding gives another one.
     fn differing_set(ranges: &[Item], negated: bool) -> Option<String> {
+        let mut both_cases: SmallVec<[Item; 8]> = SmallVec::new();
+        for item in ranges {
+            if let Item::Range(low, high) = *item {
+                both_cases.push(Item::Range(low, high));
+                push_case_counterparts(low, high, &mut both_cases);
+            }
+        }
+        differing(ranges, &both_cases, negated)
+    }
+
+    /// `both_cases` as a set, unless folding makes the same one of `ranges`.
+    fn differing(ranges: &[Item], both_cases: &[Item], negated: bool) -> Option<String> {
         let class = |items: &[Item]| {
             ClassUnicode::new(items.iter().filter_map(|item| match item {
                 Item::Range(low, high) => Some(ClassUnicodeRange::new(
@@ -954,14 +976,7 @@ pub(crate) fn fold_case(pattern: &str) -> Cow<'_, str> {
                 Item::Class(_) => None,
             }))
         };
-        let mut both_cases: SmallVec<[Item; 8]> = SmallVec::new();
-        for item in ranges {
-            if let Item::Range(low, high) = *item {
-                both_cases.push(Item::Range(low, high));
-                push_case_counterparts(low, high, &mut both_cases);
-            }
-        }
-        let by_tre = class(&both_cases);
+        let by_tre = class(both_cases);
         let mut folded = class(ranges);
         folded.case_fold_simple();
         if folded == by_tre {
@@ -986,13 +1001,7 @@ pub(crate) fn fold_case(pattern: &str) -> Cow<'_, str> {
 
         fn visit_pre(&mut self, ast: &Ast) -> Result<(), Self::Err> {
             let (span, set) = match ast {
-                Ast::Literal(literal) => {
-                    let code = literal.c as u32;
-                    (
-                        literal.span,
-                        differing_set(&[Item::Range(code, code)], false),
-                    )
-                }
+                Ast::Literal(literal) => (literal.span, differing_letter(literal.c)),
                 Ast::ClassBracketed(class) => {
                     let mut ranges = SmallVec::new();
                     let plain = matches!(
@@ -1369,23 +1378,22 @@ fn parse(
                     }
                     _ => {
                         index += 1;
-                        let items = (ignore_case
-                            && (character.is_uppercase() || character.is_lowercase()))
-                        .then(|| {
-                            let (upper, lower) = (
-                                simple_uppercase(character) as u32,
-                                simple_lowercase(character) as u32,
-                            );
-                            Bracket {
-                                negate: false,
-                                items: SmallVec::from_slice(&[
-                                    Item::Range(upper, upper),
-                                    Item::Range(lower, lower),
-                                ]),
-                                has_class: false,
-                                excluded: SmallVec::new(),
-                            }
-                        });
+                        let items = (ignore_case && (is_upper(character) || is_lower(character)))
+                            .then(|| {
+                                let (upper, lower) = (
+                                    simple_uppercase(character) as u32,
+                                    simple_lowercase(character) as u32,
+                                );
+                                Bracket {
+                                    negate: false,
+                                    items: SmallVec::from_slice(&[
+                                        Item::Range(upper, upper),
+                                        Item::Range(lower, lower),
+                                    ]),
+                                    has_class: false,
+                                    excluded: SmallVec::new(),
+                                }
+                            });
                         let snippet = regex::escape(character.encode_utf8(&mut [0; 4]));
                         (snippet_class(&snippet, ignore_case)?, items)
                     }
@@ -1604,8 +1612,8 @@ fn bracket_items(
 
 /// The opposite-case ranges TRE adds for the range `low..=high` under `ignore.case`.
 fn push_case_counterparts(low: u32, high: u32, items: &mut SmallVec<[Item; 8]>) {
-    let lower = |code: u32| char::from_u32(code).is_some_and(char::is_lowercase);
-    let upper = |code: u32| char::from_u32(code).is_some_and(char::is_uppercase);
+    let lower = |code: u32| char::from_u32(code).is_some_and(is_lower);
+    let upper = |code: u32| char::from_u32(code).is_some_and(is_upper);
     let to_upper = |code: u32| {
         char::from_u32(code).map_or(code, |character| simple_uppercase(character) as u32)
     };
@@ -1733,11 +1741,28 @@ fn class_predicate(name: &str) -> Option<fn(char) -> bool> {
     })
 }
 
+/// The C library's `iswupper()`, which also holds for a title-case letter such as `ᾼ`.
+fn is_upper(character: char) -> bool {
+    character.is_uppercase() || simple_lowercase(character) != character
+}
+
+/// The C library's `iswlower()`, which also holds for a title-case letter such as `ǅ`.
+fn is_lower(character: char) -> bool {
+    character.is_lowercase() || simple_uppercase(character) != character
+}
+
 fn simple_uppercase(character: char) -> char {
     let mut mapped = character.to_uppercase();
     match (mapped.next(), mapped.next()) {
         (Some(single), None) => single,
-        _ => character,
+        // A Greek vowel with an iota below: its capital with the iota is one character too.
+        _ => match character as u32 {
+            code @ (0x1F80..=0x1F87 | 0x1F90..=0x1F97 | 0x1FA0..=0x1FA7) => {
+                char::from_u32(code + 8).unwrap_or(character)
+            }
+            code @ (0x1FB3 | 0x1FC3 | 0x1FF3) => char::from_u32(code + 9).unwrap_or(character),
+            _ => character,
+        },
     }
 }
 

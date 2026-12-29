@@ -1,0 +1,22 @@
+[stdout]
+| RY_A "plain" 
+| RY_B "single quoted" 
+| RY_C "double quoted" 
+| RY_D "spaces" 
+| RY_E "plain-x" 
+| RY_F "default" 
+| RY_G "other" 
+| RY_H "plain" 
+| RY_I "NA" 
+| RY_J "plain" 
+| RY_K "ab" 
+| RY_L "a#b" 
+| RY_M "q r" 
+| RY_N "${RY_A" 
+| RY_O "a=b" 
+[messages]
+[warnings]
+[errors]
+[value]
+NULL
+| NULL

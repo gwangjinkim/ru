@@ -1,0 +1,28 @@
+[stdout]
+| '\ud800' warning: unpaired surrogate Unicode point d800 
+| [1] ed a0 80
+| '\udfff' warning: unpaired surrogate Unicode point dfff 
+| [1] ed bf bf
+| '\ud800\udc00' [1] f0 90 80 80
+| '\U0000d800' warning: unpaired surrogate Unicode point d800 
+| [1] ed a0 80
+| 'a\ud83d\ude00b' [1] 61 f0 9f 98 80 62
+| '\ud83dx\ude00' warning: unpaired surrogate Unicode point d83d 
+| warning: unpaired surrogate Unicode point de00 
+| [1] ed a0 bd 78 ed b8 80
+| '\ud83d\ud83d\ude00' warning: unpaired surrogate Unicode point d83d 
+| [1] ed a0 bd f0 9f 98 80
+| `\ud800` error: \uxxxx sequences not supported inside backticks (<input>:1:3) 
+| `\u00e9` error: \uxxxx sequences not supported inside backticks (<input>:1:3) 
+| `\U1F600` error: \Uxxxxxxxx sequences not supported inside backticks (<input>:1:3) 
+| '\u{d800}' warning: unpaired surrogate Unicode point d800 
+| [1] ed a0 80
+| [1] 1
+| [1] "b c"
+| x$"d e"
+[messages]
+[warnings]
+[errors]
+[value]
+language
+| x$"d e"
