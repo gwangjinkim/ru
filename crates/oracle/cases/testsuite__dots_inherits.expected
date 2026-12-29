@@ -1,0 +1,10 @@
+[stdout]
+[messages]
+[warnings]
+[errors]
+[value]
+character
+| structure("Error in dn(inherits = FALSE) : \n  incorrect context: the current call has no '...' to look in\n", class = "try-error", condition = structure(list(
+|     message = "incorrect context: the current call has no '...' to look in", 
+|     call = dn(inherits = FALSE)), class = c("simpleError", "error", 
+| "condition")))

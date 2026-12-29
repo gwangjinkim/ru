@@ -1,0 +1,10 @@
+[stdout]
+[messages]
+[warnings]
+[errors]
+[value]
+character
+| structure("Error in array(1, integer(), list(1, 2)) : 'dim' cannot be of length 0\n", class = "try-error", condition = structure(list(
+|     message = "'dim' cannot be of length 0", call = array(1, 
+|         integer(), list(1, 2))), class = c("simpleError", "error", 
+| "condition")))

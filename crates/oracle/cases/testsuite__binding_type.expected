@@ -1,0 +1,9 @@
+[stdout]
+| [1] "delayed"
+| [1] "missing"
+[messages]
+[warnings]
+[errors]
+[value]
+character
+| "missing"

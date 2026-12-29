@@ -1,0 +1,9 @@
+[stdout]
+| [1] 0
+| [1] -2.680928e+301
+[messages]
+[warnings]
+[errors]
+[value]
+double
+| -2.68092751939018e+301

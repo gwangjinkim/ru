@@ -1,0 +1,13 @@
+[stdout]
+| reallylongnamey ~ reallylongnamex0 + reallylongnamex1 + reallylongnamex2 + reallylongnamex3
+| reallylongnamey ~ reallylongnamex0 + reallylongnamex1 + 
+|     reallylongnamex2 + reallylongnamex3
+| aaaaaaaaaaaaaaaaaaaaa + bbbbbbbbbbbbbbbbbbbbbbbbb + 
+|     ccccccccccccccccccccc + ddddd
+[messages]
+[warnings]
+[errors]
+[value]
+language
+| aaaaaaaaaaaaaaaaaaaaa + bbbbbbbbbbbbbbbbbbbbbbbbb + ccccccccccccccccccccc + 
+|     ddddd

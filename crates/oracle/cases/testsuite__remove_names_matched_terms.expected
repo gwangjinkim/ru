@@ -1,0 +1,10 @@
+[stdout]
+| [1] "x"        "f(FALSE)" "f(\"0\")" "g(NA)"   
+| list(f(1), f(0+1i))
+| [1] "list(f(NA))"
+[messages]
+[warnings]
+[errors]
+[value]
+character
+| "list(f(NA))"

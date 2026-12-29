@@ -1,0 +1,15 @@
+[stdout]
+|  int [1, 1:3] 1 2 3
+|  - attr(*, "dimnames")=List of 2
+|   ..$  : NULL
+|   ..$ D: chr [1:3] "a" "b" "c"
+|  int [1, 1:3] 1 2 3
+|  - attr(*, "dimnames")=List of 2
+|   ..$ : NULL
+|   ..$ : chr [1:3] "a" "b" "c"
+[messages]
+[warnings]
+[errors]
+[value]
+NULL
+| NULL

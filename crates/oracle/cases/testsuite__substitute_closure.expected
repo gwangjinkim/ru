@@ -1,0 +1,12 @@
+[stdout]
+| (function (x) 
+| x + 1)(x)
+| (function(x) x + 1)(x)
+| [1] "(function (x, y = 2) " "{"                     "    x + y"            
+| [4] "})(1)"                
+[messages]
+[warnings]
+[errors]
+[value]
+character
+| c("(function (x, y = 2) ", "{", "    x + y", "})(1)")

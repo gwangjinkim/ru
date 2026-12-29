@@ -1,0 +1,12 @@
+[stdout]
+| [1] 906  18
+| [1] 1026   18
+| [1] 1041   18
+| [1] 1206   18
+| [1] "aaaaaaaaaaaaaaaaaaaa"
+[messages]
+[warnings]
+[errors]
+[value]
+character
+| "aaaaaaaaaaaaaaaaaaaa"

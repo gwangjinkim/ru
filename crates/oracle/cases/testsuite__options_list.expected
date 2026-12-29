@@ -1,0 +1,9 @@
+[stdout]
+[messages]
+[warnings]
+[errors]
+[value]
+character
+| structure("Error in options(max.print = NULL) : option 'max.print' cannot be deleted\n", class = "try-error", condition = structure(list(
+|     message = "option 'max.print' cannot be deleted", call = options(max.print = NULL)), class = c("simpleError", 
+| "error", "condition")))

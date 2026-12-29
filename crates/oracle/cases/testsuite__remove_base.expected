@@ -1,0 +1,9 @@
+[stdout]
+| [1] TRUE
+[messages]
+[warnings]
+- object 'zzz' not found (in rm("zzz", envir = emptyenv()))
+[errors]
+[value]
+NULL
+| NULL

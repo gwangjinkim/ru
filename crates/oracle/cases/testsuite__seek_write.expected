@@ -1,0 +1,11 @@
+[stdout]
+| [1] 8
+| [1] 0
+| [1] 8
+| [1] 8
+[messages]
+[warnings]
+[errors]
+[value]
+integer
+| 0L

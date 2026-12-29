@@ -1,0 +1,10 @@
+[stdout]
+[messages]
+[warnings]
+[errors]
+[value]
+character
+| structure("Error in terms.formula(y ~ ., data = DF) : \n  duplicated name 'a' in data frame using '.'\n", class = "try-error", condition = structure(list(
+|     message = "duplicated name 'a' in data frame using '.'", 
+|     call = terms.formula(y ~ ., data = DF)), class = c("simpleError", 
+| "error", "condition")))
