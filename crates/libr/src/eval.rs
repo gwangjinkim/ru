@@ -19,7 +19,7 @@ use {
     },
     heap::{
         handle::{Chars, Cx, Gc, Local, Owned, Value},
-        object::{NA_INTEGER, Sexp, SexpType},
+        object::{NA_INTEGER, Sexp, SexpType, gp},
         strings::Encoding,
     },
     interp::{
@@ -29,6 +29,7 @@ use {
         unwind::park,
     },
     std::{
+        borrow::Cow,
         ffi::{c_char, c_int, c_void},
         path::{Path, PathBuf},
     },
@@ -1021,7 +1022,12 @@ unsafe fn c_call(
                 for index in 0..length {
                     // GNU R passes `NA` as the text "NA", whatever `NAOK` says.
                     let element = copy.element(index);
-                    strings.push(crate::strings::arena_c_string(element.bytes())? as *mut c_char);
+                    let text = if element.has_gp(gp::LATIN1) {
+                        Cow::Owned(utf8_text(element)?.into_owned().into_bytes())
+                    } else {
+                        Cow::Borrowed(element.bytes())
+                    };
+                    strings.push(crate::strings::arena_c_string(&text)? as *mut c_char);
                 }
                 let pointer = if kind == RoutineKind::Fortran {
                     strings.first().copied().unwrap_or(std::ptr::null_mut())
@@ -1114,6 +1120,14 @@ unsafe fn do_dyn_load(call: &Call<'_>) -> ApiResult<Sexp> {
     if let Some(reason) = builtin_libraries::refused_library(&path) {
         return Err(error(reason));
     }
+    let path = if Path::new(&path).is_absolute() || path.starts_with('~') {
+        path
+    } else {
+        // GNU R names the file in full, whether or not it exists.
+        let directory = std::env::current_dir()
+            .map_err(|_| error("cannot get working directory!"))?;
+        format!("{}/{path}", directory.display())
+    };
     if let Some(reason) = rcmd::stale_native_build(Path::new(&path)) {
         return Err(error(format!(
             "unable to load shared object '{path}':\n  {reason}"
@@ -1568,8 +1582,7 @@ pub unsafe extern "C" fn ry_run(
     } else if path.is_none() {
         // Each expression runs as soon as it is complete, not once stdin ends: callr drives `R`
         // this way, writing a command and waiting for its result before it writes the next.
-        let mut stdin = std::io::stdin().lock();
-        outcome = interp::session::run_console(|_prompt| read_stdin_line(&mut stdin), true);
+        outcome = interp::session::run_console(|_prompt| read_stdin_line(), true);
     }
     let source = SCRIPT_SOURCE
         .lock()
@@ -1618,17 +1631,16 @@ unsafe fn run_echoed(input: Option<&str>, path: Option<&str>) -> c_int {
         (None, None) => None,
     };
     let mut lines = text.as_deref().map(|text| text.split_inclusive('\n'));
-    let mut stdin = std::io::stdin().lock();
     let outcome = interp::session::run_console(
         |prompt| {
-            crate::boundary::write_console(prompt.as_bytes(), false);
+            interp::write_terminal(prompt.as_bytes(), false);
             let line = match &mut lines {
                 Some(lines) => lines.next().map(str::to_owned),
-                None => read_stdin_line(&mut stdin),
+                None => read_stdin_line(),
             };
             match &line {
                 Some(echoed) => {
-                    crate::boundary::write_console(echoed.as_bytes(), false);
+                    interp::write_terminal(echoed.as_bytes(), false);
                     if !echoed.ends_with('\n') {
                         crate::boundary::write_console(b"\n", false);
                     }
@@ -1650,16 +1662,19 @@ unsafe fn run_echoed(input: Option<&str>, path: Option<&str>) -> c_int {
 
 /// The next line of stdin, after flushing stdout so that whoever drives the process sees the
 /// output of the previous line before it writes the next.
-fn read_stdin_line(stdin: &mut std::io::StdinLock<'_>) -> Option<String> {
+///
+/// Stdin is locked for this one line only: the code that runs between two lines may read
+/// `stdin()` itself, as `readLines()` does in a piped script, and the lock is not reentrant.
+fn read_stdin_line() -> Option<String> {
     use std::io::{BufRead, Write};
     if let Err(error) = std::io::stdout().flush() {
         let message = format!("ry: cannot write output: {error}\n");
         crate::boundary::write_console(message.as_bytes(), true);
     }
     let mut line = Vec::new();
-    match stdin.read_until(b'\n', &mut line) {
+    match std::io::stdin().lock().read_until(b'\n', &mut line) {
         Ok(0) => None,
-        Ok(_) => Some(String::from_utf8_lossy(&line).into_owned()),
+        Ok(_) => Some(interp::values::escape_invalid_bytes(&line).into_owned()),
         Err(error) => {
             let message = format!("ry: cannot read R input from stdin: {error}\n");
             crate::boundary::write_console(message.as_bytes(), true);

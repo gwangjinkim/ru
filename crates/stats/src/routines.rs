@@ -440,9 +440,20 @@ unsafe fn logit_link(call: &NativeCall<'_>) -> R<Sexp> {
     })
 }
 
-unsafe fn logit_linkinv(call: &NativeCall<'_>) -> R<Sexp> {
+/// The nonempty numeric argument `eta` as a double vector, its attributes kept.
+unsafe fn linear_predictor(call: &NativeCall<'_>) -> R<Sexp> {
     let eta = call.arg(0);
+    let eta = match eta.kind() {
+        SexpType::Logical => as_reals(eta)?,
+        SexpType::Integer if !values::inherits(eta, "factor") => as_reals(eta)?,
+        _ => eta,
+    };
     numeric_argument(call, eta, "eta")?;
+    Ok(eta)
+}
+
+unsafe fn logit_linkinv(call: &NativeCall<'_>) -> R<Sexp> {
+    let eta = linear_predictor(call)?;
     map_reals(eta, |value| {
         let odds = if value < MINUS_THRESHOLD {
             f64::EPSILON
@@ -456,8 +467,7 @@ unsafe fn logit_linkinv(call: &NativeCall<'_>) -> R<Sexp> {
 }
 
 unsafe fn logit_mu_eta(call: &NativeCall<'_>) -> R<Sexp> {
-    let eta = call.arg(0);
-    numeric_argument(call, eta, "eta")?;
+    let eta = linear_predictor(call)?;
     map_reals(eta, |value| {
         let one_plus = 1.0 + value.exp();
         Ok(if !(MINUS_THRESHOLD..=THRESHOLD).contains(&value) {
@@ -1682,8 +1692,10 @@ fn natural_spline(x: &[f64], y: &[f64]) -> SplineCoefficients {
 /// solved by a Cholesky factorization whose last row and column carry the wrap-around.
 fn periodic_spline(x: &[f64], y: &[f64]) -> SplineCoefficients {
     let n = x.len();
+    // Without a period there is nothing to fit: GNU R leaves the coefficients it zeroed, so a
+    // single point gives a constant.
     if n < 2 || y[0] != y[n - 1] {
-        return (vec![f64::NAN; n], vec![f64::NAN; n], vec![f64::NAN; n]);
+        return (vec![0.0; n], vec![0.0; n], vec![0.0; n]);
     }
     if n == 2 {
         return (vec![0.0; n], vec![0.0; n], vec![0.0; n]);

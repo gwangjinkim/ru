@@ -44,7 +44,7 @@ pub use interp::unwind::{ErrorClass, RError, Unwind};
 pub fn error(message: impl Into<String>) -> Unwind {
     Unwind::Error(RError {
         message: message.into(),
-        call: runtime().nil(),
+        call: runtime().heap.known().unbound,
         class: ErrorClass::Simple,
     })
 }

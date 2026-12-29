@@ -1068,7 +1068,16 @@ fn format_call<'s>(
                     text.push_str(piece.literal);
                 }
                 if let Some(conversion) = &piece.conversion {
+                    let begin = text.len();
                     format_conversion(context, conversion, arguments, (row, call), text)?;
+                    // GNU R writes a conversion into a buffer of this many bytes. A plain `%s`
+                    // copies the string instead.
+                    let written = text.len() - begin;
+                    if written > LONGEST_CONVERSION && conversion.text != "%s" {
+                        return Err(error(format!(
+                            "required resulting string length {written} is greater than maximal {LONGEST_CONVERSION}"
+                        )));
+                    }
                 }
             }
             handles::set_text(context, &mut result, row, text)?;
@@ -1098,6 +1107,9 @@ fn format_call<'s>(
     }
     Ok(result.finish().value())
 }
+
+/// The most bytes one conversion of `sprintf` other than `%s` writes, GNU R's `MAXLINE`.
+const LONGEST_CONVERSION: usize = 8192;
 
 /// The conversion letters `sprintf` accepts.
 const CONVERSIONS: &[u8] = b"dioxXfeEgGaAs";

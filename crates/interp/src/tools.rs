@@ -6,11 +6,14 @@ use {
     crate::{
         builtin_libraries::{NativeCall, NativeFn},
         coerce::coerce_vector,
-        platform,
+        connections, platform,
         unwind::{R, error},
         values::{self, alloc, length, nil, scalar_bool, scalar_integer, string_vector, symbols},
     },
-    heap::object::{NA_INTEGER, Sexp, SexpType},
+    heap::{
+        object::{NA_INTEGER, Sexp, SexpType},
+        strings::Encoding,
+    },
 };
 
 pub const ROUTINES: &[(&str, NativeFn)] = &[
@@ -337,53 +340,27 @@ unsafe fn do_non_ascii(call: &NativeCall<'_>) -> R<Sexp> {
 unsafe fn do_delim_match(call: &NativeCall<'_>) -> R<Sexp> {
     let x = call.arg(0);
     let delims = call.arg(1);
-    if x.kind() != SexpType::String {
-        return Err(error("invalid 'x' argument"));
+    if x.kind() != SexpType::String || delims.kind() != SexpType::String || length(delims) != 2 {
+        return Err(error("invalid argument type"));
     }
-    let pair: Vec<char> = values::strings(delims)
-        .into_iter()
-        .flatten()
-        .flat_map(|text| text.chars().collect::<Vec<_>>())
-        .collect();
-    if delims.kind() != SexpType::String || length(delims) != 2 || pair.len() != 2 {
-        return Err(error("argument 'delim' must specify two characters"));
-    }
-    let (open, close) = (pair[0], pair[1]);
+    let open = values::char_str(delims.element(0)).into_owned();
+    let close = values::char_str(delims.element(1)).into_owned();
     let count = length(x);
     let mut starts = Vec::with_capacity(count);
     let mut lengths = Vec::with_capacity(count);
-    for text in values::strings(x) {
-        let found = text.as_deref().and_then(|text| {
-            let mut depth = 0usize;
-            let mut start = 0usize;
-            let mut escaped = false;
-            let mut in_comment = false;
-            for (position, character) in text.chars().enumerate() {
-                if in_comment {
-                    in_comment = character != '\n';
-                    continue;
-                }
-                if escaped {
-                    escaped = false;
-                } else if character == '\\' {
-                    escaped = true;
-                } else if character == '%' {
-                    in_comment = true;
-                } else if character == open {
-                    if depth == 0 {
-                        start = position;
-                    }
-                    depth += 1;
-                } else if character == close && depth > 0 {
-                    depth -= 1;
-                    if depth == 0 {
-                        return Some((start as i32 + 1, (position - start) as i32 + 1));
-                    }
-                }
+    for index in 0..count {
+        let element = x.element(index);
+        let text = values::char_str(element);
+        let (start, length) = match delimited(&text, &open, &close) {
+            Ok(Some((start, end))) => (start as i32 + 1, (end - start) as i32 + 1),
+            Ok(None) => (-1, -1),
+            Err(InvalidByte) => {
+                let bytes = element.bytes();
+                let valid =
+                    std::str::from_utf8(bytes).map_or_else(|error| error.valid_up_to(), str::len);
+                return Err(connections::invalid_multibyte(&bytes[valid..]));
             }
-            None
-        });
-        let (start, length) = found.unwrap_or((-1, -1));
+        };
         starts.push(start);
         lengths.push(length);
     }
@@ -391,6 +368,51 @@ unsafe fn do_delim_match(call: &NativeCall<'_>) -> R<Sexp> {
     let lengths = values::integer_vector(&lengths)?;
     values::set_attr(result, values::install("match.length")?, lengths)?;
     Ok(result)
+}
+
+/// A byte that is not part of valid UTF-8 stands where a character is read.
+struct InvalidByte;
+
+/// Where the first text between `open` and `close` starts and ends, in characters: nested pairs
+/// are part of it, a backslash escapes, and `%` starts a comment. Equal delimiters pair up.
+fn delimited(text: &str, open: &str, close: &str) -> Result<Option<(usize, usize)>, InvalidByte> {
+    let mut depth = 0usize;
+    let mut start = 0;
+    let mut escaped = false;
+    let mut in_comment = false;
+    for (position, (at, character)) in text.char_indices().enumerate() {
+        let rest = &text[at..];
+        if in_comment {
+            in_comment = character != '\n';
+        } else if character == '\n' {
+            escaped = false;
+        } else if character == '\\' {
+            escaped = !escaped;
+        } else if escaped {
+            escaped = false;
+        } else if character == '%' {
+            in_comment = true;
+        } else if rest.starts_with(close) {
+            if depth == 1 {
+                return Ok(Some((start, position)));
+            }
+            if depth > 1 {
+                depth -= 1;
+            } else if open == close {
+                start = position;
+                depth = 1;
+            }
+        } else if rest.starts_with(open) {
+            if depth == 0 {
+                start = position;
+            }
+            depth += 1;
+        }
+        if values::escaped_byte(character).is_some() {
+            return Err(InvalidByte);
+        }
+    }
+    Ok(None)
 }
 
 /// `doTabExpand(strings, starts)`: tabs replaced by spaces up to the next multiple of 8
@@ -681,11 +703,18 @@ unsafe fn do_renctest(call: &NativeCall<'_>) -> R<Sexp> {
     if first.value.kind() != SexpType::String || length(first.value) == 0 {
         return Err(error("'.C(Renctest)' needs a character vector"));
     }
-    let text = values::string_elt(first.value, 0).bytes();
+    let text = connections::output_bytes(values::string_elt(first.value, 0), false);
     let mut line = Vec::with_capacity(text.len() + 24);
     line.push(b'\'');
-    line.extend_from_slice(text);
+    line.extend_from_slice(&text);
     line.extend_from_slice(format!("', nbytes = {}\n", text.len()).as_bytes());
     crate::write_console(&line, false);
-    crate::builtin_libraries::c_result(call, &[first.value])
+    // What C code hands back carries no encoding mark.
+    let returned = alloc(SexpType::String, length(first.value))?;
+    for index in 0..length(first.value) {
+        let text = connections::output_bytes(first.value.element(index), false);
+        let element = values::mkchar_bytes(&text, Encoding::Native)?;
+        crate::heap().set_element(returned, index, element);
+    }
+    crate::builtin_libraries::c_result(call, &[returned])
 }

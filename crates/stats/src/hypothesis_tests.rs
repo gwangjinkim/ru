@@ -799,6 +799,17 @@ pub unsafe fn fexact(call: &NativeCall<'_>) -> R<Sexp> {
         mem::swap(&mut row_sums, &mut column_sums);
     }
     row_sums.sort_unstable();
+    // GNU R numbers its nodes with an `int`, and refuses tables whose largest number overflows it.
+    let mut multiplier = 1;
+    for (index, sum) in row_sums.iter().enumerate() {
+        if sum + 1 > i32::MAX as usize / multiplier {
+            let code = if index + 1 == row_sums.len() { 501 } else { 5 };
+            return Err(call.error(format!(
+                "FEXACT error {code}.\nThe hash table key cannot be computed because the largest key\nis larger than the largest representable int.\nThe algorithm cannot proceed.\nReduce the workspace, consider using 'simulate.p.value=TRUE' or another algorithm."
+            )));
+        }
+        multiplier *= sum + 1;
+    }
     // Wide columns early make the bounds bite sooner.
     column_sums.sort_unstable_by(|left, right| right.cmp(left));
     let constant = row_sums.iter().map(|&sum| factorial[sum]).sum::<f64>()

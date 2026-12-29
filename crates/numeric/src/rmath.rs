@@ -1097,13 +1097,10 @@ const LGAMMACOR_SERIES: [f64; 5] = [
 /// The remainder of Stirling's approximation of `log(gamma(x))` for `x >= 10`.
 fn lgammacor(x: f64) -> f64 {
     const XBIG: f64 = 94906265.62425156;
-    const XMAX: f64 = 3.745194030963158e306;
     if x < 10.0 {
         return f64::NAN;
     }
-    if x >= XMAX {
-        underflow_warning("lgammacor");
-    } else if x < XBIG {
+    if x < XBIG {
         let t = 10.0 / x;
         return chebyshev_eval(t * t * 2.0 - 1.0, &LGAMMACOR_SERIES) / x;
     }
@@ -5331,12 +5328,20 @@ fn brcomp(a: f64, b: f64, x: f64, y: f64, log: bool) -> f64 {
             let h = a / b;
             x0 = h / (h + 1.0);
             y0 = 1.0 / (h + 1.0);
-            lambda = a - (a + b) * x;
+            lambda = if finite(a + b) {
+                a - (a + b) * x
+            } else {
+                a * y - b * x
+            };
         } else {
             let h = b / a;
             x0 = 1.0 / (h + 1.0);
             y0 = h / (h + 1.0);
-            lambda = (a + b) * y - b;
+            lambda = if finite(a + b) {
+                (a + b) * y - b
+            } else {
+                a * y - b * x
+            };
         }
         let mut e = -lambda / a;
         let u = if e.abs() > 0.6 {
@@ -5481,7 +5486,12 @@ fn bgrat(a: f64, b: f64, x: f64, y: f64, w: &mut f64, eps: f64, ierr: &mut i32, 
     let z = -nu * lnx;
     if b * z == 0.0 {
         warning(format!(
-            "bgrat(a={a}, b={b}, x={x}, y={y}): z={z}, b*z == 0 underflow, hence inaccurate pbeta()"
+            "bgrat(a={}, b={}, x={}, y={}): z={}, b*z == 0 underflow, hence inaccurate pbeta()",
+            format_g(a),
+            format_g(b),
+            format_g(x),
+            format_g(y),
+            format_g(z)
         ));
         *ierr = 1;
         return;

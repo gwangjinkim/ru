@@ -553,7 +553,7 @@ thread_local! {
     static OUTPUT_DECIMAL: RefCell<String> = RefCell::new(".".to_owned());
 }
 
-pub(crate) fn output_decimal() -> String {
+pub fn output_decimal() -> String {
     OUTPUT_DECIMAL.with(|decimal| decimal.borrow().clone())
 }
 
@@ -1635,6 +1635,19 @@ pub(crate) unsafe fn do_format(call: &Call<'_>) -> R<Sexp> {
                 .map(|text| display_width(&encode_string(text, None)))
                 .collect();
             let common = widths.iter().copied().max().unwrap_or(0).max(min_width);
+            if justify_mode != 3 {
+                let longest = texts
+                    .iter()
+                    .zip(&widths)
+                    .map(|(text, width)| text.len() + common.saturating_sub(*width))
+                    .max()
+                    .unwrap_or(0);
+                if longest >= i32::MAX as usize {
+                    return Err(error(format!(
+                        "final maximal string length = {longest} is too large"
+                    )));
+                }
+            }
             strings
                 .iter()
                 .zip(texts)

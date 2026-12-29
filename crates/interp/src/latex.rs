@@ -15,6 +15,7 @@ use {
         builtin_libraries::NativeCall,
         conditions,
         eval::find_var,
+        latex_grammar::{Definition, Grammar},
         unwind::{R, current_call, error},
         values::{self, alloc, install, integer_vector, list_vector, scalar_string, unbound},
     },
@@ -26,6 +27,9 @@ pub unsafe fn parse_latex(call: &NativeCall<'_>) -> R<Sexp> {
     let text = values::first_string(call.arg(0)).map_or_else(String::new, |text| text.into_owned());
     let srcfile = call.arg(1);
     let verbatim: Vec<String> = values::strings(call.arg(3)).into_iter().flatten().collect();
+    if call.args.len() > 5 {
+        return parse_with_definitions(call, &text, srcfile, &verbatim);
+    }
     let mut parser = Parser {
         input: Input::new(&text),
         verbatim,
@@ -78,13 +82,61 @@ pub unsafe fn parse_latex(call: &NativeCall<'_>) -> R<Sexp> {
     Ok(result)
 }
 
-struct Node {
-    kind: NodeKind,
-    first: Position,
-    last: Position,
+/// `parseLatex(text, srcfile, verbose, verbatim, keywords, types)`, as R 4.4 and later call it.
+unsafe fn parse_with_definitions(
+    call: &NativeCall<'_>,
+    text: &str,
+    srcfile: Sexp,
+    verbatim: &[String],
+) -> R<Sexp> {
+    let verbose = call.arg(2);
+    if verbose.kind() != SexpType::Logical || values::length(verbose) != 1 {
+        return Err(call.error("invalid 'verbose' value"));
+    }
+    let trace = (values::as_logical_scalar(verbose) != 0)
+        .then_some((|line| crate::write_console(line.as_bytes(), false)) as fn(&str));
+    let keywords: Vec<(String, Definition)> = values::strings(call.arg(4))
+        .into_iter()
+        .zip(values::ints(call.arg(5)))
+        .filter_map(|(name, kind)| {
+            let definition = match kind {
+                1 => Definition::Verbatim,
+                2 => Definition::Command,
+                3 => Definition::Environment,
+                _ => return None,
+            };
+            Some((name?, definition))
+        })
+        .collect();
+    let (nodes, end) = Grammar::new(text, verbatim, &keywords, trace)
+        .parse()
+        .map_err(|message| call.error(message))?;
+    let builder = Builder::new(srcfile)?;
+    let result = if nodes.is_empty() {
+        // Empty input is one empty text leaf without a srcref.
+        let leaf = scalar_string("")?;
+        values::set_attr(leaf, builder.latex_tag, scalar_string("TEXT")?)?;
+        list_vector(&[leaf])?
+    } else {
+        builder.list(&nodes)?
+    };
+    values::set_attr(result, values::symbols().class, scalar_string("LaTeX")?)?;
+    let whole = [1, 1, end.line, end.byte, 1, end.column];
+    values::set_attr(
+        result,
+        values::symbols().srcref,
+        builder.srcref_vector(whole)?,
+    )?;
+    Ok(result)
 }
 
-enum NodeKind {
+pub(crate) struct Node {
+    pub(crate) kind: NodeKind,
+    pub(crate) first: Position,
+    pub(crate) last: Position,
+}
+
+pub(crate) enum NodeKind {
     Leaf {
         tag: &'static str,
         text: String,
@@ -102,11 +154,11 @@ enum NodeKind {
 /// Where one character sits: its line, the first and last of its bytes within the line, and
 /// its column, with tabs advancing to the next multiple of eight as in R's srcrefs.
 #[derive(Clone, Copy)]
-struct Position {
-    line: i32,
-    byte: i32,
-    last_byte: i32,
-    column: i32,
+pub(crate) struct Position {
+    pub(crate) line: i32,
+    pub(crate) byte: i32,
+    pub(crate) last_byte: i32,
+    pub(crate) column: i32,
 }
 
 struct Input {
@@ -498,7 +550,12 @@ impl Builder {
                 Ok(object)
             }
             NodeKind::Environment { name, children } => {
-                let object = list_vector(&[scalar_string(name)?, self.list(children)?])?;
+                let contents = if children.is_empty() {
+                    values::nil()
+                } else {
+                    self.list(children)?
+                };
+                let object = list_vector(&[scalar_string(name)?, contents])?;
                 values::set_attr(object, symbols.srcref, srcref)?;
                 values::set_attr(object, self.latex_tag, scalar_string("ENVIRONMENT")?)?;
                 Ok(object)

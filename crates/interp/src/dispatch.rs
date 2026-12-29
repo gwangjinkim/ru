@@ -1693,12 +1693,42 @@ unsafe fn generic_method(
     let shown = if classes.len() == 1 {
         format!("\"{}\"", classes[0])
     } else {
-        format!("\"c('{}')\"", classes.join("', '"))
+        format!("\"{}\"", shortened_classes(&classes))
     };
     Err(error_in(
         site,
         format!("no applicable method for '{generic_name}' applied to an object of class {shown}"),
     ))
+}
+
+/// `c('a', 'b')` for the error above, in the 1023 bytes GNU R's buffer has for it: the class that
+/// does not fit becomes `..`, and what fits of the closing quote and parenthesis follows.
+fn shortened_classes(classes: &[String]) -> String {
+    const BUFFER: usize = 1024;
+    let mut text = "c('".to_owned();
+    // Counts the final NUL, and also what was left out, as GNU R's counter does.
+    let mut count = 3;
+    let mut add = |text: &mut String, piece: &str, size: usize| {
+        count += size;
+        if count < BUFFER {
+            text.push_str(piece);
+        }
+        count
+    };
+    for (index, class) in classes.iter().enumerate() {
+        let used = match index {
+            0 => add(&mut text, "", 0),
+            _ => add(&mut text, "', '", 4),
+        };
+        if used + class.len() >= BUFFER {
+            add(&mut text, "..", 2);
+            break;
+        }
+        add(&mut text, class, class.len());
+    }
+    add(&mut text, "'", 1);
+    add(&mut text, ")", 1);
+    text
 }
 
 /// The generic function named `name` as seen from the generic's frame, whose enclosure is

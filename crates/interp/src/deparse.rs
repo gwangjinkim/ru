@@ -33,6 +33,7 @@ pub mod options {
     pub const USE_SOURCE: u32 = 8;
     pub const WARN_INCOMPLETE: u32 = 16;
     pub const KEEP_NA: u32 = 64;
+    pub const S_COMPATIBLE: u32 = 128;
     pub const HEX_NUMERIC: u32 = 256;
     pub const DIGITS17: u32 = 512;
     pub const NICE_NAMES: u32 = 1024;
@@ -125,6 +126,16 @@ pub unsafe fn deparse_one_line(object: Sexp) -> String {
     join_one_line(deparse_lines(object, 60, options::SIMPLE))
 }
 
+/// The text `==` compares a call by: [`deparse_one_line`] with every digit of its numbers, so
+/// calls that differ only past the fifteenth digit differ.
+pub unsafe fn deparse_to_compare(object: Sexp) -> String {
+    join_one_line(deparse_lines(
+        object,
+        60,
+        options::SIMPLE | options::DIGITS17,
+    ))
+}
+
 /// The parenthesized arguments of an "unused argument" message, as GNU R deparses the
 /// pairlist of them on one line with no option: an integer loses its `L` and a vector its names
 /// (`f(1L, 4L)` reports `unused argument (4)`), a name that is not syntactic gets backticks,
@@ -138,7 +149,7 @@ pub unsafe fn unused_arguments(arguments: &[(Option<&str>, Sexp)]) -> String {
             let text = if value == missing {
                 String::new()
             } else {
-                deparse_lines(value, 60, 0).join("\n")
+                deparse_lines(value, usize::MAX, 0).join("\n")
             };
             match name {
                 Some(name) => format!("{} = {text}", quote_name(name)),
@@ -1509,7 +1520,9 @@ impl Deparser {
         }
         let names = values::names(vector);
         let nice = self.opts & options::NICE_NAMES != 0 && nice_names_ok(vector, self.opts);
-        let keep_integer = self.opts & options::KEEP_INTEGER != 0;
+        // For S, a vector says its type with a call around it instead of in its elements.
+        let compatible = self.opts & options::S_COMPATIBLE != 0;
+        let keep_integer = self.opts & options::KEEP_INTEGER != 0 && !compatible;
         let keep_na = self.opts & options::KEEP_NA != 0;
         if is_integer_run(vector) {
             let data = values::ints(vector);
@@ -1530,9 +1543,20 @@ impl Deparser {
             _ => false,
         };
         let wrap = count > 1 || nice;
-        if kind == SexpType::Raw {
-            self.print("as.raw(");
-        }
+        let surround = match kind {
+            SexpType::Raw => "as.raw(",
+            SexpType::Integer if compatible && self.opts & options::KEEP_INTEGER != 0 => {
+                "as.integer("
+            }
+            SexpType::Real if compatible && keep_na && all_na => "as.double(",
+            SexpType::Complex if compatible && keep_na && all_na => "as.complex(",
+            SexpType::String if compatible && keep_na && all_na => "as.character(",
+            _ => "",
+        };
+        self.print(surround);
+        // `keepInteger` alone also tells an integer `NA` from a logical one.
+        let typed_na =
+            all_na && !compatible && (keep_na || (keep_integer && kind == SexpType::Integer));
         if wrap {
             self.print("c(");
         }
@@ -1557,7 +1581,7 @@ impl Deparser {
                 SexpType::Integer => {
                     let value = values::ints(vector)[index];
                     if value == NA_INTEGER {
-                        if keep_na && all_na {
+                        if typed_na {
                             "NA_integer_".to_owned()
                         } else {
                             "NA".to_owned()
@@ -1571,10 +1595,23 @@ impl Deparser {
                 SexpType::Real => {
                     let value = values::reals(vector)[index];
                     if is_na_real(value) {
-                        if keep_na && all_na {
+                        if typed_na {
                             "NA_real_".to_owned()
                         } else {
                             "NA".to_owned()
+                        }
+                    } else if compatible && value.is_finite() {
+                        // A whole number keeps a decimal point, which makes it a double to S.
+                        let text = format::format_real_alone_scipen(
+                            value,
+                            15,
+                            *self
+                                .scipen
+                                .get_or_insert_with(|| format::Settings::current_scipen()),
+                        );
+                        match text.contains(['.', 'e']) {
+                            true => text,
+                            false => format!("{text}."),
                         }
                     } else if self.opts & options::HEX_NUMERIC != 0 && value.is_finite() {
                         let sign = if value.is_sign_negative() { "-" } else { "" };
@@ -1597,7 +1634,7 @@ impl Deparser {
                 SexpType::Complex => {
                     let value = values::complexes(vector)[index];
                     if is_na_real(value.r) && is_na_real(value.i) {
-                        if keep_na && all_na {
+                        if typed_na {
                             "NA_complex_".to_owned()
                         } else {
                             "NA".to_owned()
@@ -1657,7 +1694,7 @@ impl Deparser {
                 SexpType::String => {
                     let element = vector.element(index);
                     if element == values::na_string() {
-                        if keep_na && all_na {
+                        if typed_na {
                             "NA_character_".to_owned()
                         } else {
                             "NA".to_owned()
@@ -1680,7 +1717,7 @@ impl Deparser {
             }
             self.print(")");
         }
-        if kind == SexpType::Raw {
+        if !surround.is_empty() {
             self.print(")");
         }
     }

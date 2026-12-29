@@ -275,6 +275,7 @@ pub unsafe fn element_as_charsxp(vector: Sexp, index: usize) -> R<Sexp> {
         SexpType::Real => real_as_charsxp(
             values::reals(vector)[index],
             crate::format::Settings::current_scipen(),
+            &crate::format::output_decimal(),
         ),
         SexpType::Complex => {
             let value = values::complexes(vector)[index];
@@ -299,17 +300,18 @@ pub unsafe fn element_as_charsxp(vector: Sexp, index: usize) -> R<Sexp> {
     }
 }
 
-/// A double as the `CHARSXP` `as.character` gives it, under scientific-notation penalty `scipen`.
-unsafe fn real_as_charsxp(value: f64, scipen: i32) -> R<Sexp> {
+/// A double as the `CHARSXP` `as.character` gives it, under scientific-notation penalty `scipen`
+/// and with the decimal mark `mark`.
+unsafe fn real_as_charsxp(value: f64, scipen: i32, mark: &str) -> R<Sexp> {
     if is_na_real(value) {
         return Ok(na_string());
     }
     with_text_buffer(|text| {
         crate::format::push_real_alone(text, value, 15, scipen);
-        if crate::format::decimal_is_point() {
+        if mark == "." {
             values::mkchar(text)
         } else {
-            values::mkchar(&crate::format::localize_decimal(text.clone()))
+            values::mkchar(&text.replace('.', mark))
         }
     })
 }
@@ -734,7 +736,12 @@ pub unsafe fn coerce_atomic(
         }
         SexpType::String if matches!(source, SexpType::Real | SexpType::Integer) => {
             let object = values::materialize(object)?;
-            write_number_strings(object, result, crate::format::Settings::current_scipen())?;
+            write_number_strings(
+                object,
+                result,
+                crate::format::Settings::current_scipen(),
+                &crate::format::output_decimal(),
+            )?;
         }
         SexpType::String if source == SexpType::Logical => {
             let object = values::materialize(object)?;
@@ -827,11 +834,12 @@ pub unsafe fn coerce_atomic(
 }
 
 /// Writes `as.character` of the integer or double vector `numbers` into the string vector
-/// `result`, of the same length, formatting doubles under scientific-notation penalty `scipen`.
-pub unsafe fn write_number_strings(numbers: Sexp, result: Sexp, scipen: i32) -> R<()> {
+/// `result`, of the same length, formatting doubles under scientific-notation penalty `scipen`
+/// and with the decimal mark `mark`.
+pub unsafe fn write_number_strings(numbers: Sexp, result: Sexp, scipen: i32, mark: &str) -> R<()> {
     if numbers.kind() == SexpType::Real {
         for (index, &value) in values::reals(numbers).iter().enumerate() {
-            let charsxp = real_as_charsxp(value, scipen)?;
+            let charsxp = real_as_charsxp(value, scipen, mark)?;
             values::set_elt(result, index, charsxp);
         }
         return Ok(());
@@ -840,10 +848,10 @@ pub unsafe fn write_number_strings(numbers: Sexp, result: Sexp, scipen: i32) -> 
 }
 
 /// Element `index` of the integer or double vector `numbers` as `as.character` gives it, with
-/// doubles formatted under scientific-notation penalty `scipen`.
-pub unsafe fn number_as_charsxp(numbers: Sexp, index: usize, scipen: i32) -> R<Sexp> {
+/// doubles formatted under scientific-notation penalty `scipen` and with the decimal mark `mark`.
+pub unsafe fn number_as_charsxp(numbers: Sexp, index: usize, scipen: i32, mark: &str) -> R<Sexp> {
     if numbers.kind() == SexpType::Real {
-        real_as_charsxp(values::real_elt(numbers, index)?, scipen)
+        real_as_charsxp(values::real_elt(numbers, index)?, scipen, mark)
     } else {
         match values::int_elt(numbers, index)? {
             NA_INTEGER => Ok(na_string()),

@@ -4,7 +4,7 @@
 pub use numeric::{NEWEST_EMULATED_R, r_at_least, r_at_least_release};
 use {
     crate::{
-        builtins::{BuiltinDef, Call, builtin, internal, special},
+        builtins::{BuiltinDef, Call, builtin, internal},
         coerce::parse_real,
         handles::{
             self, Args, Chars, Cx, Gc, Integer, List, Local, Logical, Owned, Real, Str, Vector,
@@ -350,7 +350,11 @@ pub const BUILTINS: &[BuiltinDef] = &[
     }),
     // Without an attached debug adapter, `browser()` continues as it does in a non-interactive
     // GNU R session, which `R CMD check` and testthat turn into an error.
-    special("browser", -1, |call| unsafe {
+    builtin("browser", -1, |call| unsafe {
+        let (matched, _) = call.match_args(&["text", "condition", "expr", "skipCalls"])?;
+        if matched[2].is_some_and(|expr| values::as_logical_scalar(expr) == 0) {
+            return Ok(nil());
+        }
         crate::debugger::browser()?;
         let checked = std::env::var("_R_CHECK_BROWSER_NONINTERACTIVE_")
             .is_ok_and(|value| matches!(value.as_str(), "true" | "TRUE" | "True" | "T"));
@@ -2775,7 +2779,13 @@ fn do_format_posixlt<'s>(context: &mut Cx<'s>, arguments: &Args<'_, 's>) -> R<Lo
                         };
                         let digits = digits.min(6);
                         let replacement = if digits > 0 {
-                            let second = second_column.at(context, index);
+                            // The minutes take what seconds outside a minute carry over.
+                            let written = second_column.at(context, index);
+                            let second = if (0.0..61.0).contains(&written) {
+                                written
+                            } else {
+                                written.floor().rem_euclid(60.0) + (written - written.floor())
+                            };
                             let scale = 10f64.powi(digits);
                             let truncated = (second * scale).trunc() / scale;
                             format!(
@@ -5706,8 +5716,14 @@ unsafe fn do_iconv(call: &Call<'_>) -> R<Sexp> {
     };
     let (from_name, to_name) = (system_name(&from), system_name(&to));
     let from_utf8 = matches!(from_name.to_ascii_uppercase().as_str(), "UTF-8" | "UTF8");
-    let mut converter = Converter::open(&from_name, &to_name)
-        .ok_or_else(|| error(format!("unsupported conversion from '{from}' to '{to}'")))?;
+    let mut converter = Converter::open(&from_name, &to_name).ok_or_else(|| {
+        // GNU R retries without transliteration, so its message names the plain target.
+        let to = match to.as_str() {
+            "ASCII//TRANSLIT" => "ASCII",
+            other => other,
+        };
+        error(format!("unsupported conversion from '{from}' to '{to}'"))
+    })?;
     let target = to_name.to_ascii_uppercase();
     let encoding = if !mark {
         Encoding::Native
@@ -5767,7 +5783,12 @@ unsafe fn do_iconv(call: &Call<'_>) -> R<Sexp> {
 }
 
 /// A conversion for `iconv()`, with R's handling of the bytes it cannot convert.
-struct Converter(Iconv);
+struct Converter {
+    iconv: Iconv,
+    /// How many bytes one unit of the source encoding takes, all of which are substituted when
+    /// the unit cannot be converted.
+    unit: usize,
+}
 
 /// `bytes` converted from `from` to UTF-8 up to the first sequence that is invalid in `from`,
 /// and whether the conversion reached the end. `None` means the encoding is unknown. A
@@ -5778,7 +5799,7 @@ pub fn convert_to_utf8_prefix(from: &str, bytes: &[u8]) -> Option<(Vec<u8>, bool
     let mut buffer = vec![0u8; bytes.len() * 4 + 16];
     let mut rest = bytes;
     loop {
-        let (written, stop) = converter.0.convert(&mut rest, &mut buffer);
+        let (written, stop) = converter.iconv.convert(&mut rest, &mut buffer);
         output.extend_from_slice(&buffer[..written]);
         match stop {
             Ok(_) => return Some((output, true)),
@@ -5792,13 +5813,22 @@ pub fn convert_to_utf8_prefix(from: &str, bytes: &[u8]) -> Option<(Vec<u8>, bool
 
 impl Converter {
     fn open(from: &str, to: &str) -> Option<Converter> {
-        Iconv::open(from, to).map(Converter)
+        let name = from.to_ascii_uppercase();
+        let is = |prefixes: [&str; 2]| prefixes.iter().any(|&prefix| name.starts_with(prefix));
+        let unit = if is(["UTF-16", "UCS-2"]) {
+            2
+        } else if is(["UTF-32", "UCS-4"]) {
+            4
+        } else {
+            1
+        };
+        Iconv::open(from, to).map(|iconv| Converter { iconv, unit })
     }
 
     /// `bytes` converted, or `None` when they hold a sequence the target cannot represent and
     /// there is no substitute. A substitute of "byte" writes `<xx>` for each offending byte,
-    /// "Unicode" and "c99" write the code point of an offending UTF-8 character, and any other
-    /// text replaces each offending byte.
+    /// "Unicode" and "c99" write the code point of an offending UTF-8 character when the text is
+    /// UTF-8, and any other text replaces each offending byte.
     fn convert(
         &mut self,
         bytes: &[u8],
@@ -5807,8 +5837,8 @@ impl Converter {
     ) -> Option<Vec<u8>> {
         let mut output = Vec::with_capacity(bytes.len() + 16);
         let mut rest = bytes;
-        self.0.reset();
-        while let Err(_stop) = convert_all(&mut self.0, &mut rest, &mut output) {
+        self.iconv.reset();
+        while let Err(_stop) = convert_all(&mut self.iconv, &mut rest, &mut output) {
             let substitute = substitute?;
             let skipped = match substitute {
                 "Unicode" | "c99" if from_utf8 => {
@@ -5820,8 +5850,7 @@ impl Converter {
                         Some(character) => {
                             let code = u32::from(character);
                             let text = match (substitute, code > 0xFFFF) {
-                                ("Unicode", false) => format!("<U+{code:04X}>"),
-                                ("Unicode", true) => format!("<U+{code:04X}>"),
+                                ("Unicode", _) => format!("<U+{code:04X}>"),
                                 (_, false) => format!("\\u{code:04x}"),
                                 (_, true) => format!("\\U{code:08x}"),
                             };
@@ -5834,20 +5863,24 @@ impl Converter {
                         }
                     }
                 }
-                "byte" | "Unicode" | "c99" => {
-                    output.extend_from_slice(format!("<{:02x}>", rest.first()?).as_bytes());
-                    1
+                "byte" => {
+                    let unit = rest.get(..self.unit.min(rest.len()))?;
+                    for byte in unit {
+                        output.extend_from_slice(format!("<{byte:02x}>").as_bytes());
+                    }
+                    unit.len()
                 }
                 text => {
-                    output.extend_from_slice(text.as_bytes());
-                    1
+                    let count = self.unit.min(rest.len());
+                    output.extend_from_slice(text.repeat(count).as_bytes());
+                    count
                 }
             };
             rest = rest.get(skipped..)?;
         }
         // Flush any shift sequence a stateful target needs at the end.
         let mut buffer = [0u8; 64];
-        let (written, _) = self.0.finish(&mut buffer);
+        let (written, _) = self.iconv.finish(&mut buffer);
         output.extend_from_slice(&buffer[..written]);
         Some(output)
     }
@@ -5976,6 +6009,13 @@ pub unsafe fn platform() -> R<Sexp> {
 }
 
 unsafe fn do_esoft_version(_: &Call<'_>) -> R<Sexp> {
+    #[cfg(all(target_os = "linux", target_env = "gnu"))]
+    let iconv = format!(
+        "glibc {}",
+        std::ffi::CStr::from_ptr(libc::gnu_get_libc_version()).to_string_lossy()
+    );
+    #[cfg(not(all(target_os = "linux", target_env = "gnu")))]
+    let iconv = "glibc".to_owned();
     // GNU R reports the file its BLAS routines came from.
     let blas = crate::linalg::blas_library_path().unwrap_or_default();
     let entries = [
@@ -5986,7 +6026,7 @@ unsafe fn do_esoft_version(_: &Call<'_>) -> R<Sexp> {
         // The ICU release whose collation data ICU4X's compiled data was exported from.
         ("ICU", "77.1"),
         ("TRE", ""),
-        ("iconv", "glibc"),
+        ("iconv", iconv.as_str()),
         ("readline", ""),
         ("BLAS", blas.as_str()),
     ];

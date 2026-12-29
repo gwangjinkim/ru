@@ -4826,6 +4826,11 @@ pub fn lock_frame(environment: impl Pointer<Environment>) {
     set_header_bits(environment, gp::FRAME_LOCKED, true);
 }
 
+/// Lifts the lock of `environment`'s frame again.
+pub fn unlock_frame(environment: impl Pointer<Environment>) {
+    set_header_bits(environment, gp::FRAME_LOCKED, false);
+}
+
 /// Sets or clears flags in the header of a binding or an environment.
 #[inline]
 fn set_header_bits<T: Kind>(object: impl Pointer<T>, bits: u16, on: bool) {

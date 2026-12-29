@@ -252,6 +252,7 @@ pub unsafe fn parse_script_prefix(text: &str) -> (Script<'_>, Option<SyntaxFailu
         unterminated_failure(&root, text)
     };
     let lexical = [
+        nesting_failure(&root).map(|(start, failure)| ((start, 0, failure.offset), failure)),
         unterminated.map(|(start, failure)| {
             let rank = if matches!(failure.report, FailureReport::Grammar(_)) {
                 3
@@ -826,7 +827,7 @@ struct GrammarErrorReport {
 }
 
 /// GNU R's location and context for a grammar error at `unexpected` in `text`. GNU R's lexer
-/// keeps the last 255 bytes it read in a ring buffer, from `context_start` on, and quotes them
+/// keeps the last bytes it read in a ring buffer, from `context_start` on, and quotes them
 /// through the failing token split into lines, each with its tabs expanded and cut at 192
 /// bytes. GNU R reads every line with its newline, and the text here has the last one dropped,
 /// as the whole-parse source reference assumes, so the end of the input is the start of the
@@ -868,9 +869,20 @@ fn grammar_error_report(
             })
             + 1
     };
+    // The buffer holds 256 bytes. The lexer reads the byte after a token to see where the token
+    // ends, and putting it back clears the place it took.
+    let ends_alone = at_end
+        || through_end
+        || matches!(
+            &text[unexpected.start..unexpected.end.min(text.len())],
+            "{" | "}" | "(" | ")" | "]" | "+" | "/" | "^" | "~" | "$" | "@" | ";" | "," | "?" | "\\"
+                | "\n"
+        )
+        || read.ends_with(['"', '\'', '`', '%']);
+    let kept = if ends_alone { 256 } else { 255 };
     let mut start = context_start
         .min(read.len())
-        .max(read.len().saturating_sub(255));
+        .max(read.len().saturating_sub(kept));
     while !read.is_char_boundary(start) {
         start += 1;
     }
@@ -1248,6 +1260,95 @@ fn escape_syntax_failure(start: usize, failure: EscapeFailure) -> SyntaxFailure 
             call: None,
         }),
     }
+}
+
+/// GNU R's error for the token that nests brackets, braces and the bodies of `if` deeper than its
+/// lexer remembers, with the offset where that token starts. The lexer notes an `if` only inside
+/// another construct, and drops it at the `else`, comma, `;` or line break after its body.
+fn nesting_failure(root: &SyntaxNode) -> Option<(usize, SyntaxFailure)> {
+    /// How many constructs GNU R's lexer can be inside of.
+    const DEEPEST: usize = 49;
+    let mut open: Vec<u8> = Vec::new();
+    // Whether a line break now would be skipped because the expression before it is unfinished,
+    // and whether one was read inside the body of an `if` and waits for the token after it.
+    let (mut unfinished, mut line_ended) = (true, false);
+    // Whether the last token begins a condition, and the brackets that hold one.
+    let mut begins_condition = false;
+    let mut conditions: SmallVec<[usize; 8]> = SmallVec::new();
+    let tokens = root
+        .node_ref()
+        .tokens_outside(SyntaxKind::is_erased, |kind| {
+            !matches!(kind, SyntaxKind::WHITESPACE | SyntaxKind::COMMENT)
+        });
+    for token in tokens {
+        let text = token.text();
+        if token.kind() == SyntaxKind::NEWLINE {
+            line_ended |= !unfinished && open.last() == Some(&b'i');
+            continue;
+        }
+        if std::mem::take(&mut line_ended) && !matches!(text, "}" | ")" | "]" | "," | "else") {
+            open.pop();
+        }
+        let holds_condition = std::mem::take(&mut begins_condition);
+        unfinished = true;
+        let opened: &[u8] = match text {
+            "{" => b"{",
+            "(" => b"(",
+            "[" => b"[",
+            "[[" => b"[[",
+            "if" if !open.is_empty() => b"i",
+            _ => b"",
+        };
+        if open.len() + opened.len() > DEEPEST {
+            let start = usize::from(token.range().start());
+            let last = start + text.len() - 1;
+            let failure = SyntaxFailure {
+                offset: start,
+                message: "contextstack overflow".to_owned(),
+                report: FailureReport::Condition(ParseCondition {
+                    class: "contextstackOverflow",
+                    value: ConditionValue::Null,
+                    position: ConditionPosition::Read(last),
+                    call: None,
+                }),
+            };
+            return Some((start, failure));
+        }
+        open.extend_from_slice(opened);
+        match text {
+            "(" if holds_condition => conditions.push(open.len()),
+            "if" | "while" | "for" | "function" | "\\" => begins_condition = true,
+            "}" | ")" | "]" => {
+                while open.last() == Some(&b'i') {
+                    open.pop();
+                }
+                unfinished = text == ")" && conditions.last() == Some(&open.len());
+                if unfinished {
+                    conditions.pop();
+                }
+                open.pop();
+            }
+            "," | ";" | "else" if open.last() == Some(&b'i') => {
+                open.pop();
+            }
+            _ => {
+                unfinished = !matches!(
+                    token.kind(),
+                    SyntaxKind::INTEGER
+                        | SyntaxKind::DOUBLE
+                        | SyntaxKind::COMPLEX
+                        | SyntaxKind::STRING
+                        | SyntaxKind::RAW_STRING
+                        | SyntaxKind::IDENT
+                        | SyntaxKind::DOTS
+                        | SyntaxKind::DOTDOTI
+                        | SyntaxKind::UNDERSCORE
+                ) && !(token.kind().is_keyword()
+                    && !matches!(token.kind(), SyntaxKind::REPEAT_KW | SyntaxKind::IN_KW));
+            }
+        }
+    }
+    None
 }
 
 /// GNU R's error for the first token that lacks a delimiter, with the offset where the token

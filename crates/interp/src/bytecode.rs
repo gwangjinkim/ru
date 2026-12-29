@@ -134,6 +134,10 @@ pub struct State {
     /// The argument references whose code the dispatch loop runs in place, innermost last,
     /// one per [`Resume`] marked [`FORCING`].
     forces: Vec<Forcing>,
+    /// How many frames were running when the promise code that runs innermost started, so that
+    /// as many frames now mean that code runs and not the innermost frame's body
+    /// ([`runs_promise`]).
+    promise_frames: usize,
     /// The `for` loop states of the bodies entered in place. Allocated once at
     /// [`LOOP_STATE_CAPACITY`] and never grown past it, so a running body's states stay where
     /// they are while deeper calls take and return theirs.
@@ -156,6 +160,7 @@ impl Default for State {
             call_plans: CallPlans::default(),
             resumes: Vec::new(),
             forces: Vec::new(),
+            promise_frames: usize::MAX,
             loop_states: Vec::with_capacity(LOOP_STATE_CAPACITY),
             jit_level: 3,
         }
@@ -1092,6 +1097,23 @@ unsafe fn binds_at_compile(function: Sexp, body: Sexp) -> bool {
         || enclosure == crate::heap().known().global_env
         || crate::envir::is_namespace(crate::dispatch::top_env(enclosure))
         || jit_score(body) >= MIN_JIT_SCORE
+}
+
+/// Whether GNU R runs the current call of `function` as byte code, which decides the call that
+/// some of its errors name. [`schedule`] has seen the call, so a closure that still waits for the
+/// call that compiles it is interpreted there.
+pub unsafe fn compiled_in_gnu_r(function: Sexp) -> bool {
+    if function.kind() != SexpType::Closure
+        || function.has_gp(gp::CLOSURE_MAYBE_JIT)
+        || function.has_gp(gp::CLOSURE_NO_JIT)
+    {
+        return false;
+    }
+    let body = function.cdr();
+    if body.kind() == SexpType::Bytecode {
+        return true;
+    }
+    binds_at_compile(function, body)
 }
 
 /// Why a closure body runs on the AST evaluator rather than as compiled code. It is a property
@@ -7358,6 +7380,7 @@ pub unsafe fn run_promise_on_slots(
     let state = interp();
     let previous_owner = state.slot_owner;
     state.slot_owner = owner as u32;
+    let promise_frames = enter_promise();
     let srcref = state.srcref;
     let mut machine = Machine {
         function,
@@ -7370,6 +7393,7 @@ pub unsafe fn run_promise_on_slots(
     // A promise's code may force the caller's argument, whose code forces its caller's, so a
     // chain of lazy arguments as deep as the calls nests one activation per call here.
     let result = eval::on_large_stack(|| execute_code(&mut machine, 0));
+    leave_promise(promise_frames);
     let state = interp();
     state.srcref = srcref;
     state.slot_owner = previous_owner;
@@ -7378,6 +7402,23 @@ pub unsafe fn run_promise_on_slots(
         Err(Unwind::Error(failure)) => Err(conditions::signal_error(failure)),
         other => other,
     }
+}
+
+/// Notes that promise code starts to run, and gives what [`leave_promise`] takes back once it
+/// ends.
+pub fn enter_promise() -> usize {
+    let interp = interp();
+    std::mem::replace(&mut interp.bytecode.promise_frames, interp.frames.len())
+}
+
+/// Ends the promise code that [`enter_promise`] started.
+pub fn leave_promise(previous: usize) {
+    interp().bytecode.promise_frames = previous;
+}
+
+/// Whether the innermost frame is suspended while promise code runs above it.
+pub fn runs_promise() -> bool {
+    interp().bytecode.promise_frames == interp().frames.len()
 }
 
 /// The value of argument `code` that [`SIMPLE_ARGUMENT`] marks, computed directly on the slots
@@ -8565,6 +8606,7 @@ pub fn forget_resumes(state: &mut State) {
     }
     state.resumes.clear();
     state.loop_states.clear();
+    state.promise_frames = usize::MAX;
 }
 
 /// [`Activation::resume_base`] of an activation that enters no callee in place.
@@ -8600,6 +8642,7 @@ struct Forcing {
     promise: Sexp,
     srcref: Sexp,
     previous_owner: u32,
+    previous_promise_frames: usize,
 }
 
 /// Continues the dispatch loop in the body of the call [`eval::enter`] set up as `entered`,
@@ -8853,6 +8896,7 @@ unsafe fn forced(state: &mut Activation<'_, '_>, result: R<Sexp>) -> R<usize> {
     bytecode.registers.truncate(state.machine.base);
     interp.srcref = forcing.srcref;
     interp.slot_owner = forcing.previous_owner;
+    bytecode.promise_frames = forcing.previous_promise_frames;
     let result = match result {
         Err(Unwind::Error(failure)) => Err(conditions::signal_error(failure)),
         other => other,
@@ -9304,6 +9348,10 @@ unsafe fn force_in_place(
         promise,
         srcref: interp.srcref,
         previous_owner: interp.slot_owner,
+        previous_promise_frames: std::mem::replace(
+            &mut bytecode.promise_frames,
+            interp.frames.len(),
+        ),
     });
     interp.slot_owner = owner as u32;
     // The code's registers start as `NULL`, as a callee's do ([`call_fast`]).
@@ -10672,7 +10720,8 @@ unsafe fn sub_assign_fast(state: &mut Activation<'_, '_>, at: usize) -> Option<u
     if element_kind > 2 {
         return None;
     }
-    let target = *assigned_slot(state, at)?;
+    let slot = assigned_slot(state, at)?;
+    let target = *slot;
     let heap = &mut *state.heap;
     let known = *heap.known();
     let value = *registers.add(*code.add(at + 4) as usize);
@@ -10741,7 +10790,9 @@ unsafe fn sub_assign_fast(state: &mut Activation<'_, '_>, at: usize) -> Option<u
     }
     let interp = &*state.interp;
     let header = state.header.offset_from(interp.bytecode.registers.as_ptr()) as usize;
+    let slot_names = pool_constant(state, SLOTS).element(1);
     if state.machine.function == known.nil
+        || state.machine.base != header + 1 + slot_names.length() as usize
         || moves::tracking()
         || !interp.frames.last().is_some_and(|frame| {
             frame.slots as usize == header && frame.function.raw() == state.machine.function
@@ -10755,6 +10806,7 @@ unsafe fn sub_assign_fast(state: &mut Activation<'_, '_>, at: usize) -> Option<u
         SexpType::List => heap.set_element(target, position, element),
         _ => *data.cast::<i32>().add(position) = *element.data().cast::<i32>(),
     }
+    clear_missing(state, slot);
     *registers.add(*code.add(at + 1) as usize) = value;
     (*state.interp).visible = false;
     Some(at + 1 + operand_count(Op::SubAssign))
@@ -13178,21 +13230,25 @@ unsafe fn slot_builtin_call(
 /// innermost frame trusts its compiler as `eval::reuse_permitted` does for a heap frame: a
 /// register it left holding the value, such as the `m` read for `m[, t]` in
 /// `m[, t + 1] <- m[, t] * k`, is dead. Promise code and a frame below the innermost one may
-/// run while registers of other code still hold the value as an argument, so they scan.
+/// run while registers of other code still hold the value as an argument, so they scan: in
+/// `x + y` with `y = {x[1] <- 1; 0}` a default argument, `x` is read before `y` changes it.
 unsafe fn slot_owns(state: &Activation<'_, '_>, value: Sexp) -> bool {
     if value.refcount() != 1 {
         return false;
     }
     let registers = &interp().bytecode.registers;
     let header = state.header.offset_from(registers.as_ptr()) as usize;
-    if state.machine.function != nil()
+    let start = header + 1 + length(state.constants.element(SLOTS).element(1));
+    // Promise code runs for its caller's function too, but in a window above the body's, which
+    // starts right after the slots.
+    if state.machine.base == start
+        && state.machine.function != nil()
         && interp().frames.last().is_some_and(|frame| {
             frame.slots as usize == header && frame.function.raw() == state.machine.function
         })
     {
         return true;
     }
-    let start = header + 1 + length(state.constants.element(SLOTS).element(1));
     registers
         .get(start..)
         .is_some_and(|registers| !registers.contains(&value))
@@ -13300,6 +13356,10 @@ impl<'f> RunningFrame<'f, '_, '_> {
         if !self.read(context, slot).is(value) {
             self.store(context, slot, value);
         }
+        // An element written in place leaves the value where it is, and assigns the variable
+        // all the same.
+        // SAFETY: the slot belongs to the running frame, the innermost one.
+        unsafe { clear_missing(self.state, slot.register) };
         Ok(())
     }
 
@@ -14452,7 +14512,22 @@ unsafe fn fused_pass(
             value
         } else if value.car() != unbound() {
             value.car()
+        } else if let Some(value) = settle_reference(value) {
+            value
         } else if local {
+            // The ordinary code reads the variables again when the pass declines after all, so
+            // code that could assign one the pass has read must not run here. Only a promise
+            // evaluated in this frame, such as the default `y = {x <- 5; 0}`, reaches a
+            // variable in a slot. What an environment binds is open to any code.
+            let evaluated_here = value.gp() & UNFORCEABLE != gp::ARGUMENT_REFERENCE
+                || *value.attrib().data().cast::<i32>().add(2) as usize == state.machine.header;
+            let reads_again = leaf_words
+                .chunks_exact(fusion::LEAF)
+                .take(index)
+                .any(|leaf| leaf[0] == 1);
+            if reads_again && (evaluated_here || frame_env() != nil()) {
+                return Ok(None);
+            }
             let read = &leaves[..index];
             for &earlier in read {
                 heap.root(earlier);
@@ -14699,6 +14774,16 @@ unsafe fn op_for_step(state: &mut Activation<'_, '_>, instruction: Instruction) 
         false => overwrite_scalar(value, sequence.kind(), number),
     });
     if overwritten {
+        // The variable may be a formal that got its default, which the loop now assigns.
+        match slot {
+            Some(slot) if index == 0 => clear_missing(state, slot),
+            None if index == 0 => {
+                if let Some(cell) = crate::heap().frame_cell(env, variable) {
+                    cell.set_gp_bits(gp::BINDING_MISSING | gp::BINDING_ABSENT, false);
+                }
+            }
+            _ => {}
+        }
         return Ok(Flow::Next);
     }
     let element = match sequence.kind() {

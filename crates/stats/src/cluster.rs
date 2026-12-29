@@ -196,6 +196,7 @@ pub unsafe fn kmns(call: &NativeCall<'_>) -> R<Sexp> {
         live: vec![0; k],
         index: 0,
         max_quick_steps,
+        trace: values::as_integer_scalar(arguments[16]),
     };
     let (iterations, fault) = state.run(max_iterations);
     let mut sums = vec![0.0; k];
@@ -262,9 +263,15 @@ struct HartiganWong {
     index: usize,
     /// The quick transfer stage's step limit, set to -1 once it is reached.
     max_quick_steps: i32,
+    /// How much `kmeans(trace =)` prints about each stage.
+    trace: i32,
 }
 
 const BIG: f64 = 1.0e30;
+
+fn trace(line: &str) {
+    interp::write_console(line.as_bytes(), false);
+}
 
 impl HartiganWong {
     fn distance(&self, i: usize, l: usize) -> f64 {
@@ -342,6 +349,12 @@ impl HartiganWong {
         self.index = 0;
         for iteration in 1..=max_iterations.max(0) {
             self.optimal_transfer();
+            if self.trace > 0 {
+                trace(&format!(
+                    "KMNS(*, k={k}): iter={iteration:3}, indx={}\n",
+                    self.index
+                ));
+            }
             if self.index == m {
                 return (iteration, 0);
             }
@@ -454,6 +467,17 @@ impl HartiganWong {
         let mut count = 0usize;
         let mut step: i64 = 0;
         loop {
+            if self.trace > 0 && step >= 1 {
+                let mut line = format!(" QTRAN(): istep={step}, icoun={count}");
+                if self.trace >= 2 {
+                    line.push_str(&format!(", NCP[1:{k}]="));
+                    for step in &self.ncp {
+                        line.push_str(&format!(" {step}"));
+                    }
+                }
+                line.push('\n');
+                trace(&line);
+            }
             for i in 0..m {
                 count += 1;
                 step += 1;

@@ -155,6 +155,17 @@ impl SyntaxError {
 /// block in a file, so `text` must end with its last line break. A `@type` or `@alias` block
 /// declares a type by itself and is finished.
 pub fn input_is_unfinished(text: &str) -> bool {
+    // R's lexer reads an unterminated quote to the end of the input, and R then asks for more
+    // unless the code before the quote is already an error. This crate's lexer cuts such a quote
+    // at its line break instead, which suits an editor but not this question.
+    if let Some(start) = open_quote_start(text) {
+        let code = &text[..start];
+        let has_error = parse(code)
+            .errors()
+            .iter()
+            .any(|error| !error.in_annotation);
+        return !has_error || input_is_unfinished(code);
+    }
     let parse = parse(text);
     let end = TextSize::of(text.trim_end());
     let mut refused_when_whole = false;
@@ -185,6 +196,93 @@ pub fn input_is_unfinished(text: &str) -> bool {
     !refused_when_whole
         && parse.errors().is_empty()
         && ends_in_an_unattached_annotation(&parse.syntax_node())
+}
+
+/// Where the string, backtick name or raw string still open at the end of `text` starts, read
+/// as R's lexer reads it: comments and `%op%` operators hide quotes, and a backslash escapes
+/// the character after it.
+fn open_quote_start(text: &str) -> Option<usize> {
+    let bytes = text.as_bytes();
+    let mut index = 0;
+    while let Some(&byte) = bytes.get(index) {
+        let start = index;
+        index += 1;
+        match byte {
+            b'#' => {
+                while bytes.get(index).is_some_and(|&byte| byte != b'\n') {
+                    index += 1;
+                }
+            }
+            b'%' => {
+                while bytes
+                    .get(index)
+                    .is_some_and(|&byte| byte != b'%' && byte != b'\n')
+                {
+                    index += 1;
+                }
+                index += 1;
+            }
+            b'r' | b'R'
+                if matches!(bytes.get(index), Some(b'"' | b'\''))
+                    && !start
+                        .checked_sub(1)
+                        .and_then(|previous| bytes.get(previous))
+                        .is_some_and(|&byte| {
+                            byte.is_ascii_alphanumeric() || matches!(byte, b'.' | b'_')
+                        }) =>
+            {
+                let quote = bytes[index];
+                let mut cursor = index + 1;
+                let dashes = bytes[cursor..]
+                    .iter()
+                    .take_while(|&&byte| byte == b'-')
+                    .count();
+                cursor += dashes;
+                let close = match bytes.get(cursor) {
+                    Some(b'(') => b')',
+                    Some(b'[') => b']',
+                    Some(b'{') => b'}',
+                    // A malformed raw string is R's error, not an open quote.
+                    _ => {
+                        index = cursor;
+                        continue;
+                    }
+                };
+                let mut closer = vec![close];
+                closer.extend(std::iter::repeat_n(b'-', dashes));
+                closer.push(quote);
+                match bytes[cursor..]
+                    .windows(closer.len())
+                    .position(|window| window == closer)
+                {
+                    Some(offset) => index = cursor + offset + closer.len(),
+                    None => return Some(start),
+                }
+            }
+            // An identifier can contain `r` followed by a quote only at its end, so skipping the
+            // whole identifier keeps `bar"x"` from reading as a raw string.
+            byte if byte.is_ascii_alphanumeric() || matches!(byte, b'.' | b'_') => {
+                while bytes.get(index).is_some_and(|&byte| {
+                    byte.is_ascii_alphanumeric() || matches!(byte, b'.' | b'_')
+                }) {
+                    index += 1;
+                }
+            }
+            b'"' | b'\'' | b'`' => loop {
+                match bytes.get(index) {
+                    None => return Some(start),
+                    Some(b'\\') => index += 2,
+                    Some(&closing) if closing == byte => {
+                        index += 1;
+                        break;
+                    }
+                    Some(_) => index += 1,
+                }
+            },
+            _ => {}
+        }
+    }
+    None
 }
 
 fn ends_in_an_unattached_annotation(root: &SyntaxNode) -> bool {

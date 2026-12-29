@@ -2893,6 +2893,24 @@ pub(crate) fn subset2_value<'s>(
                     format!("recursive indexing failed at level {}\n", position + 1),
                 ));
             }
+            if position + 1 < count
+                && matches!(current.r_type(), SexpType::List | SexpType::Expression)
+            {
+                // Only the last subscript may name an element the list lacks.
+                let names = names_of(context, current)?;
+                let extent = handles::length(context, current);
+                let lookup = Lookup::Element { exact, call };
+                current = match one_position(context, single, extent, names, lookup, false)? {
+                    Single::At(found) if found < extent => element(context, current, found)?,
+                    _ => {
+                        return Err(call_error(
+                            call,
+                            format!("no such index at level {}\n", position + 1),
+                        ));
+                    }
+                };
+                continue;
+            }
             current = subset2_value(context, current, &[single], exact, call, None, Some(index))?;
         }
         return Ok(current);
@@ -6621,7 +6639,9 @@ pub fn time_series_attribute<'s>(
     if rows == 0 {
         return Err(error("cannot assign 'tsp' to zero-length vector"));
     }
-    if (end - start - (rows as f64 - 1.0) / frequency).abs() > 1e-5 {
+    let tolerance = handles::option(context, "ts.eps");
+    let tolerance = handles::real_scalar(context, tolerance);
+    if (end - start - (rows as f64 - 1.0) / frequency).abs() > tolerance {
         return Err(error("invalid time series parameters specified (1)"));
     }
     let mut stored = context.alloc::<Real>(3)?;
@@ -6991,7 +7011,7 @@ fn do_array<'s>(context: &mut Cx<'s>, arguments: &Args<'_, 's>) -> R<Local<'s>> 
     let dims = handles::integer_vector(context, arguments.value(1))?;
     let extents = dims.as_slice(context);
     let total = if crate::system::r_at_least_release(4, 6, 2) {
-        dims_total(extents).map_err(|message| arguments.error(message))? as usize
+        dims_total(extents).map_err(error)? as usize
     } else {
         extents
             .iter()
@@ -7081,12 +7101,16 @@ fn do_transpose<'s>(context: &mut Cx<'s>, arguments: &Args<'_, 's>) -> R<Local<'
         let mut swapped = swapped.owned().value();
         let names = names_of(context, dimnames.value())?;
         if let Some(names) = dense::<Str>(context, names)?
-            && names.len() == 2
+            && !names.is_empty()
         {
-            let reversed = context.alloc_unfilled::<Str>(2)?.fill_elements(
-                context,
-                [names.get(context, 1), names.get(context, 0)].into_iter(),
-            );
+            // The row dimension of a one-dimensional array's transpose is unnamed.
+            let mut reversed = context.alloc::<Str>(2)?;
+            if names.len() > 1 {
+                let name = context.root(names.get(context, 1));
+                reversed.set(context, 0, name);
+            }
+            let name = context.root(names.get(context, 0));
+            reversed.set(context, 1, name);
             set_attribute(
                 context,
                 &mut swapped,

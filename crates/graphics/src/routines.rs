@@ -2581,7 +2581,7 @@ unsafe fn do_axis(call: &NativeCall<'_>) -> R<Sexp> {
     }
     let at = call.arg(1);
     let labels = call.arg(2);
-    let ticks = with_plot(|device| {
+    let (ticks, small) = with_plot(|device| {
         let pars = &device.pars;
         let horizontal = side % 2 == 1;
         let (axp, usr, log, intervals) = if horizontal {
@@ -2604,8 +2604,11 @@ unsafe fn do_axis(call: &NativeCall<'_>) -> R<Sexp> {
         } else {
             usr
         };
-        Ok(at_vector(axp, usr, intervals, log))
+        Ok((at_vector(axp, usr, intervals, log), small_log_axis(axp, log)))
     })?;
+    if let Some(message) = small {
+        interp::conditions::warning(message)?;
+    }
     let result = if at == nil() {
         values::real_vector(&ticks)?
     } else {
@@ -7671,8 +7674,22 @@ unsafe fn do_create_at_vector(call: &NativeCall<'_>) -> R<Sexp> {
     let log = values::as_logical_scalar(call.arg(3)) == 1;
     let axp = values::reals(axp);
     let usr = values::reals(usr);
-    let ticks = at_vector([axp[0], axp[1], axp[2]], [usr[0], usr[1]], intervals, log);
+    let axp = [axp[0], axp[1], axp[2]];
+    let ticks = at_vector(axp, [usr[0], usr[1]], intervals, log);
+    if let Some(message) = small_log_axis(axp, log) {
+        interp::conditions::warning(message)?;
+    }
     values::real_vector(&ticks)
+}
+
+/// GNU R's warning when a logarithmic axis starts below the smallest normal number.
+pub fn small_log_axis(axp: [f64; 3], log: bool) -> Option<String> {
+    (log && axp[2] >= 0.0 && axp[0] > 0.0 && axp[0] < f64::MIN_POSITIVE).then(|| {
+        format!(
+            "CreateAtVector [log-axis()]: small axp[0] = {}",
+            numeric::c_format::format_g(axp[0])
+        )
+    })
 }
 
 pub fn at_vector(axp: [f64; 3], usr: [f64; 2], intervals: i32, log: bool) -> Vec<f64> {

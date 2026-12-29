@@ -218,7 +218,8 @@ pub unsafe fn print_value(value: Sexp, options: &PrintOptions, tag: &mut String)
         SexpType::Promise => out("<promise>\n"),
         SexpType::Dots => out("<...>\n"),
         SexpType::Language => {
-            for line in deparse::deparse_lines_checked(value, 60, deparse::options::SIMPLE)? {
+            for line in deparse::deparse_lines_checked(value, cutoff()?, deparse::options::SIMPLE)?
+            {
                 out(&format!("{line}\n"));
             }
         }
@@ -227,7 +228,7 @@ pub unsafe fn print_value(value: Sexp, options: &PrintOptions, tag: &mut String)
                 true => deparse::options::SIMPLE | deparse::options::USE_SOURCE,
                 false => deparse::options::SIMPLE,
             };
-            let lines = deparse::deparse_lines(value, 60, opts);
+            let lines = deparse::deparse_lines(value, cutoff()?, opts);
             for line in lines {
                 out(&format!("{line}\n"));
             }
@@ -330,15 +331,29 @@ unsafe fn print_primitive(value: Sexp) -> R<()> {
     Ok(())
 }
 
+/// The width at which printed code breaks into lines: `getOption("deparse.cutoff")`.
+unsafe fn cutoff() -> R<usize> {
+    match values::as_integer_scalar(crate::envir::get_option("deparse.cutoff")) {
+        cutoff if cutoff > 0 => Ok(cutoff as usize),
+        _ => {
+            crate::conditions::warning("invalid 'deparse.cutoff', used 60")?;
+            Ok(60)
+        }
+    }
+}
+
 unsafe fn print_closure(function: Sexp, options: &PrintOptions) -> R<()> {
     let source = match options.use_source {
         true => deparse::source_lines(get_attr(function, symbols().srcref)),
         false => None,
     };
-    let lines = source.unwrap_or_else(|| {
-        let opts = deparse::options::SIMPLE | deparse::options::TYPED_SIGNATURES;
-        deparse::deparse_lines(function, 60, opts)
-    });
+    let lines = match source {
+        Some(lines) => lines,
+        None => {
+            let opts = deparse::options::SIMPLE | deparse::options::TYPED_SIGNATURES;
+            deparse::deparse_lines(function, cutoff()?, opts)
+        }
+    };
     for line in lines {
         out(&format!("{line}\n"));
     }
@@ -1053,7 +1068,8 @@ unsafe fn summarize_cell(element: Sexp, options: &PrintOptions) -> R<String> {
         SexpType::Logical | SexpType::Integer | SexpType::Real | SexpType::Complex
             if count == 1 =>
         {
-            let items = format::format_vector(element, Settings::current(), true, "NA")?;
+            let items =
+                format::format_vector(element, Settings::current(), true, &options.na_string)?;
             let item = items.into_iter().next().unwrap_or_default();
             item.trim_start().to_owned()
         }
