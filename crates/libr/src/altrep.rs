@@ -1844,16 +1844,16 @@ unsafe fn deferred_elt(object: Sexp, index: R_xlen_t) -> ApiResult<Sexp> {
 }
 
 /// The options `scipen` and `OutDec` as they were when the conversion was deferred.
-unsafe fn deferred_options(object: Sexp) -> (i32, String) {
+unsafe fn deferred_options(object: Sexp) -> (i32, std::borrow::Cow<'static, str>) {
     let options = object.car().cdr().slice::<i32>();
     if options.len() == 1 {
-        return (options[0], ".".to_owned());
+        return (options[0], ".".into());
     }
-    let mark = options[1..]
+    let mark: String = options[1..]
         .iter()
         .filter_map(|&code| char::from_u32(code as u32))
         .collect();
-    (options[0], mark)
+    (options[0], mark.into())
 }
 
 unsafe fn deferred_storage(object: Sexp) -> ApiResult<Sexp> {

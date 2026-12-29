@@ -553,8 +553,12 @@ thread_local! {
     static OUTPUT_DECIMAL: RefCell<String> = RefCell::new(".".to_owned());
 }
 
-pub fn output_decimal() -> String {
-    OUTPUT_DECIMAL.with(|decimal| decimal.borrow().clone())
+/// The decimal mark. A point is borrowed, so that converting numbers allocates nothing for it.
+pub fn output_decimal() -> std::borrow::Cow<'static, str> {
+    OUTPUT_DECIMAL.with(|decimal| match decimal.borrow().as_str() {
+        "." => ".".into(),
+        mark => mark.to_owned().into(),
+    })
 }
 
 pub fn set_output_decimal(mark: &str) {
