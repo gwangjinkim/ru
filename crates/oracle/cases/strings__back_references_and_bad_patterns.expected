@@ -1,0 +1,823 @@
+[stdout]
+| == (.+)\\1 FALSE 
+| c(-1L, -1L, 1L, 1L, 1L, -1L, 1L, -1L, 1L, 1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L)
+| c(-1L, -1L, 2L, 4L, 4L, -1L, 2L, -1L, 4L, 8L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L)
+| c("", "foo", "<a>b", "<ab>", "<10>", "a,b,,c", "< >pad  ", "abba", "<aa>", "<the >cat", "b", "ab", "KsA", "z", "5", "+", "Éé", "bxxab a", "éy-Sk", "acabxab")
+| == (a)\\1 FALSE 
+| c(-1L, -1L, 1L, -1L, -1L, -1L, -1L, -1L, 1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L)
+| c(-1L, -1L, 2L, -1L, -1L, -1L, -1L, -1L, 2L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L)
+| c("", "foo", "<a>b", "abab", "1010", "a,b,,c", "  pad  ", "abba", "<a><a>", "the the cat", "b", "ab", "KsA", "z", "5", "+", "Éé", "bxxab a", "éy-Sk", "acabxab")
+| == (a*)\\1 FALSE 
+| c(1L, 1L, 1L, 1L, 1L, 1L, 1L, 1L, 1L, 1L, 1L, 1L, 1L, 1L, 1L, 1L, 1L, 1L, 1L, 1L)
+| c(0L, 0L, 2L, 0L, 0L, 0L, 0L, 0L, 4L, 0L, 0L, 0L, 0L, 0L, 0L, 0L, 0L, 0L, 0L, 0L)
+| c("<>", "<>f<>o<>o<>", "<a>b<>", "<>a<>b<>a<>b<>", "<>1<>0<>1<>0<>", "<>a<>,<>b<>,<>,<>c<>", "<> <> <>p<>a<>d<> <> <>", "<>a<>b<>b<>a<>", "<aa>", "<>t<>h<>e<> <>t<>h<>e<> <>c<>a<>t<>", "<>b<>", "<>a<>b<>", "<>K<>s<>A<>", "<>z<>", "<>5<>", "<>+<>", "<>É<>é<>", "<>b<>x<>x<>a<>b<> <>a<>", "<>é<>y<>-<>S<>k<>", "<>a<>c<>a<>b<>x<>a<>b<>")
+| == (a|b)\\1 FALSE 
+| c(-1L, -1L, 1L, -1L, -1L, -1L, -1L, 2L, 1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L)
+| c(-1L, -1L, 2L, -1L, -1L, -1L, -1L, 2L, 2L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L)
+| c("", "foo", "<a>b", "abab", "1010", "a,b,,c", "  pad  ", "a<b>a", "<a><a>", "the the cat", "b", "ab", "KsA", "z", "5", "+", "Éé", "bxxab a", "éy-Sk", "acabxab")
+| == (.)(.)\\2\\1 FALSE 
+| c(-1L, -1L, -1L, -1L, -1L, -1L, -1L, 1L, 1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L)
+| c(-1L, -1L, -1L, -1L, -1L, -1L, -1L, 4L, 4L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L)
+| c("", "foo", "aab", "abab", "1010", "a,b,,c", "  pad  ", "<a>", "<a>", "the the cat", "b", "ab", "KsA", "z", "5", "+", "Éé", "bxxab a", "éy-Sk", "acabxab")
+| == (ab?)\\1 FALSE 
+| c(-1L, -1L, 1L, 1L, -1L, -1L, -1L, -1L, 1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L)
+| c(-1L, -1L, 2L, 4L, -1L, -1L, -1L, -1L, 2L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L)
+| c("", "foo", "<a>b", "<ab>", "1010", "a,b,,c", "  pad  ", "abba", "<a><a>", "the the cat", "b", "ab", "KsA", "z", "5", "+", "Éé", "bxxab a", "éy-Sk", "acabxab")
+| == ^(.*)\\1$ FALSE 
+| c(1L, -1L, -1L, 1L, 1L, -1L, -1L, -1L, 1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L)
+| c(0L, -1L, -1L, 4L, 4L, -1L, -1L, -1L, 4L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L)
+| c("<>", "foo", "aab", "<ab>", "<10>", "a,b,,c", "  pad  ", "abba", "<aa>", "the the cat", "b", "ab", "KsA", "z", "5", "+", "Éé", "bxxab a", "éy-Sk", "acabxab")
+| == (a)?\\1b FALSE 
+| c(-1L, -1L, 1L, 2L, -1L, 3L, -1L, 2L, -1L, -1L, 1L, 2L, -1L, -1L, -1L, -1L, -1L, 1L, -1L, 4L)
+| c(-1L, -1L, 3L, 1L, -1L, 1L, -1L, 1L, -1L, -1L, 1L, 1L, -1L, -1L, -1L, -1L, -1L, 1L, -1L, 1L)
+| c("", "foo", "<a>", "a<>a<>", "1010", "a,<>,,c", "  pad  ", "a<><>a", "aaaa", "the the cat", "<>", "a<>", "KsA", "z", "5", "+", "Éé", "<>xxa<> a", "éy-Sk", "aca<>xa<>")
+| == (a*)(b*)\\2\\1 FALSE 
+| c(1L, 1L, 1L, 1L, 1L, 1L, 1L, 1L, 1L, 1L, 1L, 1L, 1L, 1L, 1L, 1L, 1L, 1L, 1L, 1L)
+| c(0L, 0L, 0L, 0L, 0L, 0L, 0L, 4L, 0L, 0L, 0L, 0L, 0L, 0L, 0L, 0L, 0L, 0L, 0L, 0L)
+| c("<>", "<>f<>o<>o<>", "<>a<>a<>b<>", "<>a<>b<>a<>b<>", "<>1<>0<>1<>0<>", "<>a<>,<>b<>,<>,<>c<>", "<> <> <>p<>a<>d<> <> <>", "<a>", "<>a<>a<>a<>a<>", "<>t<>h<>e<> <>t<>h<>e<> <>c<>a<>t<>", "<>b<>", "<>a<>b<>", "<>K<>s<>A<>", "<>z<>", "<>5<>", "<>+<>", "<>É<>é<>", "<>b<>x<>x<>a<>b<> <>a<>", "<>é<>y<>-<>S<>k<>", "<>a<>c<>a<>b<>x<>a<>b<>")
+| == ((a)|b)\\2 FALSE 
+| c(-1L, -1L, 1L, 2L, -1L, 3L, -1L, 2L, 1L, -1L, 1L, 2L, -1L, -1L, -1L, -1L, -1L, 1L, -1L, 4L)
+| c(-1L, -1L, 2L, 1L, -1L, 1L, -1L, 1L, 2L, -1L, 1L, 1L, -1L, -1L, -1L, -1L, -1L, 1L, -1L, 1L)
+| c("", "foo", "<a><b>", "a<b>a<b>", "1010", "a,<b>,,c", "  pad  ", "a<b><b>a", "<a><a>", "the the cat", "<b>", "a<b>", "KsA", "z", "5", "+", "Éé", "<b>xxa<b> a", "éy-Sk", "aca<b>xa<b>")
+| == \\b(\\w+) \\1\\b FALSE 
+| c(-1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, 1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L)
+| c(-1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, 7L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L)
+| c("", "foo", "aab", "abab", "1010", "a,b,,c", "  pad  ", "abba", "aaaa", "<the> cat", "b", "ab", "KsA", "z", "5", "+", "Éé", "bxxab a", "éy-Sk", "acabxab")
+| == (a*?)\\1 FALSE 
+| c(1L, 1L, 1L, 1L, 1L, 1L, 1L, 1L, 1L, 1L, 1L, 1L, 1L, 1L, 1L, 1L, 1L, 1L, 1L, 1L)
+| c(0L, 0L, 2L, 0L, 0L, 0L, 0L, 0L, 4L, 0L, 0L, 0L, 0L, 0L, 0L, 0L, 0L, 0L, 0L, 0L)
+| c("<>", "<>f<>o<>o<>", "<a>b<>", "<>a<>b<>a<>b<>", "<>1<>0<>1<>0<>", "<>a<>,<>b<>,<>,<>c<>", "<> <> <>p<>a<>d<> <> <>", "<>a<>b<>b<>a<>", "<aa>", "<>t<>h<>e<> <>t<>h<>e<> <>c<>a<>t<>", "<>b<>", "<>a<>b<>", "<>K<>s<>A<>", "<>z<>", "<>5<>", "<>+<>", "<>É<>é<>", "<>b<>x<>x<>a<>b<> <>a<>", "<>é<>y<>-<>S<>k<>", "<>a<>c<>a<>b<>x<>a<>b<>")
+| == (a)(b)?\\2 FALSE 
+| c(-1L, -1L, 1L, 1L, -1L, 1L, 4L, 1L, 1L, 10L, -1L, 1L, -1L, -1L, -1L, -1L, -1L, 4L, -1L, 1L)
+| c(-1L, -1L, 1L, 1L, -1L, 1L, 1L, 3L, 1L, 1L, -1L, 1L, -1L, -1L, -1L, -1L, -1L, 1L, -1L, 1L)
+| c("", "foo", "<a><a>b", "<a>b<a>b", "1010", "<a>,b,,c", "  p<a>d  ", "<a><a>", "<a><a><a><a>", "the the c<a>t", "b", "<a>b", "KsA", "z", "5", "+", "Éé", "bxx<a>b <a>", "éy-Sk", "<a>c<a>bx<a>b")
+| == ([[:alpha:]])\\1 FALSE 
+| c(-1L, 2L, 1L, -1L, -1L, -1L, -1L, 2L, 1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, 2L, -1L, -1L)
+| c(-1L, 2L, 2L, -1L, -1L, -1L, -1L, 2L, 2L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, 2L, -1L, -1L)
+| c("", "f<o>", "<a>b", "abab", "1010", "a,b,,c", "  pad  ", "a<b>a", "<a><a>", "the the cat", "b", "ab", "KsA", "z", "5", "+", "Éé", "b<x>ab a", "éy-Sk", "acabxab")
+| == ([a-c]+)x\\1 FALSE 
+| c(-1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, 3L)
+| c(-1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, 5L)
+| c("", "foo", "aab", "abab", "1010", "a,b,,c", "  pad  ", "abba", "aaaa", "the the cat", "b", "ab", "KsA", "z", "5", "+", "Éé", "bxxab a", "éy-Sk", "ac<ab>")
+| == (.)\\1+ FALSE 
+| c(-1L, 2L, 1L, -1L, -1L, 4L, 1L, 2L, 1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, 2L, -1L, -1L)
+| c(-1L, 2L, 2L, -1L, -1L, 2L, 2L, 2L, 4L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, 2L, -1L, -1L)
+| c("", "f<o>", "<a>b", "abab", "1010", "a,b<,>c", "< >pad< >", "a<b>a", "<a>", "the the cat", "b", "ab", "KsA", "z", "5", "+", "Éé", "b<x>ab a", "éy-Sk", "acabxab")
+| == (.)\\1* FALSE 
+| c(-1L, 1L, 1L, 1L, 1L, 1L, 1L, 1L, 1L, 1L, 1L, 1L, 1L, 1L, 1L, 1L, 1L, 1L, 1L, 1L)
+| c(-1L, 1L, 2L, 1L, 1L, 1L, 2L, 1L, 4L, 1L, 1L, 1L, 1L, 1L, 1L, 1L, 1L, 1L, 1L, 1L)
+| c("", "<f><o>", "<a><b>", "<a><b><a><b>", "<1><0><1><0>", "<a><,><b><,><c>", "< ><p><a><d>< >", "<a><b><a>", "<a>", "<t><h><e>< ><t><h><e>< ><c><a><t>", "<b>", "<a><b>", "<K><s><A>", "<z>", "<5>", "<+>", "<É><é>", "<b><x><a><b>< ><a>", "<é><y><-><S><k>", "<a><c><a><b><x><a><b>")
+| == ((.)\\2)+ FALSE 
+| c(-1L, 2L, 1L, -1L, -1L, 4L, 1L, 2L, 1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, 2L, -1L, -1L)
+| c(-1L, 2L, 2L, -1L, -1L, 2L, 2L, 2L, 4L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, 2L, -1L, -1L)
+| c("", "f<oo>", "<aa>b", "abab", "1010", "a,b<,,>c", "<  >pad<  >", "a<bb>a", "<aa>", "the the cat", "b", "ab", "KsA", "z", "5", "+", "Éé", "b<xx>ab a", "éy-Sk", "acabxab")
+| == (a\\1) FALSE 
+| c(-1L, -1L, 1L, -1L, -1L, -1L, -1L, -1L, 1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L)
+| c(-1L, -1L, 2L, -1L, -1L, -1L, -1L, -1L, 2L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L)
+| c("", "foo", "<aa>b", "abab", "1010", "a,b,,c", "  pad  ", "abba", "<aa><aa>", "the the cat", "b", "ab", "KsA", "z", "5", "+", "Éé", "bxxab a", "éy-Sk", "acabxab")
+| == (a)\\2 FALSE 
+| invalid regular expression, reason 'Invalid back reference'
+| invalid regular expression, reason 'Invalid back reference'
+| TRE pattern compilation error 'Invalid back reference'
+| == \\1(a) FALSE 
+| c(-1L, -1L, 1L, 1L, -1L, 1L, 4L, 1L, 1L, 10L, -1L, 1L, -1L, -1L, -1L, -1L, -1L, 4L, -1L, 1L)
+| c(-1L, -1L, 1L, 1L, -1L, 1L, 1L, 1L, 1L, 1L, -1L, 1L, -1L, -1L, -1L, -1L, -1L, 1L, -1L, 1L)
+| c("", "foo", "<a><a>b", "<a>b<a>b", "1010", "<a>,b,,c", "  p<a>d  ", "<a>bb<a>", "<a><a><a><a>", "the the c<a>t", "b", "<a>b", "KsA", "z", "5", "+", "Éé", "bxx<a>b <a>", "éy-Sk", "<a>c<a>bx<a>b")
+| == (a){2}\\1 FALSE 
+| c(-1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, 1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L)
+| c(-1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, 3L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L)
+| c("", "foo", "aab", "abab", "1010", "a,b,,c", "  pad  ", "abba", "<a>a", "the the cat", "b", "ab", "KsA", "z", "5", "+", "Éé", "bxxab a", "éy-Sk", "acabxab")
+| == (a|ab)(c|bcd)\\1 FALSE 
+| c(-1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, 1L)
+| c(-1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, 3L)
+| c("", "foo", "aab", "abab", "1010", "a,b,,c", "  pad  ", "abba", "aaaa", "the the cat", "b", "ab", "KsA", "z", "5", "+", "Éé", "bxxab a", "éy-Sk", "<a>bxab")
+| == (.*)\\1 FALSE 
+| c(1L, 1L, 1L, 1L, 1L, 1L, 1L, 1L, 1L, 1L, 1L, 1L, 1L, 1L, 1L, 1L, 1L, 1L, 1L, 1L)
+| c(0L, 0L, 2L, 4L, 4L, 0L, 2L, 0L, 4L, 8L, 0L, 0L, 0L, 0L, 0L, 0L, 0L, 0L, 0L, 0L)
+| c("<>", "<>f<o>", "<a>b<>", "<ab>", "<10>", "<>a<>,<>b<,>c<>", "< >p<>a<>d< >", "<>a<b>a<>", "<aa>", "<the >c<>a<>t<>", "<>b<>", "<>a<>b<>", "<>K<>s<>A<>", "<>z<>", "<>5<>", "<>+<>", "<>É<>é<>", "<>b<x>a<>b<> <>a<>", "<>é<>y<>-<>S<>k<>", "<>a<>c<>a<>b<>x<>a<>b<>")
+| == ()\\1 FALSE 
+| c(1L, 1L, 1L, 1L, 1L, 1L, 1L, 1L, 1L, 1L, 1L, 1L, 1L, 1L, 1L, 1L, 1L, 1L, 1L, 1L)
+| c(0L, 0L, 0L, 0L, 0L, 0L, 0L, 0L, 0L, 0L, 0L, 0L, 0L, 0L, 0L, 0L, 0L, 0L, 0L, 0L)
+| c("<>", "<>f<>o<>o<>", "<>a<>a<>b<>", "<>a<>b<>a<>b<>", "<>1<>0<>1<>0<>", "<>a<>,<>b<>,<>,<>c<>", "<> <> <>p<>a<>d<> <> <>", "<>a<>b<>b<>a<>", "<>a<>a<>a<>a<>", "<>t<>h<>e<> <>t<>h<>e<> <>c<>a<>t<>", "<>b<>", "<>a<>b<>", "<>K<>s<>A<>", "<>z<>", "<>5<>", "<>+<>", "<>É<>é<>", "<>b<>x<>x<>a<>b<> <>a<>", "<>é<>y<>-<>S<>k<>", "<>a<>c<>a<>b<>x<>a<>b<>")
+| == (^a|b)\\1 FALSE 
+| c(-1L, -1L, 1L, -1L, -1L, -1L, -1L, 2L, 1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L)
+| c(-1L, -1L, 2L, -1L, -1L, -1L, -1L, 2L, 2L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L)
+| c("", "foo", "<a>b", "abab", "1010", "a,b,,c", "  pad  ", "a<b>a", "<a>aa", "the the cat", "b", "ab", "KsA", "z", "5", "+", "Éé", "bxxab a", "éy-Sk", "acabxab")
+| == (a)\\1|b FALSE 
+| c(-1L, -1L, 1L, 2L, -1L, 3L, -1L, 2L, 1L, -1L, 1L, 2L, -1L, -1L, -1L, -1L, -1L, 1L, -1L, 4L)
+| c(-1L, -1L, 2L, 1L, -1L, 1L, -1L, 1L, 2L, -1L, 1L, 1L, -1L, -1L, -1L, -1L, -1L, 1L, -1L, 1L)
+| c("", "foo", "<a><>", "a<>a<>", "1010", "a,<>,,c", "  pad  ", "a<><>a", "<a><a>", "the the cat", "<>", "a<>", "KsA", "z", "5", "+", "Éé", "<>xxa<> a", "éy-Sk", "aca<>xa<>")
+| == x*(y)\\1 FALSE 
+| c(-1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L)
+| c(-1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L)
+| c("", "foo", "aab", "abab", "1010", "a,b,,c", "  pad  ", "abba", "aaaa", "the the cat", "b", "ab", "KsA", "z", "5", "+", "Éé", "bxxab a", "éy-Sk", "acabxab")
+| == (\\w)\\1$ FALSE 
+| c(-1L, 2L, -1L, -1L, -1L, -1L, -1L, -1L, 3L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L)
+| c(-1L, 2L, -1L, -1L, -1L, -1L, -1L, -1L, 2L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L)
+| c("", "f<o>", "aab", "abab", "1010", "a,b,,c", "  pad  ", "abba", "aa<a>", "the the cat", "b", "ab", "KsA", "z", "5", "+", "Éé", "bxxab a", "éy-Sk", "acabxab")
+| == (a+)(b)\\1 FALSE 
+| c(-1L, -1L, -1L, 1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L)
+| c(-1L, -1L, -1L, 3L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L)
+| c("", "foo", "aab", "<a>b", "1010", "a,b,,c", "  pad  ", "abba", "aaaa", "the the cat", "b", "ab", "KsA", "z", "5", "+", "Éé", "bxxab a", "éy-Sk", "acabxab")
+| == (é)\\1 FALSE 
+| c(-1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L)
+| c(-1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L)
+| c("", "foo", "aab", "abab", "1010", "a,b,,c", "  pad  ", "abba", "aaaa", "the the cat", "b", "ab", "KsA", "z", "5", "+", "Éé", "bxxab a", "éy-Sk", "acabxab")
+| == (.)é\\1 FALSE 
+| c(-1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L)
+| c(-1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L)
+| c("", "foo", "aab", "abab", "1010", "a,b,,c", "  pad  ", "abba", "aaaa", "the the cat", "b", "ab", "KsA", "z", "5", "+", "Éé", "bxxab a", "éy-Sk", "acabxab")
+| == (.)\\1{2} FALSE 
+| c(-1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, 1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L)
+| c(-1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, 3L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L)
+| c("", "foo", "aab", "abab", "1010", "a,b,,c", "  pad  ", "abba", "<a>a", "the the cat", "b", "ab", "KsA", "z", "5", "+", "Éé", "bxxab a", "éy-Sk", "acabxab")
+| == (.)(\\1) FALSE 
+| c(-1L, 2L, 1L, -1L, -1L, 4L, 1L, 2L, 1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, 2L, -1L, -1L)
+| c(-1L, 2L, 2L, -1L, -1L, 2L, 2L, 2L, 2L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, 2L, -1L, -1L)
+| c("", "f<o>", "<a>b", "abab", "1010", "a,b<,>c", "< >pad< >", "a<b>a", "<a><a>", "the the cat", "b", "ab", "KsA", "z", "5", "+", "Éé", "b<x>ab a", "éy-Sk", "acabxab")
+| == (.)\\1\\1 FALSE 
+| c(-1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, 1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L)
+| c(-1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, 3L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L)
+| c("", "foo", "aab", "abab", "1010", "a,b,,c", "  pad  ", "abba", "<a>a", "the the cat", "b", "ab", "KsA", "z", "5", "+", "Éé", "bxxab a", "éy-Sk", "acabxab")
+| == \\<(.)\\1 FALSE 
+| c(-1L, -1L, 1L, -1L, -1L, -1L, -1L, -1L, 1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L)
+| c(-1L, -1L, 2L, -1L, -1L, -1L, -1L, -1L, 2L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L)
+| c("", "foo", "<a>b", "abab", "1010", "a,b,,c", "  pad  ", "abba", "<a><a>", "the the cat", "b", "ab", "KsA", "z", "5", "+", "Éé", "bxxab a", "éy-Sk", "acabxab")
+| == (.)\\1\\> FALSE 
+| c(-1L, 2L, -1L, -1L, -1L, -1L, -1L, -1L, 3L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L)
+| c(-1L, 2L, -1L, -1L, -1L, -1L, -1L, -1L, 2L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L)
+| c("", "f<o>", "aab", "abab", "1010", "a,b,,c", "  pad  ", "abba", "aa<a>", "the the cat", "b", "ab", "KsA", "z", "5", "+", "Éé", "bxxab a", "éy-Sk", "acabxab")
+| == (.)\\1\\b FALSE 
+| c(-1L, 2L, -1L, -1L, -1L, 4L, 1L, -1L, 3L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L)
+| c(-1L, 2L, -1L, -1L, -1L, 2L, 2L, -1L, 2L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L)
+| c("", "f<o>", "aab", "abab", "1010", "a,b<,>c", "< >pad< >", "abba", "aa<a>", "the the cat", "b", "ab", "KsA", "z", "5", "+", "Éé", "bxxab a", "éy-Sk", "acabxab")
+| == (.)\\1\\B FALSE 
+| c(-1L, -1L, 1L, -1L, -1L, -1L, -1L, 2L, 1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, 2L, -1L, -1L)
+| c(-1L, -1L, 2L, -1L, -1L, -1L, -1L, 2L, 2L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, 2L, -1L, -1L)
+| c("", "foo", "<a>b", "abab", "1010", "a,b,,c", "  pad  ", "a<b>a", "<a>aa", "the the cat", "b", "ab", "KsA", "z", "5", "+", "Éé", "b<x>ab a", "éy-Sk", "acabxab")
+| == (.)\\1$ FALSE 
+| c(-1L, 2L, -1L, -1L, -1L, -1L, 6L, -1L, 3L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L)
+| c(-1L, 2L, -1L, -1L, -1L, -1L, 2L, -1L, 2L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L)
+| c("", "f<o>", "aab", "abab", "1010", "a,b,,c", "  pad< >", "abba", "aa<a>", "the the cat", "b", "ab", "KsA", "z", "5", "+", "Éé", "bxxab a", "éy-Sk", "acabxab")
+| == (a)\\1? FALSE 
+| c(-1L, -1L, 1L, 1L, -1L, 1L, 4L, 1L, 1L, 10L, -1L, 1L, -1L, -1L, -1L, -1L, -1L, 4L, -1L, 1L)
+| c(-1L, -1L, 2L, 1L, -1L, 1L, 1L, 1L, 2L, 1L, -1L, 1L, -1L, -1L, -1L, -1L, -1L, 1L, -1L, 1L)
+| c("", "foo", "<a>b", "<a>b<a>b", "1010", "<a>,b,,c", "  p<a>d  ", "<a>bb<a>", "<a><a>", "the the c<a>t", "b", "<a>b", "KsA", "z", "5", "+", "Éé", "bxx<a>b <a>", "éy-Sk", "<a>c<a>bx<a>b")
+| == (a)(\\1)*b FALSE 
+| c(-1L, -1L, 1L, 1L, -1L, -1L, -1L, 1L, -1L, -1L, -1L, 1L, -1L, -1L, -1L, -1L, -1L, 4L, -1L, 3L)
+| c(-1L, -1L, 3L, 2L, -1L, -1L, -1L, 2L, -1L, -1L, -1L, 2L, -1L, -1L, -1L, -1L, -1L, 2L, -1L, 2L)
+| c("", "foo", "<a>", "<a><a>", "1010", "a,b,,c", "  pad  ", "<a>ba", "aaaa", "the the cat", "b", "<a>", "KsA", "z", "5", "+", "Éé", "bxx<a> a", "éy-Sk", "ac<a>x<a>")
+| == (?i)(a)\\1 FALSE 
+| c(-1L, -1L, 1L, -1L, -1L, -1L, -1L, -1L, 1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L)
+| c(-1L, -1L, 2L, -1L, -1L, -1L, -1L, -1L, 2L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L)
+| c("", "foo", "<a>b", "abab", "1010", "a,b,,c", "  pad  ", "abba", "<a><a>", "the the cat", "b", "ab", "KsA", "z", "5", "+", "Éé", "bxxab a", "éy-Sk", "acabxab")
+| == (?:a(b))\\1 FALSE 
+| c(-1L, -1L, -1L, -1L, -1L, -1L, -1L, 1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L)
+| c(-1L, -1L, -1L, -1L, -1L, -1L, -1L, 3L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L)
+| c("", "foo", "aab", "abab", "1010", "a,b,,c", "  pad  ", "<b>a", "aaaa", "the the cat", "b", "ab", "KsA", "z", "5", "+", "Éé", "bxxab a", "éy-Sk", "acabxab")
+| == [z-a] FALSE 
+| invalid regular expression, reason 'Invalid character range'
+| invalid regular expression, reason 'Invalid character range'
+| TRE pattern compilation error 'Invalid character range'
+| == [b-a]x FALSE 
+| invalid regular expression, reason 'Invalid character range'
+| invalid regular expression, reason 'Invalid character range'
+| TRE pattern compilation error 'Invalid character range'
+| == [a-c-e] FALSE 
+| invalid regular expression, reason 'Invalid character range'
+| invalid regular expression, reason 'Invalid character range'
+| TRE pattern compilation error 'Invalid character range'
+| == [a-[:digit:]] FALSE 
+| invalid regular expression, reason 'Invalid character range'
+| invalid regular expression, reason 'Invalid character range'
+| TRE pattern compilation error 'Invalid character range'
+| == [+-[:digit:]] FALSE 
+| c(-1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L)
+| c(-1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L)
+| c("", "foo", "aab", "abab", "1010", "a,b,,c", "  pad  ", "abba", "aaaa", "the the cat", "b", "ab", "KsA", "z", "5", "+", "Éé", "bxxab a", "éy-Sk", "acabxab")
+| == [[-a] FALSE 
+| c(-1L, -1L, 1L, 1L, -1L, 1L, 4L, 1L, 1L, 10L, -1L, 1L, -1L, -1L, -1L, -1L, -1L, 4L, -1L, 1L)
+| c(-1L, -1L, 1L, 1L, -1L, 1L, 1L, 1L, 1L, 1L, -1L, 1L, -1L, -1L, -1L, -1L, -1L, 1L, -1L, 1L)
+| c("", "foo", "<><>b", "<>b<>b", "1010", "<>,b,,c", "  p<>d  ", "<>bb<>", "<><><><>", "the the c<>t", "b", "<>b", "KsA", "z", "5", "+", "Éé", "bxx<>b <>", "éy-Sk", "<>c<>bx<>b")
+| == [a-] FALSE 
+| c(-1L, -1L, 1L, 1L, -1L, 1L, 4L, 1L, 1L, 10L, -1L, 1L, -1L, -1L, -1L, -1L, -1L, 4L, 3L, 1L)
+| c(-1L, -1L, 1L, 1L, -1L, 1L, 1L, 1L, 1L, 1L, -1L, 1L, -1L, -1L, -1L, -1L, -1L, 1L, 1L, 1L)
+| c("", "foo", "<><>b", "<>b<>b", "1010", "<>,b,,c", "  p<>d  ", "<>bb<>", "<><><><>", "the the c<>t", "b", "<>b", "KsA", "z", "5", "+", "Éé", "bxx<>b <>", "éy<>Sk", "<>c<>bx<>b")
+| == [-a] FALSE 
+| c(-1L, -1L, 1L, 1L, -1L, 1L, 4L, 1L, 1L, 10L, -1L, 1L, -1L, -1L, -1L, -1L, -1L, 4L, 3L, 1L)
+| c(-1L, -1L, 1L, 1L, -1L, 1L, 1L, 1L, 1L, 1L, -1L, 1L, -1L, -1L, -1L, -1L, -1L, 1L, 1L, 1L)
+| c("", "foo", "<><>b", "<>b<>b", "1010", "<>,b,,c", "  p<>d  ", "<>bb<>", "<><><><>", "the the c<>t", "b", "<>b", "KsA", "z", "5", "+", "Éé", "bxx<>b <>", "éy<>Sk", "<>c<>bx<>b")
+| == [--a] FALSE 
+| c(-1L, -1L, 1L, 1L, 1L, 1L, 4L, 1L, 1L, 10L, -1L, 1L, 1L, -1L, 1L, -1L, -1L, 4L, 3L, 1L)
+| c(-1L, -1L, 1L, 1L, 1L, 1L, 1L, 1L, 1L, 1L, -1L, 1L, 1L, -1L, 1L, -1L, -1L, 1L, 1L, 1L)
+| c("", "foo", "<><>b", "<>b<>b", "<><><><>", "<>,b,,c", "  p<>d  ", "<>bb<>", "<><><><>", "the the c<>t", "b", "<>b", "<>s<>", "z", "<>", "+", "Éé", "bxx<>b <>", "éy<><>k", "<>c<>bx<>b")
+| == [a-c-] FALSE 
+| c(-1L, -1L, 1L, 1L, -1L, 1L, 4L, 1L, 1L, 9L, 1L, 1L, -1L, -1L, -1L, -1L, -1L, 1L, 3L, 1L)
+| c(-1L, -1L, 1L, 1L, -1L, 1L, 1L, 1L, 1L, 1L, 1L, 1L, -1L, -1L, -1L, -1L, -1L, 1L, 1L, 1L)
+| c("", "foo", "<><><>", "<><><><>", "1010", "<>,<>,,<>", "  p<>d  ", "<><><><>", "<><><><>", "the the <><>t", "<>", "<><>", "KsA", "z", "5", "+", "Éé", "<>xx<><> <>", "éy<>Sk", "<><><><>x<><>")
+| == [^-a] FALSE 
+| c(-1L, 1L, 3L, 2L, 1L, 2L, 1L, 2L, -1L, 1L, 1L, 2L, 1L, 1L, 1L, 1L, 1L, 1L, 1L, 2L)
+| c(-1L, 1L, 1L, 1L, 1L, 1L, 1L, 1L, -1L, 1L, 1L, 1L, 1L, 1L, 1L, 1L, 1L, 1L, 1L, 1L)
+| c("", "<><><>", "aa<>", "a<>a<>", "<><><><>", "a<><><><><>", "<><><>a<><><>", "a<><>a", "aaaa", "<><><><><><><><><>a<>", "<>", "a<>", "<><><>", "<>", "<>", "<>", "<><>", "<><><>a<><>a", "<><>-<><>", "a<>a<><>a<>")
+| == [^z-a] FALSE 
+| invalid regular expression, reason 'Invalid character range'
+| invalid regular expression, reason 'Invalid character range'
+| TRE pattern compilation error 'Invalid character range'
+| == [a- FALSE 
+| invalid regular expression, reason 'Invalid character range'
+| invalid regular expression, reason 'Invalid character range'
+| TRE pattern compilation error 'Invalid character range'
+| == [a-c- FALSE 
+| invalid regular expression, reason 'Invalid character range'
+| invalid regular expression, reason 'Invalid character range'
+| TRE pattern compilation error 'Invalid character range'
+| == [[:alpha:]-z] FALSE 
+| invalid regular expression, reason 'Invalid character range'
+| invalid regular expression, reason 'Invalid character range'
+| TRE pattern compilation error 'Invalid character range'
+| == [[:alpha:]-] FALSE 
+| c(-1L, 1L, 1L, 1L, -1L, 1L, 3L, 1L, 1L, 1L, 1L, 1L, 1L, 1L, -1L, -1L, 1L, 1L, 1L, 1L)
+| c(-1L, 1L, 1L, 1L, -1L, 1L, 1L, 1L, 1L, 1L, 1L, 1L, 1L, 1L, -1L, -1L, 1L, 1L, 1L, 1L)
+| c("", "<><><>", "<><><>", "<><><><>", "1010", "<>,<>,,<>", "  <><><>  ", "<><><><>", "<><><><>", "<><><> <><><> <><><>", "<>", "<><>", "<><><>", "<>", "5", "+", "<><>", "<><><><><> <>", "<><><><><>", "<><><><><><><>")
+| == []-a] FALSE 
+| c(-1L, -1L, 1L, 1L, -1L, 1L, 4L, 1L, 1L, 10L, -1L, 1L, -1L, -1L, -1L, -1L, -1L, 4L, -1L, 1L)
+| c(-1L, -1L, 1L, 1L, -1L, 1L, 1L, 1L, 1L, 1L, -1L, 1L, -1L, -1L, -1L, -1L, -1L, 1L, -1L, 1L)
+| c("", "foo", "<><>b", "<>b<>b", "1010", "<>,b,,c", "  p<>d  ", "<>bb<>", "<><><><>", "the the c<>t", "b", "<>b", "KsA", "z", "5", "+", "Éé", "bxx<>b <>", "éy-Sk", "<>c<>bx<>b")
+| == [+--] FALSE 
+| c(-1L, -1L, -1L, -1L, -1L, 2L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, 1L, -1L, -1L, 3L, -1L)
+| c(-1L, -1L, -1L, -1L, -1L, 1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, 1L, -1L, -1L, 1L, -1L)
+| c("", "foo", "aab", "abab", "1010", "a<>b<><>c", "  pad  ", "abba", "aaaa", "the the cat", "b", "ab", "KsA", "z", "5", "<>", "Éé", "bxxab a", "éy<>Sk", "acabxab")
+| == [[.a.]] FALSE 
+| invalid regular expression, reason 'Unknown collating element'
+| invalid regular expression, reason 'Unknown collating element'
+| TRE pattern compilation error 'Unknown collating element'
+| == [[=a=]] FALSE 
+| invalid regular expression, reason 'Unknown collating element'
+| invalid regular expression, reason 'Unknown collating element'
+| TRE pattern compilation error 'Unknown collating element'
+| == [[.a FALSE 
+| invalid regular expression, reason 'Unknown collating element'
+| invalid regular expression, reason 'Unknown collating element'
+| TRE pattern compilation error 'Unknown collating element'
+| == [[:alpha FALSE 
+| invalid regular expression, reason 'Unknown character class name'
+| invalid regular expression, reason 'Unknown character class name'
+| TRE pattern compilation error 'Unknown character class name'
+| == [a[:digit:]-z] FALSE 
+| invalid regular expression, reason 'Invalid character range'
+| invalid regular expression, reason 'Invalid character range'
+| TRE pattern compilation error 'Invalid character range'
+| == [%--] FALSE 
+| c(-1L, -1L, -1L, -1L, -1L, 2L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, 1L, -1L, -1L, 3L, -1L)
+| c(-1L, -1L, -1L, -1L, -1L, 1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, 1L, -1L, -1L, 1L, -1L)
+| c("", "foo", "aab", "abab", "1010", "a<>b<><>c", "  pad  ", "abba", "aaaa", "the the cat", "b", "ab", "KsA", "z", "5", "<>", "Éé", "bxxab a", "éy<>Sk", "acabxab")
+| == [!--/] FALSE 
+| c(-1L, -1L, -1L, -1L, -1L, 2L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, 1L, -1L, -1L, 3L, -1L)
+| c(-1L, -1L, -1L, -1L, -1L, 1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, 1L, -1L, -1L, 1L, -1L)
+| c("", "foo", "aab", "abab", "1010", "a<>b<><>c", "  pad  ", "abba", "aaaa", "the the cat", "b", "ab", "KsA", "z", "5", "<>", "Éé", "bxxab a", "éy<>Sk", "acabxab")
+| == a** FALSE 
+| invalid regular expression, reason 'Invalid use of repetition operators'
+| invalid regular expression, reason 'Invalid use of repetition operators'
+| TRE pattern compilation error 'Invalid use of repetition operators'
+| == a*+ FALSE 
+| invalid regular expression, reason 'Invalid use of repetition operators'
+| invalid regular expression, reason 'Invalid use of repetition operators'
+| TRE pattern compilation error 'Invalid use of repetition operators'
+| == a+* FALSE 
+| invalid regular expression, reason 'Invalid use of repetition operators'
+| invalid regular expression, reason 'Invalid use of repetition operators'
+| TRE pattern compilation error 'Invalid use of repetition operators'
+| == a?* FALSE 
+| invalid regular expression, reason 'Invalid use of repetition operators'
+| invalid regular expression, reason 'Invalid use of repetition operators'
+| TRE pattern compilation error 'Invalid use of repetition operators'
+| == a??* FALSE 
+| c(1L, 1L, 1L, 1L, 1L, 1L, 1L, 1L, 1L, 1L, 1L, 1L, 1L, 1L, 1L, 1L, 1L, 1L, 1L, 1L)
+| c(0L, 0L, 0L, 0L, 0L, 0L, 0L, 0L, 0L, 0L, 0L, 0L, 0L, 0L, 0L, 0L, 0L, 0L, 0L, 0L)
+| c("<>", "<>f<>o<>o<>", "<>a<>a<>b<>", "<>a<>b<>a<>b<>", "<>1<>0<>1<>0<>", "<>a<>,<>b<>,<>,<>c<>", "<> <> <>p<>a<>d<> <> <>", "<>a<>b<>b<>a<>", "<>a<>a<>a<>a<>", "<>t<>h<>e<> <>t<>h<>e<> <>c<>a<>t<>", "<>b<>", "<>a<>b<>", "<>K<>s<>A<>", "<>z<>", "<>5<>", "<>+<>", "<>É<>é<>", "<>b<>x<>x<>a<>b<> <>a<>", "<>é<>y<>-<>S<>k<>", "<>a<>c<>a<>b<>x<>a<>b<>")
+| == a?? FALSE 
+| c(1L, 1L, 1L, 1L, 1L, 1L, 1L, 1L, 1L, 1L, 1L, 1L, 1L, 1L, 1L, 1L, 1L, 1L, 1L, 1L)
+| c(0L, 0L, 0L, 0L, 0L, 0L, 0L, 0L, 0L, 0L, 0L, 0L, 0L, 0L, 0L, 0L, 0L, 0L, 0L, 0L)
+| c("<>", "<>f<>o<>o<>", "<>a<>a<>b<>", "<>a<>b<>a<>b<>", "<>1<>0<>1<>0<>", "<>a<>,<>b<>,<>,<>c<>", "<> <> <>p<>a<>d<> <> <>", "<>a<>b<>b<>a<>", "<>a<>a<>a<>a<>", "<>t<>h<>e<> <>t<>h<>e<> <>c<>a<>t<>", "<>b<>", "<>a<>b<>", "<>K<>s<>A<>", "<>z<>", "<>5<>", "<>+<>", "<>É<>é<>", "<>b<>x<>x<>a<>b<> <>a<>", "<>é<>y<>-<>S<>k<>", "<>a<>c<>a<>b<>x<>a<>b<>")
+| == a*?* FALSE 
+| c(1L, 1L, 1L, 1L, 1L, 1L, 1L, 1L, 1L, 1L, 1L, 1L, 1L, 1L, 1L, 1L, 1L, 1L, 1L, 1L)
+| c(0L, 0L, 0L, 0L, 0L, 0L, 0L, 0L, 0L, 0L, 0L, 0L, 0L, 0L, 0L, 0L, 0L, 0L, 0L, 0L)
+| c("<>", "<>f<>o<>o<>", "<>a<>a<>b<>", "<>a<>b<>a<>b<>", "<>1<>0<>1<>0<>", "<>a<>,<>b<>,<>,<>c<>", "<> <> <>p<>a<>d<> <> <>", "<>a<>b<>b<>a<>", "<>a<>a<>a<>a<>", "<>t<>h<>e<> <>t<>h<>e<> <>c<>a<>t<>", "<>b<>", "<>a<>b<>", "<>K<>s<>A<>", "<>z<>", "<>5<>", "<>+<>", "<>É<>é<>", "<>b<>x<>x<>a<>b<> <>a<>", "<>é<>y<>-<>S<>k<>", "<>a<>c<>a<>b<>x<>a<>b<>")
+| == (a*)* FALSE 
+| c(1L, 1L, 1L, 1L, 1L, 1L, 1L, 1L, 1L, 1L, 1L, 1L, 1L, 1L, 1L, 1L, 1L, 1L, 1L, 1L)
+| c(0L, 0L, 2L, 1L, 0L, 1L, 0L, 1L, 4L, 0L, 0L, 1L, 0L, 0L, 0L, 0L, 0L, 0L, 0L, 1L)
+| c("<>", "<>f<>o<>o<>", "<aa>b<>", "<a>b<a>b<>", "<>1<>0<>1<>0<>", "<a>,<>b<>,<>,<>c<>", "<> <> <>p<a>d<> <> <>", "<a>b<>b<a>", "<aaaa>", "<>t<>h<>e<> <>t<>h<>e<> <>c<a>t<>", "<>b<>", "<a>b<>", "<>K<>s<>A<>", "<>z<>", "<>5<>", "<>+<>", "<>É<>é<>", "<>b<>x<>x<a>b<> <a>", "<>é<>y<>-<>S<>k<>", "<a>c<a>b<>x<a>b<>")
+| == a{2}* FALSE 
+| invalid regular expression, reason 'Invalid use of repetition operators'
+| invalid regular expression, reason 'Invalid use of repetition operators'
+| TRE pattern compilation error 'Invalid use of repetition operators'
+| == a{2}+ FALSE 
+| invalid regular expression, reason 'Invalid use of repetition operators'
+| invalid regular expression, reason 'Invalid use of repetition operators'
+| TRE pattern compilation error 'Invalid use of repetition operators'
+| == a{2}? FALSE 
+| c(-1L, -1L, 1L, -1L, -1L, -1L, -1L, -1L, 1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L)
+| c(-1L, -1L, 2L, -1L, -1L, -1L, -1L, -1L, 2L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L)
+| c("", "foo", "<>b", "abab", "1010", "a,b,,c", "  pad  ", "abba", "<><>", "the the cat", "b", "ab", "KsA", "z", "5", "+", "Éé", "bxxab a", "éy-Sk", "acabxab")
+| == a{2}?* FALSE 
+| c(1L, 1L, 1L, 1L, 1L, 1L, 1L, 1L, 1L, 1L, 1L, 1L, 1L, 1L, 1L, 1L, 1L, 1L, 1L, 1L)
+| c(0L, 0L, 0L, 0L, 0L, 0L, 0L, 0L, 0L, 0L, 0L, 0L, 0L, 0L, 0L, 0L, 0L, 0L, 0L, 0L)
+| c("<>", "<>f<>o<>o<>", "<>a<>a<>b<>", "<>a<>b<>a<>b<>", "<>1<>0<>1<>0<>", "<>a<>,<>b<>,<>,<>c<>", "<> <> <>p<>a<>d<> <> <>", "<>a<>b<>b<>a<>", "<>a<>a<>a<>a<>", "<>t<>h<>e<> <>t<>h<>e<> <>c<>a<>t<>", "<>b<>", "<>a<>b<>", "<>K<>s<>A<>", "<>z<>", "<>5<>", "<>+<>", "<>É<>é<>", "<>b<>x<>x<>a<>b<> <>a<>", "<>é<>y<>-<>S<>k<>", "<>a<>c<>a<>b<>x<>a<>b<>")
+| == ** FALSE 
+| invalid regular expression, reason 'Invalid use of repetition operators'
+| invalid regular expression, reason 'Invalid use of repetition operators'
+| TRE pattern compilation error 'Invalid use of repetition operators'
+| == ^** FALSE 
+| invalid regular expression, reason 'Invalid use of repetition operators'
+| invalid regular expression, reason 'Invalid use of repetition operators'
+| TRE pattern compilation error 'Invalid use of repetition operators'
+| == (**) FALSE 
+| invalid regular expression, reason 'Invalid use of repetition operators'
+| invalid regular expression, reason 'Invalid use of repetition operators'
+| TRE pattern compilation error 'Invalid use of repetition operators'
+| == *a FALSE 
+| c(-1L, -1L, 1L, 1L, -1L, 1L, 4L, 1L, 1L, 10L, -1L, 1L, -1L, -1L, -1L, -1L, -1L, 4L, -1L, 1L)
+| c(-1L, -1L, 1L, 1L, -1L, 1L, 1L, 1L, 1L, 1L, -1L, 1L, -1L, -1L, -1L, -1L, -1L, 1L, -1L, 1L)
+| c("", "foo", "<><>b", "<>b<>b", "1010", "<>,b,,c", "  p<>d  ", "<>bb<>", "<><><><>", "the the c<>t", "b", "<>b", "KsA", "z", "5", "+", "Éé", "bxx<>b <>", "éy-Sk", "<>c<>bx<>b")
+| == +* FALSE 
+| invalid regular expression, reason 'Invalid use of repetition operators'
+| invalid regular expression, reason 'Invalid use of repetition operators'
+| TRE pattern compilation error 'Invalid use of repetition operators'
+| == a|** FALSE 
+| invalid regular expression, reason 'Invalid use of repetition operators'
+| invalid regular expression, reason 'Invalid use of repetition operators'
+| TRE pattern compilation error 'Invalid use of repetition operators'
+| == (a|b)** FALSE 
+| invalid regular expression, reason 'Invalid use of repetition operators'
+| invalid regular expression, reason 'Invalid use of repetition operators'
+| TRE pattern compilation error 'Invalid use of repetition operators'
+| == \\x41 FALSE 
+| c(-1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, 3L, -1L, -1L, -1L, -1L, -1L, -1L, -1L)
+| c(-1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, 1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L)
+| c("", "foo", "aab", "abab", "1010", "a,b,,c", "  pad  ", "abba", "aaaa", "the the cat", "b", "ab", "Ks<>", "z", "5", "+", "Éé", "bxxab a", "éy-Sk", "acabxab")
+| == \\x{41} FALSE 
+| c(-1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, 3L, -1L, -1L, -1L, -1L, -1L, -1L, -1L)
+| c(-1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, 1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L)
+| c("", "foo", "aab", "abab", "1010", "a,b,,c", "  pad  ", "abba", "aaaa", "the the cat", "b", "ab", "Ks<>", "z", "5", "+", "Éé", "bxxab a", "éy-Sk", "acabxab")
+| == \\x41b FALSE 
+| c(-1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L)
+| c(-1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L)
+| c("", "foo", "aab", "abab", "1010", "a,b,,c", "  pad  ", "abba", "aaaa", "the the cat", "b", "ab", "KsA", "z", "5", "+", "Éé", "bxxab a", "éy-Sk", "acabxab")
+| == (\\x41)\\1 FALSE 
+| c(-1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L)
+| c(-1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L)
+| c("", "foo", "aab", "abab", "1010", "a,b,,c", "  pad  ", "abba", "aaaa", "the the cat", "b", "ab", "KsA", "z", "5", "+", "Éé", "bxxab a", "éy-Sk", "acabxab")
+| == [\\x41] FALSE 
+| c(-1L, -1L, -1L, -1L, 1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, 2L, -1L, 5L)
+| c(-1L, -1L, -1L, -1L, 1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, 1L, -1L, 1L)
+| c("", "foo", "aab", "abab", "<>0<>0", "a,b,,c", "  pad  ", "abba", "aaaa", "the the cat", "b", "ab", "KsA", "z", "5", "+", "Éé", "b<><>ab a", "éy-Sk", "acab<>ab")
+| == \\k FALSE 
+| c(-1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, 5L, -1L)
+| c(-1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, 1L, -1L)
+| c("", "foo", "aab", "abab", "1010", "a,b,,c", "  pad  ", "abba", "aaaa", "the the cat", "b", "ab", "KsA", "z", "5", "+", "Éé", "bxxab a", "éy-S<>", "acabxab")
+| == \\S\\k FALSE 
+| c(-1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, 4L, -1L)
+| c(-1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, 2L, -1L)
+| c("", "foo", "aab", "abab", "1010", "a,b,,c", "  pad  ", "abba", "aaaa", "the the cat", "b", "ab", "KsA", "z", "5", "+", "Éé", "bxxab a", "éy-<>", "acabxab")
+| == \\y FALSE 
+| c(-1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, 2L, -1L)
+| c(-1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, 1L, -1L)
+| c("", "foo", "aab", "abab", "1010", "a,b,,c", "  pad  ", "abba", "aaaa", "the the cat", "b", "ab", "KsA", "z", "5", "+", "Éé", "bxxab a", "é<>-Sk", "acabxab")
+| == \\Ka FALSE 
+| c(-1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L)
+| c(-1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L)
+| c("", "foo", "aab", "abab", "1010", "a,b,,c", "  pad  ", "abba", "aaaa", "the the cat", "b", "ab", "KsA", "z", "5", "+", "Éé", "bxxab a", "éy-Sk", "acabxab")
+| == \\xe9 FALSE 
+| c(-1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, 2L, -1L, 1L, -1L)
+| c(-1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, 1L, -1L, 1L, -1L)
+| c("", "foo", "aab", "abab", "1010", "a,b,,c", "  pad  ", "abba", "aaaa", "the the cat", "b", "ab", "KsA", "z", "5", "+", "É<>", "bxxab a", "<>y-Sk", "acabxab")
+| == \\x{e9} FALSE 
+| c(-1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, 2L, -1L, 1L, -1L)
+| c(-1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, 1L, -1L, 1L, -1L)
+| c("", "foo", "aab", "abab", "1010", "a,b,,c", "  pad  ", "abba", "aaaa", "the the cat", "b", "ab", "KsA", "z", "5", "+", "É<>", "bxxab a", "<>y-Sk", "acabxab")
+| == s\\x41k FALSE 
+| c(-1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L)
+| c(-1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L)
+| c("", "foo", "aab", "abab", "1010", "a,b,,c", "  pad  ", "abba", "aaaa", "the the cat", "b", "ab", "KsA", "z", "5", "+", "Éé", "bxxab a", "éy-Sk", "acabxab")
+| == \\- FALSE 
+| c(-1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, 3L, -1L)
+| c(-1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, 1L, -1L)
+| c("", "foo", "aab", "abab", "1010", "a,b,,c", "  pad  ", "abba", "aaaa", "the the cat", "b", "ab", "KsA", "z", "5", "+", "Éé", "bxxab a", "éy<>Sk", "acabxab")
+| == \\_a FALSE 
+| c(-1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L)
+| c(-1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L)
+| c("", "foo", "aab", "abab", "1010", "a,b,,c", "  pad  ", "abba", "aaaa", "the the cat", "b", "ab", "KsA", "z", "5", "+", "Éé", "bxxab a", "éy-Sk", "acabxab")
+| == (.+)\\1 TRUE 
+| c(-1L, -1L, 1L, 1L, 1L, -1L, 1L, -1L, 1L, 1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L)
+| c(-1L, -1L, 2L, 4L, 4L, -1L, 2L, -1L, 4L, 8L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L)
+| c("", "foo", "<a>b", "<ab>", "<10>", "a,b,,c", "< >pad  ", "abba", "<aa>", "<the >cat", "b", "ab", "KsA", "z", "5", "+", "Éé", "bxxab a", "éy-Sk", "acabxab")
+| == (a)\\1 TRUE 
+| c(-1L, -1L, 1L, -1L, -1L, -1L, -1L, -1L, 1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L)
+| c(-1L, -1L, 2L, -1L, -1L, -1L, -1L, -1L, 2L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L)
+| c("", "foo", "<a>b", "abab", "1010", "a,b,,c", "  pad  ", "abba", "<a><a>", "the the cat", "b", "ab", "KsA", "z", "5", "+", "Éé", "bxxab a", "éy-Sk", "acabxab")
+| == (a*)\\1 TRUE 
+| c(1L, 1L, 1L, 1L, 1L, 1L, 1L, 1L, 1L, 1L, 1L, 1L, 1L, 1L, 1L, 1L, 1L, 1L, 1L, 1L)
+| c(0L, 0L, 2L, 0L, 0L, 0L, 0L, 0L, 4L, 0L, 0L, 0L, 0L, 0L, 0L, 0L, 0L, 0L, 0L, 0L)
+| c("<>", "<>f<>o<>o<>", "<a>b<>", "<>a<>b<>a<>b<>", "<>1<>0<>1<>0<>", "<>a<>,<>b<>,<>,<>c<>", "<> <> <>p<>a<>d<> <> <>", "<>a<>b<>b<>a<>", "<aa>", "<>t<>h<>e<> <>t<>h<>e<> <>c<>a<>t<>", "<>b<>", "<>a<>b<>", "<>K<>s<>A<>", "<>z<>", "<>5<>", "<>+<>", "<>É<>é<>", "<>b<>x<>x<>a<>b<> <>a<>", "<>é<>y<>-<>S<>k<>", "<>a<>c<>a<>b<>x<>a<>b<>")
+| == (a|b)\\1 TRUE 
+| c(-1L, -1L, 1L, -1L, -1L, -1L, -1L, 2L, 1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L)
+| c(-1L, -1L, 2L, -1L, -1L, -1L, -1L, 2L, 2L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L)
+| c("", "foo", "<a>b", "abab", "1010", "a,b,,c", "  pad  ", "a<b>a", "<a><a>", "the the cat", "b", "ab", "KsA", "z", "5", "+", "Éé", "bxxab a", "éy-Sk", "acabxab")
+| == (.)(.)\\2\\1 TRUE 
+| c(-1L, -1L, -1L, -1L, -1L, -1L, -1L, 1L, 1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L)
+| c(-1L, -1L, -1L, -1L, -1L, -1L, -1L, 4L, 4L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L)
+| c("", "foo", "aab", "abab", "1010", "a,b,,c", "  pad  ", "<a>", "<a>", "the the cat", "b", "ab", "KsA", "z", "5", "+", "Éé", "bxxab a", "éy-Sk", "acabxab")
+| == (ab?)\\1 TRUE 
+| c(-1L, -1L, 1L, 1L, -1L, -1L, -1L, -1L, 1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L)
+| c(-1L, -1L, 2L, 4L, -1L, -1L, -1L, -1L, 2L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L)
+| c("", "foo", "<a>b", "<ab>", "1010", "a,b,,c", "  pad  ", "abba", "<a><a>", "the the cat", "b", "ab", "KsA", "z", "5", "+", "Éé", "bxxab a", "éy-Sk", "acabxab")
+| == ^(.*)\\1$ TRUE 
+| c(1L, -1L, -1L, 1L, 1L, -1L, -1L, -1L, 1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L)
+| c(0L, -1L, -1L, 4L, 4L, -1L, -1L, -1L, 4L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L)
+| c("<>", "foo", "aab", "<ab>", "<10>", "a,b,,c", "  pad  ", "abba", "<aa>", "the the cat", "b", "ab", "KsA", "z", "5", "+", "Éé", "bxxab a", "éy-Sk", "acabxab")
+| == (a)?\\1b TRUE 
+| c(-1L, -1L, 1L, 2L, -1L, 3L, -1L, 2L, -1L, -1L, 1L, 2L, -1L, -1L, -1L, -1L, -1L, 1L, -1L, 4L)
+| c(-1L, -1L, 3L, 1L, -1L, 1L, -1L, 1L, -1L, -1L, 1L, 1L, -1L, -1L, -1L, -1L, -1L, 1L, -1L, 1L)
+| c("", "foo", "<a>", "a<>a<>", "1010", "a,<>,,c", "  pad  ", "a<><>a", "aaaa", "the the cat", "<>", "a<>", "KsA", "z", "5", "+", "Éé", "<>xxa<> a", "éy-Sk", "aca<>xa<>")
+| == (a*)(b*)\\2\\1 TRUE 
+| c(1L, 1L, 1L, 1L, 1L, 1L, 1L, 1L, 1L, 1L, 1L, 1L, 1L, 1L, 1L, 1L, 1L, 1L, 1L, 1L)
+| c(0L, 0L, 0L, 0L, 0L, 0L, 0L, 4L, 0L, 0L, 0L, 0L, 0L, 0L, 0L, 0L, 0L, 0L, 0L, 0L)
+| c("<>", "<>f<>o<>o<>", "<>a<>a<>b<>", "<>a<>b<>a<>b<>", "<>1<>0<>1<>0<>", "<>a<>,<>b<>,<>,<>c<>", "<> <> <>p<>a<>d<> <> <>", "<a>", "<>a<>a<>a<>a<>", "<>t<>h<>e<> <>t<>h<>e<> <>c<>a<>t<>", "<>b<>", "<>a<>b<>", "<>K<>s<>A<>", "<>z<>", "<>5<>", "<>+<>", "<>É<>é<>", "<>b<>x<>x<>a<>b<> <>a<>", "<>é<>y<>-<>S<>k<>", "<>a<>c<>a<>b<>x<>a<>b<>")
+| == ((a)|b)\\2 TRUE 
+| c(-1L, -1L, 1L, 2L, -1L, 3L, -1L, 2L, 1L, -1L, 1L, 2L, -1L, -1L, -1L, -1L, -1L, 1L, -1L, 4L)
+| c(-1L, -1L, 2L, 1L, -1L, 1L, -1L, 1L, 2L, -1L, 1L, 1L, -1L, -1L, -1L, -1L, -1L, 1L, -1L, 1L)
+| c("", "foo", "<a><b>", "a<b>a<b>", "1010", "a,<b>,,c", "  pad  ", "a<b><b>a", "<a><a>", "the the cat", "<b>", "a<b>", "KsA", "z", "5", "+", "Éé", "<b>xxa<b> a", "éy-Sk", "aca<b>xa<b>")
+| == \\b(\\w+) \\1\\b TRUE 
+| c(-1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, 1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L)
+| c(-1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, 7L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L)
+| c("", "foo", "aab", "abab", "1010", "a,b,,c", "  pad  ", "abba", "aaaa", "<the> cat", "b", "ab", "KsA", "z", "5", "+", "Éé", "bxxab a", "éy-Sk", "acabxab")
+| == (a*?)\\1 TRUE 
+| c(1L, 1L, 1L, 1L, 1L, 1L, 1L, 1L, 1L, 1L, 1L, 1L, 1L, 1L, 1L, 1L, 1L, 1L, 1L, 1L)
+| c(0L, 0L, 2L, 0L, 0L, 0L, 0L, 0L, 4L, 0L, 0L, 0L, 0L, 0L, 0L, 0L, 0L, 0L, 0L, 0L)
+| c("<>", "<>f<>o<>o<>", "<a>b<>", "<>a<>b<>a<>b<>", "<>1<>0<>1<>0<>", "<>a<>,<>b<>,<>,<>c<>", "<> <> <>p<>a<>d<> <> <>", "<>a<>b<>b<>a<>", "<aa>", "<>t<>h<>e<> <>t<>h<>e<> <>c<>a<>t<>", "<>b<>", "<>a<>b<>", "<>K<>s<>A<>", "<>z<>", "<>5<>", "<>+<>", "<>É<>é<>", "<>b<>x<>x<>a<>b<> <>a<>", "<>é<>y<>-<>S<>k<>", "<>a<>c<>a<>b<>x<>a<>b<>")
+| == (a)(b)?\\2 TRUE 
+| c(-1L, -1L, 1L, 1L, -1L, 1L, 4L, 1L, 1L, 10L, -1L, 1L, 3L, -1L, -1L, -1L, -1L, 4L, -1L, 1L)
+| c(-1L, -1L, 1L, 1L, -1L, 1L, 1L, 3L, 1L, 1L, -1L, 1L, 1L, -1L, -1L, -1L, -1L, 1L, -1L, 1L)
+| c("", "foo", "<a><a>b", "<a>b<a>b", "1010", "<a>,b,,c", "  p<a>d  ", "<a><a>", "<a><a><a><a>", "the the c<a>t", "b", "<a>b", "Ks<A>", "z", "5", "+", "Éé", "bxx<a>b <a>", "éy-Sk", "<a>c<a>bx<a>b")
+| == ([[:alpha:]])\\1 TRUE 
+| c(-1L, 2L, 1L, -1L, -1L, -1L, -1L, 2L, 1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, 2L, -1L, -1L)
+| c(-1L, 2L, 2L, -1L, -1L, -1L, -1L, 2L, 2L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, 2L, -1L, -1L)
+| c("", "f<o>", "<a>b", "abab", "1010", "a,b,,c", "  pad  ", "a<b>a", "<a><a>", "the the cat", "b", "ab", "KsA", "z", "5", "+", "Éé", "b<x>ab a", "éy-Sk", "acabxab")
+| == ([a-c]+)x\\1 TRUE 
+| c(-1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, 3L)
+| c(-1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, 5L)
+| c("", "foo", "aab", "abab", "1010", "a,b,,c", "  pad  ", "abba", "aaaa", "the the cat", "b", "ab", "KsA", "z", "5", "+", "Éé", "bxxab a", "éy-Sk", "ac<ab>")
+| == (.)\\1+ TRUE 
+| c(-1L, 2L, 1L, -1L, -1L, 4L, 1L, 2L, 1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, 2L, -1L, -1L)
+| c(-1L, 2L, 2L, -1L, -1L, 2L, 2L, 2L, 4L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, 2L, -1L, -1L)
+| c("", "f<o>", "<a>b", "abab", "1010", "a,b<,>c", "< >pad< >", "a<b>a", "<a>", "the the cat", "b", "ab", "KsA", "z", "5", "+", "Éé", "b<x>ab a", "éy-Sk", "acabxab")
+| == (.)\\1* TRUE 
+| c(-1L, 1L, 1L, 1L, 1L, 1L, 1L, 1L, 1L, 1L, 1L, 1L, 1L, 1L, 1L, 1L, 1L, 1L, 1L, 1L)
+| c(-1L, 1L, 2L, 1L, 1L, 1L, 2L, 1L, 4L, 1L, 1L, 1L, 1L, 1L, 1L, 1L, 1L, 1L, 1L, 1L)
+| c("", "<f><o>", "<a><b>", "<a><b><a><b>", "<1><0><1><0>", "<a><,><b><,><c>", "< ><p><a><d>< >", "<a><b><a>", "<a>", "<t><h><e>< ><t><h><e>< ><c><a><t>", "<b>", "<a><b>", "<K><s><A>", "<z>", "<5>", "<+>", "<É><é>", "<b><x><a><b>< ><a>", "<é><y><-><S><k>", "<a><c><a><b><x><a><b>")
+| == ((.)\\2)+ TRUE 
+| c(-1L, 2L, 1L, -1L, -1L, 4L, 1L, 2L, 1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, 2L, -1L, -1L)
+| c(-1L, 2L, 2L, -1L, -1L, 2L, 2L, 2L, 4L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, 2L, -1L, -1L)
+| c("", "f<oo>", "<aa>b", "abab", "1010", "a,b<,,>c", "<  >pad<  >", "a<bb>a", "<aa>", "the the cat", "b", "ab", "KsA", "z", "5", "+", "Éé", "b<xx>ab a", "éy-Sk", "acabxab")
+| == (a\\1) TRUE 
+| c(-1L, -1L, 1L, -1L, -1L, -1L, -1L, -1L, 1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L)
+| c(-1L, -1L, 2L, -1L, -1L, -1L, -1L, -1L, 2L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L)
+| c("", "foo", "<aa>b", "abab", "1010", "a,b,,c", "  pad  ", "abba", "<aa><aa>", "the the cat", "b", "ab", "KsA", "z", "5", "+", "Éé", "bxxab a", "éy-Sk", "acabxab")
+| == (a)\\2 TRUE 
+| invalid regular expression, reason 'Invalid back reference'
+| invalid regular expression, reason 'Invalid back reference'
+| TRE pattern compilation error 'Invalid back reference'
+| == \\1(a) TRUE 
+| c(-1L, -1L, 1L, 1L, -1L, 1L, 4L, 1L, 1L, 10L, -1L, 1L, 3L, -1L, -1L, -1L, -1L, 4L, -1L, 1L)
+| c(-1L, -1L, 1L, 1L, -1L, 1L, 1L, 1L, 1L, 1L, -1L, 1L, 1L, -1L, -1L, -1L, -1L, 1L, -1L, 1L)
+| c("", "foo", "<a><a>b", "<a>b<a>b", "1010", "<a>,b,,c", "  p<a>d  ", "<a>bb<a>", "<a><a><a><a>", "the the c<a>t", "b", "<a>b", "Ks<A>", "z", "5", "+", "Éé", "bxx<a>b <a>", "éy-Sk", "<a>c<a>bx<a>b")
+| == (a){2}\\1 TRUE 
+| c(-1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, 1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L)
+| c(-1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, 3L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L)
+| c("", "foo", "aab", "abab", "1010", "a,b,,c", "  pad  ", "abba", "<a>a", "the the cat", "b", "ab", "KsA", "z", "5", "+", "Éé", "bxxab a", "éy-Sk", "acabxab")
+| == (a|ab)(c|bcd)\\1 TRUE 
+| c(-1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, 1L)
+| c(-1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, 3L)
+| c("", "foo", "aab", "abab", "1010", "a,b,,c", "  pad  ", "abba", "aaaa", "the the cat", "b", "ab", "KsA", "z", "5", "+", "Éé", "bxxab a", "éy-Sk", "<a>bxab")
+| == (.*)\\1 TRUE 
+| c(1L, 1L, 1L, 1L, 1L, 1L, 1L, 1L, 1L, 1L, 1L, 1L, 1L, 1L, 1L, 1L, 1L, 1L, 1L, 1L)
+| c(0L, 0L, 2L, 4L, 4L, 0L, 2L, 0L, 4L, 8L, 0L, 0L, 0L, 0L, 0L, 0L, 0L, 0L, 0L, 0L)
+| c("<>", "<>f<o>", "<a>b<>", "<ab>", "<10>", "<>a<>,<>b<,>c<>", "< >p<>a<>d< >", "<>a<b>a<>", "<aa>", "<the >c<>a<>t<>", "<>b<>", "<>a<>b<>", "<>K<>s<>A<>", "<>z<>", "<>5<>", "<>+<>", "<>É<>é<>", "<>b<x>a<>b<> <>a<>", "<>é<>y<>-<>S<>k<>", "<>a<>c<>a<>b<>x<>a<>b<>")
+| == ()\\1 TRUE 
+| c(1L, 1L, 1L, 1L, 1L, 1L, 1L, 1L, 1L, 1L, 1L, 1L, 1L, 1L, 1L, 1L, 1L, 1L, 1L, 1L)
+| c(0L, 0L, 0L, 0L, 0L, 0L, 0L, 0L, 0L, 0L, 0L, 0L, 0L, 0L, 0L, 0L, 0L, 0L, 0L, 0L)
+| c("<>", "<>f<>o<>o<>", "<>a<>a<>b<>", "<>a<>b<>a<>b<>", "<>1<>0<>1<>0<>", "<>a<>,<>b<>,<>,<>c<>", "<> <> <>p<>a<>d<> <> <>", "<>a<>b<>b<>a<>", "<>a<>a<>a<>a<>", "<>t<>h<>e<> <>t<>h<>e<> <>c<>a<>t<>", "<>b<>", "<>a<>b<>", "<>K<>s<>A<>", "<>z<>", "<>5<>", "<>+<>", "<>É<>é<>", "<>b<>x<>x<>a<>b<> <>a<>", "<>é<>y<>-<>S<>k<>", "<>a<>c<>a<>b<>x<>a<>b<>")
+| == (^a|b)\\1 TRUE 
+| c(-1L, -1L, 1L, -1L, -1L, -1L, -1L, 2L, 1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L)
+| c(-1L, -1L, 2L, -1L, -1L, -1L, -1L, 2L, 2L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L)
+| c("", "foo", "<a>b", "abab", "1010", "a,b,,c", "  pad  ", "a<b>a", "<a>aa", "the the cat", "b", "ab", "KsA", "z", "5", "+", "Éé", "bxxab a", "éy-Sk", "acabxab")
+| == (a)\\1|b TRUE 
+| c(-1L, -1L, 1L, 2L, -1L, 3L, -1L, 2L, 1L, -1L, 1L, 2L, -1L, -1L, -1L, -1L, -1L, 1L, -1L, 4L)
+| c(-1L, -1L, 2L, 1L, -1L, 1L, -1L, 1L, 2L, -1L, 1L, 1L, -1L, -1L, -1L, -1L, -1L, 1L, -1L, 1L)
+| c("", "foo", "<a><>", "a<>a<>", "1010", "a,<>,,c", "  pad  ", "a<><>a", "<a><a>", "the the cat", "<>", "a<>", "KsA", "z", "5", "+", "Éé", "<>xxa<> a", "éy-Sk", "aca<>xa<>")
+| == x*(y)\\1 TRUE 
+| c(-1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L)
+| c(-1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L)
+| c("", "foo", "aab", "abab", "1010", "a,b,,c", "  pad  ", "abba", "aaaa", "the the cat", "b", "ab", "KsA", "z", "5", "+", "Éé", "bxxab a", "éy-Sk", "acabxab")
+| == (\\w)\\1$ TRUE 
+| c(-1L, 2L, -1L, -1L, -1L, -1L, -1L, -1L, 3L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L)
+| c(-1L, 2L, -1L, -1L, -1L, -1L, -1L, -1L, 2L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L)
+| c("", "f<o>", "aab", "abab", "1010", "a,b,,c", "  pad  ", "abba", "aa<a>", "the the cat", "b", "ab", "KsA", "z", "5", "+", "Éé", "bxxab a", "éy-Sk", "acabxab")
+| == (a+)(b)\\1 TRUE 
+| c(-1L, -1L, -1L, 1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L)
+| c(-1L, -1L, -1L, 3L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L)
+| c("", "foo", "aab", "<a>b", "1010", "a,b,,c", "  pad  ", "abba", "aaaa", "the the cat", "b", "ab", "KsA", "z", "5", "+", "Éé", "bxxab a", "éy-Sk", "acabxab")
+| == (é)\\1 TRUE 
+| c(-1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L)
+| c(-1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L)
+| c("", "foo", "aab", "abab", "1010", "a,b,,c", "  pad  ", "abba", "aaaa", "the the cat", "b", "ab", "KsA", "z", "5", "+", "Éé", "bxxab a", "éy-Sk", "acabxab")
+| == (.)é\\1 TRUE 
+| c(-1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L)
+| c(-1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L)
+| c("", "foo", "aab", "abab", "1010", "a,b,,c", "  pad  ", "abba", "aaaa", "the the cat", "b", "ab", "KsA", "z", "5", "+", "Éé", "bxxab a", "éy-Sk", "acabxab")
+| == (.)\\1{2} TRUE 
+| c(-1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, 1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L)
+| c(-1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, 3L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L)
+| c("", "foo", "aab", "abab", "1010", "a,b,,c", "  pad  ", "abba", "<a>a", "the the cat", "b", "ab", "KsA", "z", "5", "+", "Éé", "bxxab a", "éy-Sk", "acabxab")
+| == (.)(\\1) TRUE 
+| c(-1L, 2L, 1L, -1L, -1L, 4L, 1L, 2L, 1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, 2L, -1L, -1L)
+| c(-1L, 2L, 2L, -1L, -1L, 2L, 2L, 2L, 2L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, 2L, -1L, -1L)
+| c("", "f<o>", "<a>b", "abab", "1010", "a,b<,>c", "< >pad< >", "a<b>a", "<a><a>", "the the cat", "b", "ab", "KsA", "z", "5", "+", "Éé", "b<x>ab a", "éy-Sk", "acabxab")
+| == (.)\\1\\1 TRUE 
+| c(-1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, 1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L)
+| c(-1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, 3L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L)
+| c("", "foo", "aab", "abab", "1010", "a,b,,c", "  pad  ", "abba", "<a>a", "the the cat", "b", "ab", "KsA", "z", "5", "+", "Éé", "bxxab a", "éy-Sk", "acabxab")
+| == \\<(.)\\1 TRUE 
+| c(-1L, -1L, 1L, -1L, -1L, -1L, -1L, -1L, 1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L)
+| c(-1L, -1L, 2L, -1L, -1L, -1L, -1L, -1L, 2L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L)
+| c("", "foo", "<a>b", "abab", "1010", "a,b,,c", "  pad  ", "abba", "<a><a>", "the the cat", "b", "ab", "KsA", "z", "5", "+", "Éé", "bxxab a", "éy-Sk", "acabxab")
+| == (.)\\1\\> TRUE 
+| c(-1L, 2L, -1L, -1L, -1L, -1L, -1L, -1L, 3L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L)
+| c(-1L, 2L, -1L, -1L, -1L, -1L, -1L, -1L, 2L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L)
+| c("", "f<o>", "aab", "abab", "1010", "a,b,,c", "  pad  ", "abba", "aa<a>", "the the cat", "b", "ab", "KsA", "z", "5", "+", "Éé", "bxxab a", "éy-Sk", "acabxab")
+| == (.)\\1\\b TRUE 
+| c(-1L, 2L, -1L, -1L, -1L, 4L, 1L, -1L, 3L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L)
+| c(-1L, 2L, -1L, -1L, -1L, 2L, 2L, -1L, 2L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L)
+| c("", "f<o>", "aab", "abab", "1010", "a,b<,>c", "< >pad< >", "abba", "aa<a>", "the the cat", "b", "ab", "KsA", "z", "5", "+", "Éé", "bxxab a", "éy-Sk", "acabxab")
+| == (.)\\1\\B TRUE 
+| c(-1L, -1L, 1L, -1L, -1L, -1L, -1L, 2L, 1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, 2L, -1L, -1L)
+| c(-1L, -1L, 2L, -1L, -1L, -1L, -1L, 2L, 2L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, 2L, -1L, -1L)
+| c("", "foo", "<a>b", "abab", "1010", "a,b,,c", "  pad  ", "a<b>a", "<a>aa", "the the cat", "b", "ab", "KsA", "z", "5", "+", "Éé", "b<x>ab a", "éy-Sk", "acabxab")
+| == (.)\\1$ TRUE 
+| c(-1L, 2L, -1L, -1L, -1L, -1L, 6L, -1L, 3L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L)
+| c(-1L, 2L, -1L, -1L, -1L, -1L, 2L, -1L, 2L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L)
+| c("", "f<o>", "aab", "abab", "1010", "a,b,,c", "  pad< >", "abba", "aa<a>", "the the cat", "b", "ab", "KsA", "z", "5", "+", "Éé", "bxxab a", "éy-Sk", "acabxab")
+| == (a)\\1? TRUE 
+| c(-1L, -1L, 1L, 1L, -1L, 1L, 4L, 1L, 1L, 10L, -1L, 1L, 3L, -1L, -1L, -1L, -1L, 4L, -1L, 1L)
+| c(-1L, -1L, 2L, 1L, -1L, 1L, 1L, 1L, 2L, 1L, -1L, 1L, 1L, -1L, -1L, -1L, -1L, 1L, -1L, 1L)
+| c("", "foo", "<a>b", "<a>b<a>b", "1010", "<a>,b,,c", "  p<a>d  ", "<a>bb<a>", "<a><a>", "the the c<a>t", "b", "<a>b", "Ks<A>", "z", "5", "+", "Éé", "bxx<a>b <a>", "éy-Sk", "<a>c<a>bx<a>b")
+| == (a)(\\1)*b TRUE 
+| c(-1L, -1L, 1L, 1L, -1L, -1L, -1L, 1L, -1L, -1L, -1L, 1L, -1L, -1L, -1L, -1L, -1L, 4L, -1L, 3L)
+| c(-1L, -1L, 3L, 2L, -1L, -1L, -1L, 2L, -1L, -1L, -1L, 2L, -1L, -1L, -1L, -1L, -1L, 2L, -1L, 2L)
+| c("", "foo", "<a>", "<a><a>", "1010", "a,b,,c", "  pad  ", "<a>ba", "aaaa", "the the cat", "b", "<a>", "KsA", "z", "5", "+", "Éé", "bxx<a> a", "éy-Sk", "ac<a>x<a>")
+| == (?i)(a)\\1 TRUE 
+| c(-1L, -1L, 1L, -1L, -1L, -1L, -1L, -1L, 1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L)
+| c(-1L, -1L, 2L, -1L, -1L, -1L, -1L, -1L, 2L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L)
+| c("", "foo", "<a>b", "abab", "1010", "a,b,,c", "  pad  ", "abba", "<a><a>", "the the cat", "b", "ab", "KsA", "z", "5", "+", "Éé", "bxxab a", "éy-Sk", "acabxab")
+| == (?:a(b))\\1 TRUE 
+| c(-1L, -1L, -1L, -1L, -1L, -1L, -1L, 1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L)
+| c(-1L, -1L, -1L, -1L, -1L, -1L, -1L, 3L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L)
+| c("", "foo", "aab", "abab", "1010", "a,b,,c", "  pad  ", "<b>a", "aaaa", "the the cat", "b", "ab", "KsA", "z", "5", "+", "Éé", "bxxab a", "éy-Sk", "acabxab")
+| == [z-a] TRUE 
+| invalid regular expression, reason 'Invalid character range'
+| invalid regular expression, reason 'Invalid character range'
+| TRE pattern compilation error 'Invalid character range'
+| == [b-a]x TRUE 
+| invalid regular expression, reason 'Invalid character range'
+| invalid regular expression, reason 'Invalid character range'
+| TRE pattern compilation error 'Invalid character range'
+| == [a-c-e] TRUE 
+| invalid regular expression, reason 'Invalid character range'
+| invalid regular expression, reason 'Invalid character range'
+| TRE pattern compilation error 'Invalid character range'
+| == [a-[:digit:]] TRUE 
+| invalid regular expression, reason 'Invalid character range'
+| invalid regular expression, reason 'Invalid character range'
+| TRE pattern compilation error 'Invalid character range'
+| == [+-[:digit:]] TRUE 
+| c(-1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L)
+| c(-1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L)
+| c("", "foo", "aab", "abab", "1010", "a,b,,c", "  pad  ", "abba", "aaaa", "the the cat", "b", "ab", "KsA", "z", "5", "+", "Éé", "bxxab a", "éy-Sk", "acabxab")
+| == [[-a] TRUE 
+| c(-1L, -1L, 1L, 1L, -1L, 1L, 4L, 1L, 1L, 10L, -1L, 1L, 3L, -1L, -1L, -1L, -1L, 4L, -1L, 1L)
+| c(-1L, -1L, 1L, 1L, -1L, 1L, 1L, 1L, 1L, 1L, -1L, 1L, 1L, -1L, -1L, -1L, -1L, 1L, -1L, 1L)
+| c("", "foo", "<><>b", "<>b<>b", "1010", "<>,b,,c", "  p<>d  ", "<>bb<>", "<><><><>", "the the c<>t", "b", "<>b", "Ks<>", "z", "5", "+", "Éé", "bxx<>b <>", "éy-Sk", "<>c<>bx<>b")
+| == [a-] TRUE 
+| c(-1L, -1L, 1L, 1L, -1L, 1L, 4L, 1L, 1L, 10L, -1L, 1L, 3L, -1L, -1L, -1L, -1L, 4L, 3L, 1L)
+| c(-1L, -1L, 1L, 1L, -1L, 1L, 1L, 1L, 1L, 1L, -1L, 1L, 1L, -1L, -1L, -1L, -1L, 1L, 1L, 1L)
+| c("", "foo", "<><>b", "<>b<>b", "1010", "<>,b,,c", "  p<>d  ", "<>bb<>", "<><><><>", "the the c<>t", "b", "<>b", "Ks<>", "z", "5", "+", "Éé", "bxx<>b <>", "éy<>Sk", "<>c<>bx<>b")
+| == [-a] TRUE 
+| c(-1L, -1L, 1L, 1L, -1L, 1L, 4L, 1L, 1L, 10L, -1L, 1L, 3L, -1L, -1L, -1L, -1L, 4L, 3L, 1L)
+| c(-1L, -1L, 1L, 1L, -1L, 1L, 1L, 1L, 1L, 1L, -1L, 1L, 1L, -1L, -1L, -1L, -1L, 1L, 1L, 1L)
+| c("", "foo", "<><>b", "<>b<>b", "1010", "<>,b,,c", "  p<>d  ", "<>bb<>", "<><><><>", "the the c<>t", "b", "<>b", "Ks<>", "z", "5", "+", "Éé", "bxx<>b <>", "éy<>Sk", "<>c<>bx<>b")
+| == [--a] TRUE 
+| c(-1L, 1L, 1L, 1L, 1L, 1L, 3L, 1L, 1L, 1L, 1L, 1L, 1L, 1L, 1L, -1L, -1L, 1L, 2L, 1L)
+| c(-1L, 1L, 1L, 1L, 1L, 1L, 1L, 1L, 1L, 1L, 1L, 1L, 1L, 1L, 1L, -1L, -1L, 1L, 1L, 1L)
+| c("", "<><><>", "<><><>", "<><><><>", "<><><><>", "<>,<>,,<>", "  <><><>  ", "<><><><>", "<><><><>", "<><><> <><><> <><><>", "<>", "<><>", "<><><>", "<>", "<>", "+", "Éé", "<><><><><> <>", "é<><><><>", "<><><><><><><>")
+| == [a-c-] TRUE 
+| c(-1L, -1L, 1L, 1L, -1L, 1L, 4L, 1L, 1L, 9L, 1L, 1L, 3L, -1L, -1L, -1L, -1L, 1L, 3L, 1L)
+| c(-1L, -1L, 1L, 1L, -1L, 1L, 1L, 1L, 1L, 1L, 1L, 1L, 1L, -1L, -1L, -1L, -1L, 1L, 1L, 1L)
+| c("", "foo", "<><><>", "<><><><>", "1010", "<>,<>,,<>", "  p<>d  ", "<><><><>", "<><><><>", "the the <><>t", "<>", "<><>", "Ks<>", "z", "5", "+", "Éé", "<>xx<><> <>", "éy<>Sk", "<><><><>x<><>")
+| == [^-a] TRUE 
+| c(-1L, 1L, 3L, 2L, 1L, 2L, 1L, 2L, -1L, 1L, 1L, 2L, 1L, 1L, 1L, 1L, 1L, 1L, 1L, 2L)
+| c(-1L, 1L, 1L, 1L, 1L, 1L, 1L, 1L, -1L, 1L, 1L, 1L, 1L, 1L, 1L, 1L, 1L, 1L, 1L, 1L)
+| c("", "<><><>", "aa<>", "a<>a<>", "<><><><>", "a<><><><><>", "<><><>a<><><>", "a<><>a", "aaaa", "<><><><><><><><><>a<>", "<>", "a<>", "<><>A", "<>", "<>", "<>", "<><>", "<><><>a<><>a", "<><>-<><>", "a<>a<><>a<>")
+| == [^z-a] TRUE 
+| invalid regular expression, reason 'Invalid character range'
+| invalid regular expression, reason 'Invalid character range'
+| TRE pattern compilation error 'Invalid character range'
+| == [a- TRUE 
+| invalid regular expression, reason 'Invalid character range'
+| invalid regular expression, reason 'Invalid character range'
+| TRE pattern compilation error 'Invalid character range'
+| == [a-c- TRUE 
+| invalid regular expression, reason 'Invalid character range'
+| invalid regular expression, reason 'Invalid character range'
+| TRE pattern compilation error 'Invalid character range'
+| == [[:alpha:]-z] TRUE 
+| invalid regular expression, reason 'Invalid character range'
+| invalid regular expression, reason 'Invalid character range'
+| TRE pattern compilation error 'Invalid character range'
+| == [[:alpha:]-] TRUE 
+| c(-1L, 1L, 1L, 1L, -1L, 1L, 3L, 1L, 1L, 1L, 1L, 1L, 1L, 1L, -1L, -1L, 1L, 1L, 1L, 1L)
+| c(-1L, 1L, 1L, 1L, -1L, 1L, 1L, 1L, 1L, 1L, 1L, 1L, 1L, 1L, -1L, -1L, 1L, 1L, 1L, 1L)
+| c("", "<><><>", "<><><>", "<><><><>", "1010", "<>,<>,,<>", "  <><><>  ", "<><><><>", "<><><><>", "<><><> <><><> <><><>", "<>", "<><>", "<><><>", "<>", "5", "+", "<><>", "<><><><><> <>", "<><><><><>", "<><><><><><><>")
+| == []-a] TRUE 
+| c(-1L, -1L, 1L, 1L, -1L, 1L, 4L, 1L, 1L, 10L, -1L, 1L, 3L, -1L, -1L, -1L, -1L, 4L, -1L, 1L)
+| c(-1L, -1L, 1L, 1L, -1L, 1L, 1L, 1L, 1L, 1L, -1L, 1L, 1L, -1L, -1L, -1L, -1L, 1L, -1L, 1L)
+| c("", "foo", "<><>b", "<>b<>b", "1010", "<>,b,,c", "  p<>d  ", "<>bb<>", "<><><><>", "the the c<>t", "b", "<>b", "Ks<>", "z", "5", "+", "Éé", "bxx<>b <>", "éy-Sk", "<>c<>bx<>b")
+| == [+--] TRUE 
+| c(-1L, -1L, -1L, -1L, -1L, 2L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, 1L, -1L, -1L, 3L, -1L)
+| c(-1L, -1L, -1L, -1L, -1L, 1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, 1L, -1L, -1L, 1L, -1L)
+| c("", "foo", "aab", "abab", "1010", "a<>b<><>c", "  pad  ", "abba", "aaaa", "the the cat", "b", "ab", "KsA", "z", "5", "<>", "Éé", "bxxab a", "éy<>Sk", "acabxab")
+| == [[.a.]] TRUE 
+| invalid regular expression, reason 'Unknown collating element'
+| invalid regular expression, reason 'Unknown collating element'
+| TRE pattern compilation error 'Unknown collating element'
+| == [[=a=]] TRUE 
+| invalid regular expression, reason 'Unknown collating element'
+| invalid regular expression, reason 'Unknown collating element'
+| TRE pattern compilation error 'Unknown collating element'
+| == [[.a TRUE 
+| invalid regular expression, reason 'Unknown collating element'
+| invalid regular expression, reason 'Unknown collating element'
+| TRE pattern compilation error 'Unknown collating element'
+| == [[:alpha TRUE 
+| invalid regular expression, reason 'Unknown character class name'
+| invalid regular expression, reason 'Unknown character class name'
+| TRE pattern compilation error 'Unknown character class name'
+| == [a[:digit:]-z] TRUE 
+| invalid regular expression, reason 'Invalid character range'
+| invalid regular expression, reason 'Invalid character range'
+| TRE pattern compilation error 'Invalid character range'
+| == [%--] TRUE 
+| c(-1L, -1L, -1L, -1L, -1L, 2L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, 1L, -1L, -1L, 3L, -1L)
+| c(-1L, -1L, -1L, -1L, -1L, 1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, 1L, -1L, -1L, 1L, -1L)
+| c("", "foo", "aab", "abab", "1010", "a<>b<><>c", "  pad  ", "abba", "aaaa", "the the cat", "b", "ab", "KsA", "z", "5", "<>", "Éé", "bxxab a", "éy<>Sk", "acabxab")
+| == [!--/] TRUE 
+| c(-1L, -1L, -1L, -1L, -1L, 2L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, 1L, -1L, -1L, 3L, -1L)
+| c(-1L, -1L, -1L, -1L, -1L, 1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, 1L, -1L, -1L, 1L, -1L)
+| c("", "foo", "aab", "abab", "1010", "a<>b<><>c", "  pad  ", "abba", "aaaa", "the the cat", "b", "ab", "KsA", "z", "5", "<>", "Éé", "bxxab a", "éy<>Sk", "acabxab")
+| == a** TRUE 
+| invalid regular expression, reason 'Invalid use of repetition operators'
+| invalid regular expression, reason 'Invalid use of repetition operators'
+| TRE pattern compilation error 'Invalid use of repetition operators'
+| == a*+ TRUE 
+| invalid regular expression, reason 'Invalid use of repetition operators'
+| invalid regular expression, reason 'Invalid use of repetition operators'
+| TRE pattern compilation error 'Invalid use of repetition operators'
+| == a+* TRUE 
+| invalid regular expression, reason 'Invalid use of repetition operators'
+| invalid regular expression, reason 'Invalid use of repetition operators'
+| TRE pattern compilation error 'Invalid use of repetition operators'
+| == a?* TRUE 
+| invalid regular expression, reason 'Invalid use of repetition operators'
+| invalid regular expression, reason 'Invalid use of repetition operators'
+| TRE pattern compilation error 'Invalid use of repetition operators'
+| == a??* TRUE 
+| c(1L, 1L, 1L, 1L, 1L, 1L, 1L, 1L, 1L, 1L, 1L, 1L, 1L, 1L, 1L, 1L, 1L, 1L, 1L, 1L)
+| c(0L, 0L, 0L, 0L, 0L, 0L, 0L, 0L, 0L, 0L, 0L, 0L, 0L, 0L, 0L, 0L, 0L, 0L, 0L, 0L)
+| c("<>", "<>f<>o<>o<>", "<>a<>a<>b<>", "<>a<>b<>a<>b<>", "<>1<>0<>1<>0<>", "<>a<>,<>b<>,<>,<>c<>", "<> <> <>p<>a<>d<> <> <>", "<>a<>b<>b<>a<>", "<>a<>a<>a<>a<>", "<>t<>h<>e<> <>t<>h<>e<> <>c<>a<>t<>", "<>b<>", "<>a<>b<>", "<>K<>s<>A<>", "<>z<>", "<>5<>", "<>+<>", "<>É<>é<>", "<>b<>x<>x<>a<>b<> <>a<>", "<>é<>y<>-<>S<>k<>", "<>a<>c<>a<>b<>x<>a<>b<>")
+| == a?? TRUE 
+| c(1L, 1L, 1L, 1L, 1L, 1L, 1L, 1L, 1L, 1L, 1L, 1L, 1L, 1L, 1L, 1L, 1L, 1L, 1L, 1L)
+| c(0L, 0L, 0L, 0L, 0L, 0L, 0L, 0L, 0L, 0L, 0L, 0L, 0L, 0L, 0L, 0L, 0L, 0L, 0L, 0L)
+| c("<>", "<>f<>o<>o<>", "<>a<>a<>b<>", "<>a<>b<>a<>b<>", "<>1<>0<>1<>0<>", "<>a<>,<>b<>,<>,<>c<>", "<> <> <>p<>a<>d<> <> <>", "<>a<>b<>b<>a<>", "<>a<>a<>a<>a<>", "<>t<>h<>e<> <>t<>h<>e<> <>c<>a<>t<>", "<>b<>", "<>a<>b<>", "<>K<>s<>A<>", "<>z<>", "<>5<>", "<>+<>", "<>É<>é<>", "<>b<>x<>x<>a<>b<> <>a<>", "<>é<>y<>-<>S<>k<>", "<>a<>c<>a<>b<>x<>a<>b<>")
+| == a*?* TRUE 
+| c(1L, 1L, 1L, 1L, 1L, 1L, 1L, 1L, 1L, 1L, 1L, 1L, 1L, 1L, 1L, 1L, 1L, 1L, 1L, 1L)
+| c(0L, 0L, 0L, 0L, 0L, 0L, 0L, 0L, 0L, 0L, 0L, 0L, 0L, 0L, 0L, 0L, 0L, 0L, 0L, 0L)
+| c("<>", "<>f<>o<>o<>", "<>a<>a<>b<>", "<>a<>b<>a<>b<>", "<>1<>0<>1<>0<>", "<>a<>,<>b<>,<>,<>c<>", "<> <> <>p<>a<>d<> <> <>", "<>a<>b<>b<>a<>", "<>a<>a<>a<>a<>", "<>t<>h<>e<> <>t<>h<>e<> <>c<>a<>t<>", "<>b<>", "<>a<>b<>", "<>K<>s<>A<>", "<>z<>", "<>5<>", "<>+<>", "<>É<>é<>", "<>b<>x<>x<>a<>b<> <>a<>", "<>é<>y<>-<>S<>k<>", "<>a<>c<>a<>b<>x<>a<>b<>")
+| == (a*)* TRUE 
+| c(1L, 1L, 1L, 1L, 1L, 1L, 1L, 1L, 1L, 1L, 1L, 1L, 1L, 1L, 1L, 1L, 1L, 1L, 1L, 1L)
+| c(0L, 0L, 2L, 1L, 0L, 1L, 0L, 1L, 4L, 0L, 0L, 1L, 0L, 0L, 0L, 0L, 0L, 0L, 0L, 1L)
+| c("<>", "<>f<>o<>o<>", "<aa>b<>", "<a>b<a>b<>", "<>1<>0<>1<>0<>", "<a>,<>b<>,<>,<>c<>", "<> <> <>p<a>d<> <> <>", "<a>b<>b<a>", "<aaaa>", "<>t<>h<>e<> <>t<>h<>e<> <>c<a>t<>", "<>b<>", "<a>b<>", "<>K<>s<A>", "<>z<>", "<>5<>", "<>+<>", "<>É<>é<>", "<>b<>x<>x<a>b<> <a>", "<>é<>y<>-<>S<>k<>", "<a>c<a>b<>x<a>b<>")
+| == a{2}* TRUE 
+| invalid regular expression, reason 'Invalid use of repetition operators'
+| invalid regular expression, reason 'Invalid use of repetition operators'
+| TRE pattern compilation error 'Invalid use of repetition operators'
+| == a{2}+ TRUE 
+| invalid regular expression, reason 'Invalid use of repetition operators'
+| invalid regular expression, reason 'Invalid use of repetition operators'
+| TRE pattern compilation error 'Invalid use of repetition operators'
+| == a{2}? TRUE 
+| c(-1L, -1L, 1L, -1L, -1L, -1L, -1L, -1L, 1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L)
+| c(-1L, -1L, 2L, -1L, -1L, -1L, -1L, -1L, 2L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L)
+| c("", "foo", "<>b", "abab", "1010", "a,b,,c", "  pad  ", "abba", "<><>", "the the cat", "b", "ab", "KsA", "z", "5", "+", "Éé", "bxxab a", "éy-Sk", "acabxab")
+| == a{2}?* TRUE 
+| c(1L, 1L, 1L, 1L, 1L, 1L, 1L, 1L, 1L, 1L, 1L, 1L, 1L, 1L, 1L, 1L, 1L, 1L, 1L, 1L)
+| c(0L, 0L, 0L, 0L, 0L, 0L, 0L, 0L, 0L, 0L, 0L, 0L, 0L, 0L, 0L, 0L, 0L, 0L, 0L, 0L)
+| c("<>", "<>f<>o<>o<>", "<>a<>a<>b<>", "<>a<>b<>a<>b<>", "<>1<>0<>1<>0<>", "<>a<>,<>b<>,<>,<>c<>", "<> <> <>p<>a<>d<> <> <>", "<>a<>b<>b<>a<>", "<>a<>a<>a<>a<>", "<>t<>h<>e<> <>t<>h<>e<> <>c<>a<>t<>", "<>b<>", "<>a<>b<>", "<>K<>s<>A<>", "<>z<>", "<>5<>", "<>+<>", "<>É<>é<>", "<>b<>x<>x<>a<>b<> <>a<>", "<>é<>y<>-<>S<>k<>", "<>a<>c<>a<>b<>x<>a<>b<>")
+| == ** TRUE 
+| invalid regular expression, reason 'Invalid use of repetition operators'
+| invalid regular expression, reason 'Invalid use of repetition operators'
+| TRE pattern compilation error 'Invalid use of repetition operators'
+| == ^** TRUE 
+| invalid regular expression, reason 'Invalid use of repetition operators'
+| invalid regular expression, reason 'Invalid use of repetition operators'
+| TRE pattern compilation error 'Invalid use of repetition operators'
+| == (**) TRUE 
+| invalid regular expression, reason 'Invalid use of repetition operators'
+| invalid regular expression, reason 'Invalid use of repetition operators'
+| TRE pattern compilation error 'Invalid use of repetition operators'
+| == *a TRUE 
+| c(-1L, -1L, 1L, 1L, -1L, 1L, 4L, 1L, 1L, 10L, -1L, 1L, 3L, -1L, -1L, -1L, -1L, 4L, -1L, 1L)
+| c(-1L, -1L, 1L, 1L, -1L, 1L, 1L, 1L, 1L, 1L, -1L, 1L, 1L, -1L, -1L, -1L, -1L, 1L, -1L, 1L)
+| c("", "foo", "<><>b", "<>b<>b", "1010", "<>,b,,c", "  p<>d  ", "<>bb<>", "<><><><>", "the the c<>t", "b", "<>b", "Ks<>", "z", "5", "+", "Éé", "bxx<>b <>", "éy-Sk", "<>c<>bx<>b")
+| == +* TRUE 
+| invalid regular expression, reason 'Invalid use of repetition operators'
+| invalid regular expression, reason 'Invalid use of repetition operators'
+| TRE pattern compilation error 'Invalid use of repetition operators'
+| == a|** TRUE 
+| invalid regular expression, reason 'Invalid use of repetition operators'
+| invalid regular expression, reason 'Invalid use of repetition operators'
+| TRE pattern compilation error 'Invalid use of repetition operators'
+| == (a|b)** TRUE 
+| invalid regular expression, reason 'Invalid use of repetition operators'
+| invalid regular expression, reason 'Invalid use of repetition operators'
+| TRE pattern compilation error 'Invalid use of repetition operators'
+| == \\x41 TRUE 
+| c(-1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, 3L, -1L, -1L, -1L, -1L, -1L, -1L, -1L)
+| c(-1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, 1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L)
+| c("", "foo", "aab", "abab", "1010", "a,b,,c", "  pad  ", "abba", "aaaa", "the the cat", "b", "ab", "Ks<>", "z", "5", "+", "Éé", "bxxab a", "éy-Sk", "acabxab")
+| == \\x{41} TRUE 
+| c(-1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, 3L, -1L, -1L, -1L, -1L, -1L, -1L, -1L)
+| c(-1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, 1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L)
+| c("", "foo", "aab", "abab", "1010", "a,b,,c", "  pad  ", "abba", "aaaa", "the the cat", "b", "ab", "Ks<>", "z", "5", "+", "Éé", "bxxab a", "éy-Sk", "acabxab")
+| == \\x41b TRUE 
+| c(-1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L)
+| c(-1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L)
+| c("", "foo", "aab", "abab", "1010", "a,b,,c", "  pad  ", "abba", "aaaa", "the the cat", "b", "ab", "KsA", "z", "5", "+", "Éé", "bxxab a", "éy-Sk", "acabxab")
+| == (\\x41)\\1 TRUE 
+| c(-1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L)
+| c(-1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L)
+| c("", "foo", "aab", "abab", "1010", "a,b,,c", "  pad  ", "abba", "aaaa", "the the cat", "b", "ab", "KsA", "z", "5", "+", "Éé", "bxxab a", "éy-Sk", "acabxab")
+| == [\\x41] TRUE 
+| c(-1L, -1L, -1L, -1L, 1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, 2L, -1L, 5L)
+| c(-1L, -1L, -1L, -1L, 1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, 1L, -1L, 1L)
+| c("", "foo", "aab", "abab", "<>0<>0", "a,b,,c", "  pad  ", "abba", "aaaa", "the the cat", "b", "ab", "KsA", "z", "5", "+", "Éé", "b<><>ab a", "éy-Sk", "acab<>ab")
+| == \\k TRUE 
+| c(-1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, 5L, -1L)
+| c(-1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, 1L, -1L)
+| c("", "foo", "aab", "abab", "1010", "a,b,,c", "  pad  ", "abba", "aaaa", "the the cat", "b", "ab", "KsA", "z", "5", "+", "Éé", "bxxab a", "éy-S<>", "acabxab")
+| == \\S\\k TRUE 
+| c(-1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, 4L, -1L)
+| c(-1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, 2L, -1L)
+| c("", "foo", "aab", "abab", "1010", "a,b,,c", "  pad  ", "abba", "aaaa", "the the cat", "b", "ab", "KsA", "z", "5", "+", "Éé", "bxxab a", "éy-<>", "acabxab")
+| == \\y TRUE 
+| c(-1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, 2L, -1L)
+| c(-1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, 1L, -1L)
+| c("", "foo", "aab", "abab", "1010", "a,b,,c", "  pad  ", "abba", "aaaa", "the the cat", "b", "ab", "KsA", "z", "5", "+", "Éé", "bxxab a", "é<>-Sk", "acabxab")
+| == \\Ka TRUE 
+| c(-1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L)
+| c(-1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L)
+| c("", "foo", "aab", "abab", "1010", "a,b,,c", "  pad  ", "abba", "aaaa", "the the cat", "b", "ab", "KsA", "z", "5", "+", "Éé", "bxxab a", "éy-Sk", "acabxab")
+| == \\xe9 TRUE 
+| c(-1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, 2L, -1L, 1L, -1L)
+| c(-1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, 1L, -1L, 1L, -1L)
+| c("", "foo", "aab", "abab", "1010", "a,b,,c", "  pad  ", "abba", "aaaa", "the the cat", "b", "ab", "KsA", "z", "5", "+", "É<>", "bxxab a", "<>y-Sk", "acabxab")
+| == \\x{e9} TRUE 
+| c(-1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, 2L, -1L, 1L, -1L)
+| c(-1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, 1L, -1L, 1L, -1L)
+| c("", "foo", "aab", "abab", "1010", "a,b,,c", "  pad  ", "abba", "aaaa", "the the cat", "b", "ab", "KsA", "z", "5", "+", "É<>", "bxxab a", "<>y-Sk", "acabxab")
+| == s\\x41k TRUE 
+| c(-1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L)
+| c(-1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L)
+| c("", "foo", "aab", "abab", "1010", "a,b,,c", "  pad  ", "abba", "aaaa", "the the cat", "b", "ab", "KsA", "z", "5", "+", "Éé", "bxxab a", "éy-Sk", "acabxab")
+| == \\- TRUE 
+| c(-1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, 3L, -1L)
+| c(-1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, 1L, -1L)
+| c("", "foo", "aab", "abab", "1010", "a,b,,c", "  pad  ", "abba", "aaaa", "the the cat", "b", "ab", "KsA", "z", "5", "+", "Éé", "bxxab a", "éy<>Sk", "acabxab")
+| == \\_a TRUE 
+| c(-1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L)
+| c(-1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L, -1L)
+| c("", "foo", "aab", "abab", "1010", "a,b,,c", "  pad  ", "abba", "aaaa", "the the cat", "b", "ab", "KsA", "z", "5", "+", "Éé", "bxxab a", "éy-Sk", "acabxab")
+[messages]
+[warnings]
+[errors]
+[value]
+NULL
+| NULL

@@ -3,8 +3,8 @@
 // Parts of this file are modified translations into Rust of the TRE sources that GNU R ships,
 // and keep their copyright notices:
 //
-// GNU R: src/extra/tre/ (tre-parse.c, tre-compile.c, tre-match-parallel.c, tre-match-utils.h,
-// regexec.c)
+// GNU R: src/extra/tre/ (tre-parse.c, tre-compile.c, tre-match-parallel.c, tre-match-backtrack.c,
+// tre-match-utils.h, regexec.c)
 //     Copyright (c) 2001-2009 Ville Laurikari <vl@iki.fi>
 //     All rights reserved.
 //
@@ -52,9 +52,12 @@
 //! paths changes no result.
 //!
 //! An atom's characters come from the same translated snippet the DFA compiles, so both agree on
-//! what it matches. A pattern outside what this module models (backreferences, `\Q`, approximate
-//! bounds, an inline flag group that changes how the pattern groups) does not compile, and its
-//! groups come from the backtracker.
+//! what it matches. A pattern outside what this module models (`\Q`, approximate bounds, an
+//! inline flag group that changes how the pattern groups) does not compile, and its groups come
+//! from the backtracker.
+//!
+//! A pattern with back-references runs on TRE's own backtracking matcher
+//! ([`search_backtracking`]), which has quirks of its own that decide whether it matches at all.
 
 //!
 //! GNU R runs TRE on single bytes when the pattern and the text are ASCII, and on wide
@@ -92,17 +95,206 @@ pub(crate) fn compile(pattern: &str, ignore_case: bool, groups: usize) -> Option
     Some(Tnfa { wide, bytes })
 }
 
+impl Tnfa {
+    /// The number of capture groups, not counting the whole match.
+    pub(crate) fn group_count(&self) -> usize {
+        self.wide.submatches.len() - 1
+    }
+
+    /// The automaton TRE runs on `text`.
+    fn machine(&self, text: &str) -> &Machine {
+        match &self.bytes {
+            Some(bytes) if text.is_ascii() => bytes,
+            _ => &self.wide,
+        }
+    }
+}
+
 /// The match TRE finds in `text` when its leftmost match starts at byte `start`, and its groups
 /// as byte ranges, or `None` when no match starts there.
 pub(crate) fn search(tnfa: &Tnfa, text: &str, start: usize) -> Option<Groups> {
-    let machine = match &tnfa.bytes {
-        Some(bytes) if text.is_ascii() => bytes,
-        _ => &tnfa.wide,
-    };
+    let machine = tnfa.machine(text);
     match machine.workspace.try_borrow_mut() {
         Ok(mut workspace) => run(machine, &mut workspace, text, start),
         Err(_) => run(machine, &mut Workspace::default(), text, start),
     }
+}
+
+/// A path [`search_backtracking`] left for later. Its tags are a row of their own.
+struct Choice {
+    position: usize,
+    previous_next: char,
+    state: u32,
+}
+
+/// TRE's `tre_tnfa_run_backtrack` followed by `tre_fill_pmatch`, for a pattern with
+/// back-references: the first match at or after byte `from`, and its groups as byte ranges.
+///
+/// GNU R hands TRE the rest of the text for every search after the first, with `REG_NOTBOL`, so
+/// `^` cannot match there and no character comes before it.
+///
+/// TRE moves on to the next starting position only while the path that failed last had not read
+/// the whole text. So `(.+)\1` finds nothing in `foo`: at the first position, `.+` runs to the
+/// end of the text. This follows TRE there and in what it takes for the character before the
+/// position after a back-reference.
+pub(crate) fn search_backtracking(tnfa: &Tnfa, whole: &str, from: usize) -> Option<Groups> {
+    let machine = tnfa.machine(whole);
+    let text = whole.get(from..)?;
+    let next_at = |position: usize| text[position..].chars().next().unwrap_or('\0');
+    let blocked = |assertions: u8, position: usize, previous: char, next: char| {
+        (from > 0 && assertions & AT_LINE_START != 0)
+            || assertions_fail(assertions, position, previous, next)
+    };
+    let tag_count = machine.tag_count;
+    let tags_of = |transition: &Transition| {
+        &machine.transition_tags[transition.tags_start as usize..transition.tags_end as usize]
+    };
+    let mut tags = vec![-1i64; tag_count];
+    let mut match_tags = vec![-1i64; tag_count];
+    let mut match_end = -1i64;
+    let mut choices: Vec<Choice> = Vec::new();
+    let mut choice_tags: Vec<i64> = Vec::new();
+    // Whether the path now followed passed a state by an empty back-reference.
+    let mut passed_empty = vec![false; machine.state_sets.len()];
+    let mut start = 0;
+    let mut before_start = '\0';
+    loop {
+        tags.fill(-1);
+        passed_empty.fill(false);
+        let mut position = start;
+        let mut next = next_at(position);
+        let mut state = None;
+        for transition in &machine.initial {
+            if blocked(transition.assertions, position, before_start, next) {
+                continue;
+            }
+            let row = if state.is_none() {
+                state = Some(transition.target);
+                &mut tags[..]
+            } else {
+                choices.push(Choice {
+                    position,
+                    previous_next: next,
+                    state: transition.target,
+                });
+                choice_tags.resize(choices.len() * tag_count, -1);
+                let row = (choices.len() - 1) * tag_count;
+                choice_tags[row..].fill(-1);
+                &mut choice_tags[row..]
+            };
+            for &tag in tags_of(transition) {
+                row[tag as usize] = position as i64;
+            }
+        }
+        // TRE sets the tags of the first path after it saved the others, whose tags it copied
+        // while they were still unset, as here.
+        loop {
+            let step = state.and_then(|current| {
+                if current == machine.final_state {
+                    let here = position as i64;
+                    if match_end < here
+                        || (match_end == here && tag_order(&machine.minimize, &tags, &match_tags))
+                    {
+                        match_end = here;
+                        match_tags.copy_from_slice(&tags);
+                    }
+                    return None;
+                }
+                let set = machine.state_sets[current as usize];
+                let previous = next;
+                if let Some(group) = machine.sets[set as usize].back_reference {
+                    let spans = group_spans(machine, &tags, position as i64);
+                    // A group that has not matched refers to the empty string.
+                    let (group_start, group_end) = spans
+                        .get(group as usize)
+                        .copied()
+                        .flatten()
+                        .unwrap_or((0, 0));
+                    let referred = &text[group_start..group_end];
+                    if !text[position..].starts_with(referred) {
+                        return None;
+                    }
+                    let empty = referred.is_empty();
+                    if empty && passed_empty[current as usize] {
+                        return None;
+                    }
+                    passed_empty[current as usize] = empty;
+                    position += referred.len();
+                } else {
+                    if position >= text.len() {
+                        return None;
+                    }
+                    position += next.len_utf8();
+                }
+                next = next_at(position);
+                let is_reference = machine.sets[set as usize].back_reference.is_some();
+                if !is_reference && !contains(machine, set, previous) {
+                    return None;
+                }
+                let transitions = machine.transition_starts[current as usize] as usize
+                    ..machine.transition_starts[current as usize + 1] as usize;
+                let mut taken: Option<&Transition> = None;
+                for transition in &machine.transitions[transitions] {
+                    if (transition.guard != UNGUARDED
+                        && !contains(machine, transition.guard, previous))
+                        || blocked(transition.assertions, position, previous, next)
+                    {
+                        continue;
+                    }
+                    if taken.is_none() {
+                        taken = Some(transition);
+                        continue;
+                    }
+                    choices.push(Choice {
+                        position,
+                        previous_next: next,
+                        state: transition.target,
+                    });
+                    let row = (choices.len() - 1) * tag_count;
+                    choice_tags.truncate(row);
+                    choice_tags.extend_from_slice(&tags);
+                    for &tag in tags_of(transition) {
+                        choice_tags[row + tag as usize] = position as i64;
+                    }
+                }
+                let taken = taken?;
+                for &tag in tags_of(taken) {
+                    tags[tag as usize] = position as i64;
+                }
+                Some(taken.target)
+            });
+            if step.is_some() {
+                state = step;
+                continue;
+            }
+            let Some(choice) = choices.pop() else {
+                break;
+            };
+            let row = choices.len() * tag_count;
+            tags.copy_from_slice(&choice_tags[row..row + tag_count]);
+            position = choice.position;
+            next = choice.previous_next;
+            let set = machine.state_sets[choice.state as usize];
+            if machine.sets[set as usize].back_reference.is_some() {
+                passed_empty[choice.state as usize] = false;
+            }
+            state = Some(choice.state);
+        }
+        if match_end >= 0 {
+            break;
+        }
+        if position >= text.len() {
+            return None;
+        }
+        before_start = next_at(start);
+        start += before_start.len_utf8();
+    }
+    Some(
+        group_spans(machine, &match_tags, match_end)
+            .into_iter()
+            .map(|span| span.map(|(start, end)| (start + from, end + from)))
+            .collect(),
+    )
 }
 
 /// TRE's automaton in one mode, with the buffers its matcher reuses.
@@ -181,6 +373,8 @@ struct CharSet {
     ascii: u128,
     ranges_start: u32,
     ranges_end: u32,
+    /// The group whose text a state with this set matches instead of a character.
+    back_reference: Option<u32>,
     /// The characters an approximate match cannot substitute for one of the set.
     unsubstitutable: Unsubstitutable,
 }
@@ -883,6 +1077,7 @@ impl CharSets {
             ascii,
             ranges_start,
             ranges_end: self.ranges.len() as u32,
+            back_reference: None,
             unsubstitutable: Unsubstitutable::Nothing,
         });
         (self.sets.len() - 1) as u32
@@ -911,6 +1106,21 @@ pub(crate) fn fold_case(pattern: &str) -> Cow<'_, str> {
         /// The byte span of each atom to replace, with its replacement.
         edits: Vec<(usize, usize, String)>,
         changes_case: bool,
+        /// Where the latest group ends that an escape opened to match its letter exactly.
+        exact_until: usize,
+    }
+
+    /// Whether `flags` are `-i` alone, which only the translation of an escape writes with a
+    /// single letter inside.
+    fn exact(group: &regex_syntax::ast::Group, flags: &Flags) -> bool {
+        matches!(*group.ast, Ast::Literal(_))
+            && matches!(
+                flags.items.as_slice(),
+                [first, second]
+                    if first.kind == FlagsItemKind::Negation
+                        && second.kind
+                            == FlagsItemKind::Flag(regex_syntax::ast::Flag::CaseInsensitive)
+            )
     }
 
     fn sets_case(flags: &Flags) -> bool {
@@ -1019,12 +1229,19 @@ pub(crate) fn fold_case(pattern: &str) -> Cow<'_, str> {
                 }
                 Ast::Group(group) => {
                     if let GroupKind::NonCapturing(flags) = &group.kind {
-                        self.changes_case |= sets_case(flags);
+                        if exact(group, flags) {
+                            self.exact_until = group.span.end.offset;
+                        } else {
+                            self.changes_case |= sets_case(flags);
+                        }
                     }
                     return Ok(());
                 }
                 _ => return Ok(()),
             };
+            if span.start.offset < self.exact_until {
+                return Ok(());
+            }
             if let Some(set) = set {
                 self.edits.push((span.start.offset, span.end.offset, set));
             }
@@ -1042,6 +1259,7 @@ pub(crate) fn fold_case(pattern: &str) -> Cow<'_, str> {
     let atoms = Atoms {
         edits: Vec::new(),
         changes_case: false,
+        exact_until: 0,
     };
     let Ok(atoms) = visit(&ast, atoms);
     if atoms.changes_case || atoms.edits.is_empty() {
@@ -1347,8 +1565,24 @@ fn parse(
                             result = Some(push(nodes, Kind::Assertion(assertion)));
                             continue;
                         }
+                        if let Some(group @ 1..) = escaped.to_digit(10) {
+                            index += 2;
+                            let set = sets.add([(0, CHAR_MAX)].into_iter());
+                            sets.sets[set as usize].back_reference = Some(group);
+                            result = Some(push(
+                                nodes,
+                                Kind::Leaf {
+                                    set,
+                                    guard: UNGUARDED,
+                                    position: positions,
+                                    union: false,
+                                },
+                            ));
+                            positions += 1;
+                            continue;
+                        }
                         let (end, items) = match escaped {
-                            'Q' | '0'..='9' => return None,
+                            'Q' | '0' => return None,
                             'w' | 'W' | 's' | 'S' | 'd' | 'D' => {
                                 let expansion: Vec<char> = match escaped {
                                     'w' => "[[:alnum:]_]",

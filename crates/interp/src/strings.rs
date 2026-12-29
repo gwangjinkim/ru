@@ -4068,6 +4068,8 @@ enum Matcher {
         minimal: bool,
         fresh_start: bool,
     },
+    /// A POSIX pattern with back-references, run as TRE's backtracking matcher runs it.
+    BackReference(Rc<tre::Tnfa>),
     /// `perl = TRUE`, compiled by PCRE2 itself as GNU R does.
     Perl(Rc<PerlRegex>),
     /// A POSIX pattern with approximate settings such as `{+}`, run as TRE's approximate
@@ -4405,6 +4407,17 @@ impl Matcher {
             remember(key, &matcher);
             return Ok(matcher);
         }
+        if translated.back_reference > translated.group_count {
+            translated.problem.get_or_insert("Invalid back reference");
+        }
+        if translated.back_reference > 0
+            && translated.problem.is_none()
+            && let Some(tnfa) = tre::compile(pattern, options.ignore_case, translated.group_count)
+        {
+            let matcher = Matcher::BackReference(Rc::new(tnfa));
+            remember(key, &matcher);
+            return Ok(matcher);
+        }
         let hir = translated
             .problem
             .is_none()
@@ -4515,6 +4528,9 @@ impl Matcher {
                     .map_or(found.end(), |longest| longest.end());
                 Ok(Some((found.start(), end)))
             }
+            Matcher::BackReference(_) => Ok(self
+                .captures_at(text, from)?
+                .and_then(|groups| groups.first().copied().flatten())),
             Matcher::Perl(regex) => regex.find_at(text, from).map_err(perl_matching_error),
             Matcher::Approximate(regex) => Ok(approximate_search(regex, text, from)?
                 .map(|groups| groups[0].unwrap_or((from, from)))),
@@ -4535,6 +4551,7 @@ impl Matcher {
         match self {
             Matcher::Literal(_) => Ok(self.find_at(text, from)?.map(|span| smallvec![Some(span)])),
             Matcher::Approximate(regex) => approximate_search(regex, text, from),
+            Matcher::BackReference(tnfa) => Ok(tre::search_backtracking(tnfa, text, from)),
             Matcher::Automaton { automata, .. } if automata.groups == 0 => {
                 Ok(self.find_at(text, from)?.map(|span| smallvec![Some(span)]))
             }
@@ -4576,7 +4593,10 @@ impl Matcher {
             Matcher::Pattern { fresh_start, .. } | Matcher::Automaton { fresh_start, .. } => {
                 *fresh_start
             }
-            Matcher::Literal(_) | Matcher::Perl(_) | Matcher::Approximate(_) => false,
+            Matcher::Literal(_)
+            | Matcher::BackReference(_)
+            | Matcher::Perl(_)
+            | Matcher::Approximate(_) => false,
         }
     }
 
@@ -4588,6 +4608,7 @@ impl Matcher {
             Matcher::Automaton { automata, .. } => automata.groups,
             Matcher::Perl(regex) => regex.groups().saturating_sub(1),
             Matcher::Approximate(regex) => regex.group_count(),
+            Matcher::BackReference(tnfa) => tnfa.group_count(),
         }
     }
 
@@ -4608,6 +4629,7 @@ impl Matcher {
                 .map(|name| name.clone().unwrap_or_default())
                 .collect(),
             Matcher::Approximate(regex) => vec![String::new(); regex.group_count()],
+            Matcher::BackReference(tnfa) => vec![String::new(); tnfa.group_count()],
         }
     }
 }
@@ -4716,6 +4738,8 @@ pub(crate) struct Translation {
     /// The number of capture groups. The `regex` crate leaves out a group repeated zero times
     /// (`(a){0}`) and so undercounts when it is the last one, while TRE counts it.
     group_count: usize,
+    /// The highest group a back-reference names, 0 without one.
+    back_reference: usize,
     /// Whether some capture group is repeated zero times. TRE reports such a group as the empty
     /// string at the start of the match, where the `regex` crate reports no match.
     zero_repeated_group: bool,
@@ -4756,7 +4780,7 @@ fn translate_pass(chars: &[char], approximate: bool) -> (Translation, bool) {
     let mut word_assertion = false;
     let mut start_anchor = false;
     let mut settings_seen = false;
-    let mut backreference = false;
+    let mut back_reference = 0;
     let mut scopes = Vec::new();
     let mut output = String::with_capacity(chars.len() + 8);
     // In POSIX syntax `.` matches a newline too.
@@ -4793,7 +4817,9 @@ fn translate_pass(chars: &[char], approximate: bool) -> (Translation, bool) {
             }
             '\\' => {
                 word_assertion |= matches!(chars.get(index + 1), Some('b' | 'B' | '<' | '>'));
-                backreference |= matches!(chars.get(index + 1), Some('1'..='9'));
+                if let Some(digit) = chars.get(index + 1).and_then(|next| next.to_digit(10)) {
+                    back_reference = back_reference.max(digit as usize);
+                }
                 index = translate_escape(chars, index, approximate, &mut output, &mut problem);
                 atom = Some(start);
                 quantified = false;
@@ -4863,11 +4889,20 @@ fn translate_pass(chars: &[char], approximate: bool) -> (Translation, bool) {
                 output.push('|');
                 atom = None;
             }
+            '*' | '+' | '?' if matches!(chars.get(index + 1), Some('*' | '+')) => {
+                problem.get_or_insert(INVALID_REPETITION);
+                break;
+            }
             '*' | '+' | '?' => match atom {
                 // TRE drops a repetition operator with nothing to repeat, at the start of the
                 // pattern or right after `(`, `|` or `^`: `grepl("+ab", "xab")` is `TRUE`.
                 None => {}
-                Some(_) => {
+                Some(atom_start) => {
+                    if quantified {
+                        // `a*?*` repeats the repetition.
+                        output.insert_str(atom_start, "(?:");
+                        output.push(')');
+                    }
                     output.push(character);
                     quantified = true;
                     if chars.get(index + 1) == Some(&'?') {
@@ -4978,11 +5013,12 @@ fn translate_pass(chars: &[char], approximate: bool) -> (Translation, bool) {
         minimal,
         repeats_minimally,
         group_count: capture_starts.len(),
+        back_reference,
         zero_repeated_group,
         fresh_start: word_assertion && !start_anchor,
         scopes,
     };
-    (translation, settings_seen && !backreference)
+    (translation, settings_seen && back_reference == 0)
 }
 
 /// The bytes that are Latin-1 letters, as the stand-ins that bytes match as (see
@@ -5077,7 +5113,7 @@ pub(crate) fn translate_escape(
         }
         'x' => {
             let (point, end) = hex_escape(chars, next);
-            output.push_str(&format!(r"\x{{{point:X}}}"));
+            push_exact(output, char::from_u32(point), &format!(r"\x{{{point:X}}}"));
             end
         }
         // TRE quotes `\Q...\E` as PCRE does.
@@ -5093,9 +5129,23 @@ pub(crate) fn translate_escape(
             cursor
         }
         character => {
-            output.push_str(&regex::escape(character.encode_utf8(&mut [0; 4])));
+            let literal = regex::escape(character.encode_utf8(&mut [0; 4]));
+            push_exact(output, Some(character), &literal);
             next
         }
+    }
+}
+
+/// Appends the escaped `character`, written as `literal`. TRE folds the case of plain characters
+/// and bracket expressions only, so with `ignore.case` an escaped letter still matches itself
+/// alone.
+fn push_exact(output: &mut String, character: Option<char>, literal: &str) {
+    if character.is_some_and(char::is_alphabetic) {
+        output.push_str("(?-i:");
+        output.push_str(literal);
+        output.push(')');
+    } else {
+        output.push_str(literal);
     }
 }
 
@@ -5166,31 +5216,35 @@ pub(crate) fn translate_class(
             output.push(']');
             return cursor + 1;
         }
-        first = false;
-        let (item, next) = class_item(chars, cursor, problem);
-        let range_end = match item {
-            ClassItem::Literal(_) if chars.get(next) == Some(&'-') => chars
-                .get(next + 1)
-                .filter(|&&end| end != ']')
-                .map(|_| class_item(chars, next + 1, problem)),
-            _ => None,
-        };
-        match (item, range_end) {
-            (ClassItem::Literal(low), Some((ClassItem::Literal(high), after))) => {
-                push_class_literal(output, low);
-                output.push('-');
-                push_class_literal(output, high);
-                cursor = after;
+        // TRE looks for a range before anything else, so the end of one is a single character
+        // even where a class name seems to start: `[a-[:digit:]]` is the range from `a` to `[`.
+        if chars.get(cursor + 1) == Some(&'-')
+            && let Some(&high) = chars.get(cursor + 2)
+            && high != ']'
+        {
+            if character > high {
+                problem.get_or_insert(INVALID_RANGE);
             }
-            (ClassItem::Literal(literal), _) => {
-                push_class_literal(output, literal);
-                cursor = next;
-            }
-            (ClassItem::Set(set), _) => {
-                output.push_str(&set);
-                cursor = next;
-            }
+            push_class_literal(output, character);
+            output.push('-');
+            push_class_literal(output, high);
+            first = false;
+            cursor += 3;
+            continue;
         }
+        let (item, next) = class_item(chars, cursor, problem);
+        match item {
+            ClassItem::Literal(literal) => {
+                // Two ranges cannot share an end point, as in `[a-c-e]`.
+                if literal == '-' && !first && chars.get(next) != Some(&']') {
+                    problem.get_or_insert(INVALID_RANGE);
+                }
+                push_class_literal(output, literal);
+            }
+            ClassItem::Set(set) => output.push_str(&set),
+        }
+        first = false;
+        cursor = next;
     }
     problem.get_or_insert("Missing ']'");
     cursor
@@ -5224,6 +5278,17 @@ fn class_item(
             }
         };
         return (ClassItem::Set(set), end);
+    }
+    if character == '[' {
+        match chars.get(index + 1) {
+            Some('.' | '=') => {
+                problem.get_or_insert("Unknown collating element");
+            }
+            Some(':') if !chars[index + 2..].contains(&':') => {
+                problem.get_or_insert("Unknown character class name");
+            }
+            _ => {}
+        }
     }
     // In POSIX brackets a backslash is an ordinary character.
     (ClassItem::Literal(character), index + 1)
@@ -5306,6 +5371,7 @@ pub(crate) struct Bound {
 }
 
 const INVALID_BOUND: &str = "Invalid contents of {}";
+const INVALID_RANGE: &str = "Invalid character range";
 const MISSING_BRACE: &str = "Missing '}'";
 const INVALID_REPETITION: &str = "Invalid use of repetition operators";
 /// TRE's `RE_DUP_MAX`.
