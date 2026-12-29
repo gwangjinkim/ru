@@ -1249,11 +1249,7 @@ struct SubsetArgs<'s> {
 /// # Safety
 ///
 /// The caller keeps the call's arguments rooted until the context's scope ends.
-unsafe fn subset_args<'s>(
-    context: &Cx<'s>,
-    call: &Call<'_>,
-    takes_exact: bool,
-) -> SubsetArgs<'s> {
+unsafe fn subset_args<'s>(context: &Cx<'s>, call: &Call<'_>, takes_exact: bool) -> SubsetArgs<'s> {
     let mut object = None;
     let mut indices = SmallVec::new();
     let mut drop = None;

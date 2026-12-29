@@ -35,6 +35,7 @@ pub mod hypothesis_tests;
 pub mod lbfgsb;
 pub mod loess;
 pub mod models;
+pub mod multivariate;
 pub mod nlm;
 pub mod optimize;
 pub mod port;

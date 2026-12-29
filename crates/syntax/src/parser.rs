@@ -1845,7 +1845,7 @@ impl Parser<'_> {
     fn field_name(&mut self, operator: SyntaxKind) {
         match self.current() {
             Some(IDENT | DOTS | DOTDOTI) => self.wrap(NAME),
-            Some(STRING) => self.wrap(LITERAL),
+            Some(STRING | RAW_STRING) => self.wrap(LITERAL),
             // R skips line breaks after `$` and `@` and inside `(` and `[`, so only a `::`
             // outside them can stand before one.
             Some(NEWLINE) | None
@@ -2460,7 +2460,7 @@ impl Parser<'_> {
         let start = self.pos;
         let named = matches!(
             self.current(),
-            Some(IDENT | STRING | DOTS | DOTDOTI | NULL_KW)
+            Some(IDENT | STRING | RAW_STRING | DOTS | DOTDOTI | NULL_KW)
         ) && self
             .peek_significant(self.pos + 1, true)
             .is_some_and(|(kind, _)| kind == EQ);
@@ -2504,13 +2504,13 @@ impl Parser<'_> {
         // R's grammar admits `NULL` as a tag (the `switch(x, NULL = , …)` idiom).
         let tagged = matches!(
             self.current(),
-            Some(IDENT | STRING | DOTS | DOTDOTI | NULL_KW)
+            Some(IDENT | STRING | RAW_STRING | DOTS | DOTDOTI | NULL_KW)
         ) && self
             .peek_significant(self.pos + 1, true)
             .is_some_and(|(kind, _)| kind == EQ);
         if tagged {
             match self.current() {
-                Some(STRING | NULL_KW) => self.wrap(LITERAL),
+                Some(STRING | RAW_STRING | NULL_KW) => self.wrap(LITERAL),
                 _ => self.wrap(NAME),
             }
             self.eat_trivia(true);

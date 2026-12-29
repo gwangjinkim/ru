@@ -4757,7 +4757,7 @@ unsafe fn do_curl_get_headers(call: &Call<'_>) -> R<Sexp> {
             )?;
             Ok(result)
         }
-        Err(FetchError::Status(status)) => Err(call.error(format!(
+        Err(FetchError::Status(status)) => Err(error(format!(
             "libcurl error code 22:\n\tThe requested URL returned error: {}\n",
             status.as_u16()
         ))),
@@ -4768,7 +4768,7 @@ unsafe fn do_curl_get_headers(call: &Call<'_>) -> R<Sexp> {
             } else {
                 detail
             };
-            Err(call.error(format!("libcurl error code {code}:\n\t{detail}\n")))
+            Err(error(format!("libcurl error code {code}:\n\t{detail}\n")))
         }
     }
 }
@@ -5978,51 +5978,22 @@ unsafe fn do_esoft_version(_: &Call<'_>) -> R<Sexp> {
 unsafe fn do_read_renviron(call: &Call<'_>) -> R<Sexp> {
     let path = values::require_str(call.arg(0), "x")?;
     let path = crate::connections::expand_path(&path);
-    let Ok(text) = std::fs::read_to_string(&path) else {
-        crate::conditions::warning_call(
-            call.call,
-            format!("file '{path}' cannot be opened for reading"),
-        )?;
-        return scalar_bool(false);
-    };
-    for line in text.lines() {
-        let line = line.trim();
-        if line.is_empty() || line.starts_with('#') {
-            continue;
+    // SAFETY: the interpreter is single-threaded.
+    let read = crate::renviron::read(&path, |name, value| unsafe {
+        std::env::set_var(name, value);
+    });
+    match read {
+        Some(Some(warning)) => crate::conditions::warning_call(nil(), warning)?,
+        Some(None) => {}
+        None => {
+            crate::conditions::warning_call(
+                call.call,
+                format!("file '{path}' cannot be opened for reading"),
+            )?;
+            return scalar_bool(false);
         }
-        let Some((name, value)) = line.split_once('=') else {
-            continue;
-        };
-        let value = value
-            .trim()
-            .trim_matches(|quote| quote == '"' || quote == '\'');
-        let value = expand_renviron_value(value);
-        // SAFETY: the interpreter is single-threaded.
-        std::env::set_var(name.trim(), value);
     }
     scalar_bool(true)
-}
-
-/// Expands `${NAME}` and `${NAME-default}` references, the forms `.Renviron` files use.
-fn expand_renviron_value(value: &str) -> String {
-    let mut result = String::new();
-    let mut rest = value;
-    while let Some(start) = rest.find("${") {
-        result.push_str(&rest[..start]);
-        let Some(end) = rest[start..].find('}') else {
-            result.push_str(&rest[start..]);
-            return result;
-        };
-        let reference = &rest[start + 2..start + end];
-        let (name, default) = reference.split_once('-').unwrap_or((reference, ""));
-        match std::env::var(name) {
-            Ok(found) if !found.is_empty() => result.push_str(&found),
-            _ => result.push_str(&expand_renviron_value(default)),
-        }
-        rest = &rest[start + end + 1..];
-    }
-    result.push_str(rest);
-    result
 }
 
 unsafe fn link_paths(

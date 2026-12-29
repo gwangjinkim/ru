@@ -14,6 +14,7 @@ use {
         builtins::{BuiltinDef, Call, internal},
         conditions::warning,
         strings::{flag, subject_at, translate},
+        tre::{self, Tnfa},
         unwind::{R, error},
         values::{self, alloc, get_attr, length, set_attr, set_elt, symbols},
     },
@@ -133,7 +134,11 @@ fn compile(pattern: &str, fixed: bool, ignore_case: bool) -> Result<ApproximateR
         }
         (translated.pattern, translated.scopes)
     };
-    ApproximateRegex::compile(&expression, &scopes, ignore_case)
+    let mut regex = ApproximateRegex::compile(&expression, &scopes, ignore_case)?;
+    if !fixed && scopes.is_empty() {
+        regex.tagged = tre::compile(pattern, ignore_case, regex.group_count);
+    }
+    Ok(regex)
 }
 
 /// `.Internal(adist(x, y, costs, counts, fixed, partial, ignore.case, useBytes))`.
@@ -738,9 +743,11 @@ pub(crate) struct ApproximateSettings {
 /// position per character state plus the final position, with the epsilon paths between them
 /// as transitions.
 ///
-/// Two of TRE's accidents are not reproduced. Nested scopes combine their settings in path
+/// Two of TRE's accidents are not reproduced here. Nested scopes combine their settings in path
 /// order, where TRE can read uninitialized memory, and ties between equally costly paths follow
 /// the POSIX subexpression rule over the capture slots, where TRE compares the tags it places.
+/// The tags decide which groups `aregexec` and `adist(partial = TRUE)` report, so a pattern
+/// without scopes runs on TRE's own automaton there (`tagged`).
 pub(crate) struct ApproximateRegex {
     positions: Vec<Position>,
     initial: Vec<Transition>,
@@ -749,6 +756,8 @@ pub(crate) struct ApproximateRegex {
     /// Whether some `{...}` scope sets costs or limits, so that paths count costs per scope
     /// depth as well as in total.
     scoped: bool,
+    /// TRE's tagged automaton, for a pattern of `aregexec`, `adist` or `agrep` it can model.
+    tagged: Option<Tnfa>,
 }
 
 /// A match: its character range and the character range of each capture group.
@@ -814,14 +823,14 @@ const SUBSTITUTIONS: usize = 3;
 /// The settings in force on a path: TRE's `regaparams_t`.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(crate) struct Params {
-    insertion_cost: Option<i32>,
-    deletion_cost: Option<i32>,
-    substitution_cost: Option<i32>,
-    cost_limit: i32,
-    insertions: i32,
-    deletions: i32,
-    substitutions: i32,
-    edits: i32,
+    pub(crate) insertion_cost: Option<i32>,
+    pub(crate) deletion_cost: Option<i32>,
+    pub(crate) substitution_cost: Option<i32>,
+    pub(crate) cost_limit: i32,
+    pub(crate) insertions: i32,
+    pub(crate) deletions: i32,
+    pub(crate) substitutions: i32,
+    pub(crate) edits: i32,
 }
 
 /// The cost of an edit when nothing sets it.
@@ -949,6 +958,7 @@ impl ApproximateRegex {
             final_position: position_of[0],
             group_count,
             scoped,
+            tagged: None,
         })
     }
 
@@ -965,7 +975,9 @@ impl ApproximateRegex {
 
     /// The best match as TRE's `regaexec` reports it to `adist`, with its cost and edits.
     fn search_costs(&self, text: &[char], defaults: &Params) -> R<Option<Found>> {
-        if self.scoped {
+        if let Some(tagged) = &self.tagged {
+            Ok(tre::search_approximate(tagged, text, defaults))
+        } else if self.scoped {
             self.search_levels::<{ MOST_DEPTH + 1 }>(text, false, defaults)
         } else {
             self.search_levels::<1>(text, false, defaults)
@@ -980,7 +992,9 @@ impl ApproximateRegex {
         not_bol: bool,
         defaults: &Params,
     ) -> R<Option<ApproximateMatch>> {
-        let found = if self.scoped {
+        let found = if let Some(tagged) = &self.tagged {
+            tre::search_approximate(tagged, text, defaults)
+        } else if self.scoped {
             self.search_levels::<{ MOST_DEPTH + 1 }>(text, not_bol, defaults)?
         } else {
             self.search_levels::<1>(text, not_bol, defaults)?
@@ -1273,14 +1287,14 @@ impl ApproximateRegex {
 }
 
 /// A match with what it cost: TRE's `regamatch_t`.
-struct Found {
-    start: usize,
-    end: usize,
-    groups: Vec<Option<(usize, usize)>>,
-    cost: i32,
-    insertions: i32,
-    deletions: i32,
-    substitutions: i32,
+pub(crate) struct Found {
+    pub(crate) start: usize,
+    pub(crate) end: usize,
+    pub(crate) groups: Vec<Option<(usize, usize)>>,
+    pub(crate) cost: i32,
+    pub(crate) insertions: i32,
+    pub(crate) deletions: i32,
+    pub(crate) substitutions: i32,
 }
 
 /// The best match found so far.

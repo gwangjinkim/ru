@@ -705,8 +705,8 @@ fn set_user_directory() {
     }
 }
 
-/// Reads `R_HOME/etc/Renviron` the way GNU R does: `NAME=value` lines, where `${VAR-default}`
-/// and `${VAR:-default}` expand, and a variable already set wins.
+/// Reads `R_HOME/etc/Renviron`, whose lines keep what is already set by naming it:
+/// `R_PAPERSIZE=${R_PAPERSIZE-letter}`.
 fn read_renviron() {
     let home = crate::system::r_home();
     set_start_variable("R_HOME", &home);
@@ -736,6 +736,20 @@ fn read_renviron() {
             }
         }
         set_start_variable(name, value);
+    }
+}
+
+/// Reads the `Renviron` file at `path` while the session starts, and returns whether it could be
+/// read.
+fn read_start_file(path: &str) -> bool {
+    match crate::renviron::read(path, |name, value| set_start_variable(name, value)) {
+        Some(warning) => {
+            if let Some(warning) = warning {
+                eprintln!("{warning}");
+            }
+            true
+        }
+        None => false,
     }
 }
 
@@ -827,7 +841,7 @@ fn gnu_r_site_libraries() -> Vec<String> {
 /// Sets the variables of the first system `Renviron` that exists.
 fn read_renviron_file(home: &str) {
     for path in [format!("{home}/etc/Renviron"), "/etc/R/Renviron".to_owned()] {
-        if read_environment_file(&path, false) {
+        if read_start_file(&path) {
             break;
         }
     }
@@ -840,59 +854,32 @@ fn read_site_and_user_renviron() {
     match std::env::var("R_ENVIRON") {
         Ok(path) => {
             if !path.is_empty() {
-                read_environment_file(&path, true);
+                read_start_file(&path);
             }
         }
         Err(_) => {
             let home = crate::system::r_home();
-            read_environment_file(&format!("{home}/etc/Renviron.site"), true);
+            read_start_file(&format!("{home}/etc/Renviron.site"));
         }
     }
     match std::env::var("R_ENVIRON_USER") {
         Ok(path) => {
             if !path.is_empty() {
-                read_environment_file(&crate::connections::expand_path(&path), true);
+                read_start_file(&crate::connections::expand_path(&path));
             }
         }
         Err(_) => {
             // On Windows the user's file is in `R_USER`, which may differ from `HOME`.
-            if !read_environment_file(".Renviron", true)
+            if !read_start_file(".Renviron")
                 && let Some(home) = crate::platform::r_user()
                     .map(std::ffi::OsString::from)
                     .or_else(|| std::env::var_os("HOME"))
             {
                 let path = std::path::Path::new(&home).join(".Renviron");
-                read_environment_file(&path.to_string_lossy(), true);
+                read_start_file(&path.to_string_lossy());
             }
         }
     }
-}
-
-/// Sets the `NAME=value` variables of the environment file at `path`, expanding `${NAME}`
-/// references, and returns whether the file could be read. Without `replace`, a variable the
-/// process has keeps its value. An empty value sets nothing, as in GNU R.
-fn read_environment_file(path: &str, replace: bool) -> bool {
-    let Ok(text) = std::fs::read_to_string(path) else {
-        return false;
-    };
-    for line in text.lines() {
-        let line = line.trim();
-        if line.starts_with('#') || line.is_empty() {
-            continue;
-        }
-        let Some((name, value)) = line.split_once('=') else {
-            continue;
-        };
-        let name = name.trim();
-        if name.is_empty() || (!replace && std::env::var_os(name).is_some()) {
-            continue;
-        }
-        let value = expand_environment(value.trim().trim_matches(|c| c == '\'' || c == '"'));
-        if !value.is_empty() {
-            set_start_variable(name, value);
-        }
-    }
-    true
 }
 
 /// GNU R's `bin/R` shell wrapper exports `R_SHARE_DIR`, `R_INCLUDE_DIR` and `R_DOC_DIR`
@@ -919,57 +906,6 @@ fn export_wrapper_directories(home: &str) {
             set_start_variable(name, value);
         }
     }
-}
-
-fn expand_environment(value: &str) -> String {
-    let mut result = String::new();
-    let mut rest = value;
-    while let Some(start) = rest.find("${") {
-        result.push_str(&rest[..start]);
-        let after = &rest[start + 2..];
-        // Find the matching brace, allowing nesting.
-        let mut depth = 1;
-        let mut end = None;
-        for (index, character) in after.char_indices() {
-            match character {
-                '{' => depth += 1,
-                '}' => {
-                    depth -= 1;
-                    if depth == 0 {
-                        end = Some(index);
-                        break;
-                    }
-                }
-                _ => {}
-            }
-        }
-        let Some(end) = end else {
-            result.push_str(&rest[start..]);
-            return result;
-        };
-        let inner = &after[..end];
-        let (name, default) = match inner
-            .find(":-")
-            .map(|position| (position, 2))
-            .or_else(|| inner.find('-').map(|position| (position, 1)))
-        {
-            Some((position, width)) => (&inner[..position], Some(&inner[position + width..])),
-            None => (inner, None),
-        };
-        match std::env::var(name) {
-            Ok(found) if !found.is_empty() => result.push_str(&found),
-            _ => {
-                if let Some(default) = default {
-                    result.push_str(&expand_environment(
-                        default.trim_matches(|c| c == '\'' || c == '"'),
-                    ));
-                }
-            }
-        }
-        rest = &after[end + 1..];
-    }
-    result.push_str(rest);
-    result
 }
 
 /// How a script run ended.

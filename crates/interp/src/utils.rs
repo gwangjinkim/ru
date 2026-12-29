@@ -2573,7 +2573,7 @@ fn record_allocation(size: usize) -> bool {
 /// pointer's protected value holds the table: its type, the keys, the values, the key hashes
 /// and the entry count. Entries live in insertion order, and a lookup compares hashes before
 /// running `identical()` on the candidates.
-const HASHTAB_MARKER: &str = "ry hashtab";
+pub(crate) const HASHTAB_MARKER: &str = "ry hashtab";
 
 struct Table {
     pointer: Sexp,

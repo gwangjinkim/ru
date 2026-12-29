@@ -684,7 +684,9 @@ impl Deparser {
         }
         self.print(" ");
         self.write_line();
-        self.deparse(crate::base_fast_paths::gnu_body_raw(crate::bytecode::closure_body(function)));
+        self.deparse(crate::base_fast_paths::gnu_body_raw(
+            crate::bytecode::closure_body(function),
+        ));
         self.opts = saved;
     }
 

@@ -2128,7 +2128,11 @@ fn do_structure<'s>(context: &mut Cx<'s>, args: &Args<'_, 's>) -> R<Local<'s>> {
     let Some(data) = argument(context, frame, handles::symbol(|symbols| symbols.dot_data))? else {
         return decline();
     };
-    if data.r_type() == SexpType::Nil {
+    // The R body reports what takes no attributes against its own assignment.
+    if matches!(
+        data.r_type(),
+        SexpType::Nil | SexpType::Symbol | SexpType::Builtin | SexpType::Special
+    ) {
         return decline();
     }
     let Some(items) = rooted_dots(context, frame) else {

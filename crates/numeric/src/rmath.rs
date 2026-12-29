@@ -140,7 +140,6 @@
 mod noncentral;
 
 pub use noncentral::{dnbeta, dnchisq, pnbeta, pnchisq, pnt, qnbeta, qnchisq};
-
 use {
     crate::{
         c_format::format_g, long_double::LongDouble, r_at_least, r_at_least_release, vector_math,

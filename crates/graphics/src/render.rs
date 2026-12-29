@@ -3344,14 +3344,16 @@ pub unsafe fn open_device(spec: DeviceSpec) -> R<()> {
     d.has_text_utf8 = 0;
     d.want_symbol_utf8 = 0;
     d.use_rotated_text_in_contour = 0;
-    let postscript = matches!(spec.format, Some(Format::Postscript { .. }));
-    d.have_transparency = if postscript { 1 } else { 2 };
-    d.have_transparent_bg = if bitmap && spec.format != Some(Format::Png) {
-        1
-    } else {
-        2
+    // What GNU R's own devices report: (transparency, transparent background, rasters).
+    let (transparency, background, raster) = match spec.format {
+        Some(Format::Pdf | Format::Svg | Format::Png) => (2, 3, 2),
+        Some(Format::Postscript { .. }) => (1, 2, 3),
+        Some(Format::Bmp | Format::Tiff | Format::Jpeg) => (1, 1, 2),
+        None => (1, 2, 1),
     };
-    d.have_raster = 1;
+    d.have_transparency = transparency;
+    d.have_transparent_bg = background;
+    d.have_raster = raster;
     d.have_capture = 1;
     d.have_locator = 1;
     d.device_clip = 0;

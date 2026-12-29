@@ -294,8 +294,7 @@ fn dimension_title(title: Option<Cow<'_, str>>) -> String {
 unsafe fn print_primitive(value: Sexp) -> R<()> {
     let name = values::primitive_name(value);
     // Primitives print their formals from `.ArgsEnv` when there are any.
-    let mut header = String::from("function ");
-    let mut found = false;
+    let mut header = String::new();
     for env_name in [".ArgsEnv", ".GenericArgsEnv"] {
         let symbol = values::install(env_name)?;
         let env = eval::find_var_in_frame(symbol, values::base_namespace())?;
@@ -322,14 +321,10 @@ unsafe fn print_primitive(value: Sexp) -> R<()> {
                 );
                 header = lines.first().cloned().unwrap_or_default();
                 header = header.trim_end().to_owned();
-                header.push(' ');
-                found = true;
+                header.push_str("  ");
                 break;
             }
         }
-    }
-    if found {
-        header.push(' ');
     }
     out(&format!("{header}.Primitive(\"{name}\")\n"));
     Ok(())
@@ -452,6 +447,10 @@ pub unsafe fn print_vector(vector: Sexp, options: &PrintOptions) -> R<()> {
             line.push_str(&pad_measured(item, measures[index], width, right));
             used += width + options.gap;
         }
+        // A limit of 0 leaves the label of the first line.
+        if shown == 0 {
+            line.push_str(" [1]");
+        }
         line.push('\n');
         out(&line);
     }
@@ -532,6 +531,9 @@ unsafe fn print_named_vector(
                 text.push_str(&" ".repeat(options.gap));
             }
         }
+        text.push('\n');
+    }
+    if items.is_empty() {
         text.push('\n');
     }
     out(&text);
@@ -650,6 +652,10 @@ pub unsafe fn print_matrix(
     top: bool,
 ) -> R<()> {
     if !top {
+        if rows == 0 && cols == 0 {
+            out("<0 x 0 matrix>\n");
+            return Ok(());
+        }
         return print_matrix_rows(matrix, rows, cols, rows, true, options);
     }
     // GNU R prints whole rows only, as many as fit within `max` entries. R 4.5 also stops at
@@ -667,7 +673,13 @@ pub unsafe fn print_matrix(
     if cols > shown_cols && shown < 1 && rows > 0 {
         shown = 1;
     }
-    print_matrix_rows(matrix, rows, shown_cols, shown, true, options)?;
+    if rows == 0 && cols == 0 {
+        out("<0 x 0 matrix>\n");
+        return Ok(());
+    }
+    // Without a column to print, GNU R lists the labels of all rows.
+    let labelled = if shown_cols == 0 { rows } else { shown };
+    print_matrix_rows(matrix, rows, shown_cols, labelled, true, options)?;
     if truncates_columns && (shown < rows || shown_cols < cols) {
         let mut note = max_reached_prefix().to_owned();
         if shown < rows {
@@ -700,10 +712,6 @@ unsafe fn print_matrix_rows(
     cells: bool,
     options: &PrintOptions,
 ) -> R<()> {
-    if rows == 0 && cols == 0 && cells {
-        out("<0 x 0 matrix>\n");
-        return Ok(());
-    }
     let dimnames = get_attr(matrix, symbols().dimnames);
     let (row_names, col_names) = if dimnames.kind() == SexpType::List && length(dimnames) == 2 {
         (dimnames.element(0), dimnames.element(1))
@@ -1134,6 +1142,9 @@ unsafe fn print_list(list: Sexp, options: &PrintOptions, tag: &mut String) -> R<
         tag.truncate(saved);
         out("\n");
     }
+    if shown == 0 {
+        out("\n");
+    }
     if shown < count {
         out(&format!(
             "{} {} entries ]\n",
@@ -1318,7 +1329,14 @@ unsafe fn do_print_function(call: &Call<'_>) -> R<Sexp> {
 /// `(nil)`.
 pub unsafe fn pointer_text(object: Sexp) -> String {
     let address = object.external_address();
-    if address.is_null() {
+    let tag = object.external_tag();
+    if address.is_null()
+        && tag.kind() == SexpType::Symbol
+        && values::symbol_name(tag) == crate::utils::HASHTAB_MARKER
+    {
+        // A hash table in use points at itself in GNU R.
+        format!("<pointer: {:p}>", object.as_ptr())
+    } else if address.is_null() {
         "<pointer: (nil)>".to_owned()
     } else {
         format!("<pointer: {address:p}>")

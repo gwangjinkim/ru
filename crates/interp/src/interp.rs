@@ -100,6 +100,7 @@ pub mod profile_summary;
 pub mod random;
 pub mod rd;
 pub mod records;
+pub(crate) mod renviron;
 pub mod replay;
 pub mod serialize;
 pub mod session;

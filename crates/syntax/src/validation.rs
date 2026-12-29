@@ -528,16 +528,13 @@ fn takes_assignment(node: NodeRef<'_>) -> bool {
             }
             // A body follows the head's closing parenthesis.
             FUNCTION_DEF | IF_EXPR | WHILE_EXPR | FOR_EXPR => {
-                let after_head = parent
-                    .child_tokens()
-                    .any(|token| {
-                        matches!(token.kind(), R_PAREN | ELSE_KW)
-                            && token.range().end() <= position.range().start()
-                    })
-                    || parent.child_nodes().any(|child| {
-                        child.kind() == PARAMETER_LIST
-                            && child.range().end() <= position.range().start()
-                    });
+                let after_head = parent.child_tokens().any(|token| {
+                    matches!(token.kind(), R_PAREN | ELSE_KW)
+                        && token.range().end() <= position.range().start()
+                }) || parent.child_nodes().any(|child| {
+                    child.kind() == PARAMETER_LIST
+                        && child.range().end() <= position.range().start()
+                });
                 return after_head;
             }
             ARGUMENT | PARAMETER | BINARY_EXPR | UNARY_EXPR => return false,
@@ -551,19 +548,13 @@ fn takes_assignment(node: NodeRef<'_>) -> bool {
 /// the grammar, which refuses it. So `(if (a) b` and `+ c)` on two lines is a syntax error,
 /// unless the next token closes something, is a comma, or is that `else`.
 fn broken_branch(node: NodeRef<'_>, errors: &mut Vec<SyntaxError>) {
-    let encloser = std::iter::successors(node.parent(), |ancestor| ancestor.parent()).find(
-        |ancestor| {
+    let encloser =
+        std::iter::successors(node.parent(), |ancestor| ancestor.parent()).find(|ancestor| {
             matches!(
                 ancestor.kind(),
-                BRACE_EXPR
-                    | SOURCE_FILE
-                    | PAREN_EXPR
-                    | ARGUMENT_LIST
-                    | SUBSET_EXPR
-                    | SUBSET2_EXPR
+                BRACE_EXPR | SOURCE_FILE | PAREN_EXPR | ARGUMENT_LIST | SUBSET_EXPR | SUBSET2_EXPR
             )
-        },
-    );
+        });
     if encloser.is_none_or(|encloser| matches!(encloser.kind(), BRACE_EXPR | SOURCE_FILE)) {
         return;
     }

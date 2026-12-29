@@ -4051,12 +4051,7 @@ unsafe fn identical_skipping(x: Sexp, y: Sexp, flags: &IdenticalFlags, skipped: 
             };
             identical(x.car(), y.car(), flags)
                 && (flags.ignore_bytecode || compiled(x) == compiled(y))
-                && identical_skipping(
-                    body(x),
-                    body(y),
-                    flags,
-                    body_skipped,
-                )
+                && identical_skipping(body(x), body(y), flags, body_skipped)
                 && (flags.ignore_environment || x.tag() == y.tag())
         }
         // Promises match when they would evaluate the same code in the same environment, so two

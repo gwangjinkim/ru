@@ -49,8 +49,9 @@ use {
     interp::{
         builtin_libraries::NativeCall,
         unwind::{R, error},
-        values,
+        values, write_console,
     },
+    numeric::c_format::{c_general, scientific_text},
 };
 
 /// The bandwidth of the normal equations: three super-diagonals beside the main one.
@@ -122,6 +123,7 @@ pub unsafe fn rbart(call: &NativeCall<'_>) -> R<Sexp> {
             tolerance: parameters[2],
             eps: parameters[3],
             max_iterations,
+            trace: int_parameters[1] < 0,
         };
         let (minimum, used) = smoother.minimize(&search);
         spar = minimum;
@@ -185,6 +187,19 @@ pub(crate) struct SearchControl {
     pub(crate) tolerance: f64,
     pub(crate) eps: f64,
     pub(crate) max_iterations: i32,
+    /// Whether every step is printed, as `control.spar = list(trace = TRUE)` asks.
+    pub(crate) trace: bool,
+}
+
+/// The printed account of a search, when one is asked for.
+struct Trace(bool);
+
+impl Trace {
+    fn print(&mut self, text: std::fmt::Arguments<'_>) {
+        if self.0 {
+            write_console(text.to_string().as_bytes(), false);
+        }
+    }
 }
 
 /// The state `sbart` and `sslvrg` share, kept between evaluations because a failed evaluation
@@ -333,11 +348,43 @@ impl<'a> Smoother<'a> {
         let mut fx = self.crit;
         let mut fv = fx;
         let mut fw = fx;
+        let general = |value: f64, digits: usize| c_general(value, digits, false);
+        // The third criterion is offset by 3, which the trace leaves out.
+        let offset = if self.criterion_code == 3 { 3.0 } else { 0.0 };
+        let mut trace = Trace(search.trace);
         while self.info == 0 {
             let xm = (a + b) * 0.5;
             let tol1 = search.eps * x.abs() + search.tolerance / 3.0;
             let tol2 = tol1 * 2.0;
             iterations += 1;
+            if trace.0 {
+                if iterations == 1 {
+                    let criterion = match self.criterion_code {
+                        1 => "GCV",
+                        2 => "CV",
+                        3 => "(df0-df)^2",
+                        _ => "?f?",
+                    };
+                    trace.print(format_args!(
+                        "sbart (ratio = {:>15}) iterations; initial tol1 = {:>12} :\n\
+                         {:>11} {criterion:>14}  {:>9} {:>11}  Kind {:>11} {:>12}\n {}\n",
+                        general(self.ratio, 8),
+                        scientific_text(tol1, 6),
+                        "spar",
+                        "b - a",
+                        "e",
+                        "NEW lspar",
+                        "crit",
+                        "-".repeat(79),
+                    ));
+                }
+                trace.print(format_args!(
+                    "{x:11.8} {:>14} {:>9} {:>11}",
+                    general(fx - offset, 9),
+                    scientific_text(b - a, 4),
+                    general(e, 5),
+                ));
+            }
             if (x - xm).abs() <= tol2 - (b - a) * 0.5 || iterations > search.max_iterations {
                 break;
             }
@@ -346,7 +393,9 @@ impl<'a> Smoother<'a> {
                 || fx >= BIG_CRITERION
                 || fv >= BIG_CRITERION
                 || fw >= BIG_CRITERION;
-            if !golden {
+            let parabola = !golden;
+            if parabola {
+                trace.print(format_args!(" FP"));
                 let mut r = (x - w) * (fx - fv);
                 let mut q = (x - v) * (fx - fw);
                 let mut p = (x - v) * q - (x - w) * r;
@@ -364,6 +413,7 @@ impl<'a> Smoother<'a> {
                 {
                     golden = true;
                 } else {
+                    trace.print(format_args!(" PI "));
                     d = p / q;
                     let u = x + d;
                     if u - a < tol2 || b - u < tol2 {
@@ -372,6 +422,7 @@ impl<'a> Smoother<'a> {
                 }
             }
             if golden {
+                trace.print(format_args!(" GS{} ", if parabola { "" } else { " --" }));
                 e = if x >= xm { a - x } else { b - x };
                 d = GOLDEN * e;
             }
@@ -379,6 +430,11 @@ impl<'a> Smoother<'a> {
             let u = x + if d.abs() >= tol1 { d } else { fsign(tol1, d) };
             self.evaluate(u);
             let mut fu = self.crit;
+            trace.print(format_args!(
+                "{:>11} {:>12}\n",
+                general(self.lambda, 6),
+                general(fu - offset, 6),
+            ));
             if !fu.is_finite() {
                 fu = 2.0 * BIG_CRITERION;
             }
@@ -412,6 +468,11 @@ impl<'a> Smoother<'a> {
                 }
             }
         }
+        trace.print(format_args!(
+            "  >>> {:>12} {:>12}\n",
+            general(self.lambda, 6),
+            general(fx - offset, 6),
+        ));
         self.crit = fx;
         (x, iterations)
     }

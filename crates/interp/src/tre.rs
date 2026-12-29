@@ -63,10 +63,13 @@
 //! mode one item), which changes the tags, so such a pattern gets one automaton per mode.
 
 use {
-    crate::strings::{Groups, parse_bound, translate_class, translate_escape},
+    crate::{
+        approximate::{Found, Params},
+        strings::{Groups, parse_bound, translate_class, translate_escape},
+    },
     regex_syntax::hir::{Class, ClassUnicode, ClassUnicodeRange, HirKind},
     smallvec::SmallVec,
-    std::{cell::RefCell, cmp::Ordering},
+    std::{cell::RefCell, cmp::Ordering, collections::VecDeque},
     syntax::is_letter,
 };
 
@@ -178,6 +181,30 @@ struct CharSet {
     ascii: u128,
     ranges_start: u32,
     ranges_end: u32,
+    /// The characters an approximate match cannot substitute for one of the set.
+    unsubstitutable: Unsubstitutable,
+}
+
+/// TRE checks a named class like an assertion, so a character that fails it stops the path
+/// instead of counting as a substitution.
+#[derive(Clone, Default)]
+enum Unsubstitutable {
+    #[default]
+    Nothing,
+    /// The set is made of named classes alone.
+    Everything,
+    /// The set excludes these classes, and characters of theirs stop the path.
+    Members(SmallVec<[fn(char) -> bool; 2]>),
+}
+
+impl Unsubstitutable {
+    fn contains(&self, character: char) -> bool {
+        match self {
+            Unsubstitutable::Nothing => false,
+            Unsubstitutable::Everything => true,
+            Unsubstitutable::Members(classes) => classes.iter().any(|class| class(character)),
+        }
+    }
 }
 
 /// The matcher's buffers. Each thread owns one row of `slots` (its tag values), and the rows
@@ -440,8 +467,14 @@ fn run(machine: &Machine, workspace: &mut Workspace, text: &str, start: usize) -
     if match_end < 0 {
         return None;
     }
+    Some(group_spans(machine, match_tags, match_end))
+}
+
+/// TRE's `tre_fill_pmatch`: the whole match and each group, from the tags of a match that ends at
+/// `match_end`.
+fn group_spans(machine: &Machine, match_tags: &[i64], match_end: i64) -> Groups {
     let tag_value = |tag: u32| {
-        if tag as usize == tag_count {
+        if tag as usize == machine.tag_count {
             match_end
         } else {
             match_tags[tag as usize]
@@ -470,14 +503,232 @@ fn run(machine: &Machine, workspace: &mut Workspace, text: &str, start: usize) -
             }
         }
     }
-    Some(
-        spans
-            .into_iter()
-            .map(|(start, end)| {
-                (start >= 0 && start <= end).then_some((start as usize, end as usize))
-            })
-            .collect(),
-    )
+    spans
+        .into_iter()
+        .map(|(start, end)| (start >= 0 && start <= end).then_some((start as usize, end as usize)))
+        .collect()
+}
+
+/// The cheapest path to a state in [`search_approximate`]: TRE's `tre_tnfa_approx_reach_t` for a
+/// pattern without `{...}` settings, whose tags live beside it.
+#[derive(Clone, Copy)]
+struct Approximate {
+    /// The text position the entry belongs to; older entries are stale.
+    at: i64,
+    /// The cost, then the insertions, deletions and substitutions.
+    costs: [i32; 4],
+}
+
+impl Approximate {
+    /// This entry one edit of kind `kind` further on, unless that exceeds the limits.
+    fn edited(self, kind: usize, cost: Option<i32>, most: i32, params: &Params) -> Option<Self> {
+        let mut edited = self;
+        edited.costs[0] = edited.costs[0].saturating_add(cost.unwrap_or(0));
+        edited.costs[kind] += 1;
+        let edits: i32 = edited.costs[1..].iter().sum();
+        (edited.costs[0] <= params.cost_limit
+            && edited.costs[kind] <= most
+            && edits <= params.edits)
+            .then_some(edited)
+    }
+}
+
+/// The best match in `text` within `params`, and its groups, as TRE's `tre_tnfa_run_approx`
+/// finds them. Each step visits the states and their transitions in TRE's order, because which
+/// of several equally cheap paths survives, and so where the groups lie, depends on it.
+pub(crate) fn search_approximate(tnfa: &Tnfa, text: &[char], params: &Params) -> Option<Found> {
+    // GNU R matches approximately on wide characters even in ASCII text.
+    let machine = &tnfa.wide;
+    let states = machine.state_sets.len();
+    let tag_count = machine.tag_count;
+    let row = |state: usize| state * tag_count..(state + 1) * tag_count;
+    let stale = Approximate {
+        at: -2,
+        costs: [0; 4],
+    };
+    let mut reach = vec![stale; states];
+    let mut reach_next = vec![stale; states];
+    let mut tags = vec![-1i64; states * tag_count];
+    let mut tags_next = tags.clone();
+    let mut path = vec![-1i64; tag_count];
+    let mut match_tags = vec![-1i64; tag_count];
+    let mut match_end = -1i64;
+    let mut match_costs = [i32::MAX, 0, 0, 0];
+    let mut queue: VecDeque<usize> = VecDeque::with_capacity(states);
+    let leaving = |state: usize| {
+        &machine.transitions[machine.transition_starts[state] as usize
+            ..machine.transition_starts[state + 1] as usize]
+    };
+    let set_tags = |path: &mut [i64], transition: &Transition, here: i64| {
+        for &tag in
+            &machine.transition_tags[transition.tags_start as usize..transition.tags_end as usize]
+        {
+            path[tag as usize] = here;
+        }
+    };
+    let mut position = 0;
+    let mut previous = '\0';
+    loop {
+        let here = position as i64;
+        let next = text.get(position).copied().unwrap_or('\0');
+        if match_costs[0] > 0 {
+            for transition in &machine.initial {
+                let target = transition.target as usize;
+                if reach_next[target].at >= here
+                    || assertions_fail(transition.assertions, position, previous, next)
+                {
+                    continue;
+                }
+                reach_next[target] = Approximate {
+                    at: here,
+                    costs: [0; 4],
+                };
+                let target_tags = &mut tags_next[row(target)];
+                target_tags.fill(-1);
+                set_tags(target_tags, transition, here);
+                if transition.target == machine.final_state {
+                    match_end = here;
+                    match_costs = [0; 4];
+                    match_tags.copy_from_slice(target_tags);
+                }
+            }
+        }
+        // An insertion skips a text character and stays in the same state.
+        for state in 0..states {
+            if position == 0 || reach[state].at != here - 1 {
+                continue;
+            }
+            let Some(edited) =
+                reach[state].edited(1, params.insertion_cost, params.insertions, params)
+            else {
+                continue;
+            };
+            if reach_next[state].at == here && edited.costs[0] >= reach_next[state].costs[0] {
+                continue;
+            }
+            reach_next[state] = Approximate { at: here, ..edited };
+            tags_next[row(state)].copy_from_slice(&tags[row(state)]);
+        }
+        // A deletion takes a transition without its character, until no state gets cheaper.
+        queue.extend((0..states).filter(|&state| reach_next[state].at == here));
+        while let Some(state) = queue.pop_front() {
+            // TRE reads the entry through a pointer, so a transition back to the state itself
+            // changes what the later transitions start from; the limits are not checked again.
+            let Some(first) =
+                reach_next[state].edited(2, params.deletion_cost, params.deletions, params)
+            else {
+                continue;
+            };
+            let cost = first.costs[0];
+            for transition in leaving(state) {
+                if assertions_fail(transition.assertions, position, previous, next) {
+                    continue;
+                }
+                let target = transition.target as usize;
+                path.copy_from_slice(&tags_next[row(state)]);
+                set_tags(&mut path, transition, here);
+                if reach_next[target].at == here
+                    && (cost > reach_next[target].costs[0]
+                        || (cost == reach_next[target].costs[0]
+                            && !tag_order(&machine.minimize, &path, &tags_next[row(target)])))
+                {
+                    continue;
+                }
+                let mut costs = reach_next[state].costs;
+                costs[0] = cost;
+                costs[2] += 1;
+                reach_next[target] = Approximate { at: here, costs };
+                tags_next[row(target)].copy_from_slice(&path);
+                if transition.target == machine.final_state
+                    && (match_end < 0
+                        || match_costs[0] > cost
+                        || (match_costs[0] == cost && tag_count > 0 && path[0] <= match_tags[0]))
+                {
+                    match_end = here;
+                    match_costs = costs;
+                    match_tags.copy_from_slice(&path);
+                }
+                queue.push_back(target);
+            }
+        }
+        if position >= text.len() {
+            break;
+        }
+        let character = next;
+        previous = next;
+        position += 1;
+        let next = text.get(position).copied().unwrap_or('\0');
+        let here = position as i64;
+        std::mem::swap(&mut reach, &mut reach_next);
+        std::mem::swap(&mut tags, &mut tags_next);
+        // Every state reached consumes the character, exactly or as a substitution.
+        for state in 0..states {
+            if reach[state].at < here - 1 {
+                continue;
+            }
+            let in_set = contains(machine, machine.state_sets[state], character);
+            let substituted = reach[state]
+                .edited(3, params.substitution_cost, params.substitutions, params)
+                .filter(|_| {
+                    !machine.sets[machine.state_sets[state] as usize]
+                        .unsubstitutable
+                        .contains(character)
+                });
+            for transition in leaving(state) {
+                if assertions_fail(transition.assertions, position, previous, next) {
+                    continue;
+                }
+                let exact = in_set
+                    && (transition.guard == UNGUARDED
+                        || contains(machine, transition.guard, character));
+                let Some(costs) = (if exact {
+                    Some(reach[state].costs)
+                } else {
+                    substituted.map(|entry| entry.costs)
+                }) else {
+                    continue;
+                };
+                let target = transition.target as usize;
+                path.copy_from_slice(&tags[row(state)]);
+                set_tags(&mut path, transition, here);
+                if reach_next[target].at == here
+                    && (costs[0] > reach_next[target].costs[0]
+                        || (costs[0] == reach_next[target].costs[0]
+                            && !tag_order(&machine.minimize, &path, &tags_next[row(target)])))
+                {
+                    continue;
+                }
+                reach_next[target] = Approximate { at: here, costs };
+                tags_next[row(target)].copy_from_slice(&path);
+                if transition.target == machine.final_state
+                    && (match_end < 0
+                        || costs[0] < match_costs[0]
+                        || (costs[0] == match_costs[0]
+                            && tag_count > 0
+                            && path[0] <= match_tags[0]))
+                {
+                    match_end = here;
+                    match_costs = costs;
+                    match_tags.copy_from_slice(&path);
+                }
+            }
+        }
+    }
+    if match_end < 0 {
+        return None;
+    }
+    let mut spans = group_spans(machine, &match_tags, match_end).into_iter();
+    let (start, end) = spans.next().flatten()?;
+    let [cost, insertions, deletions, substitutions] = match_costs;
+    Some(Found {
+        start,
+        end,
+        groups: spans.collect(),
+        cost,
+        insertions,
+        deletions,
+        substitutions,
+    })
 }
 
 /// TRE's `CHECK_ASSERTIONS`: whether `assertions` rule out a step at byte `position`, between
@@ -609,6 +860,7 @@ impl CharSets {
             ascii,
             ranges_start,
             ranges_end: self.ranges.len() as u32,
+            unsubstitutable: Unsubstitutable::Nothing,
         });
         (self.sets.len() - 1) as u32
     }
@@ -952,6 +1204,7 @@ fn parse(
                                     Item::Range(lower, lower),
                                 ]),
                                 has_class: false,
+                                excluded: SmallVec::new(),
                             }
                         });
                         let snippet = regex::escape(character.encode_utf8(&mut [0; 4]));
@@ -960,10 +1213,14 @@ fn parse(
                 };
                 let union = items.as_ref().is_some_and(|items| leaf_count(items).0 >= 2);
                 mode_dependent |= items.as_ref().is_some_and(|items| items.has_class);
+                let set = sets.add_class(&class);
+                if let Some(items) = &items {
+                    sets.sets[set as usize].unsubstitutable = items.unsubstitutable();
+                }
                 let node = push(
                     nodes,
                     Kind::Leaf {
-                        set: sets.add_class(&class),
+                        set,
                         guard: UNGUARDED,
                         position: positions,
                         union,
@@ -1053,6 +1310,20 @@ struct Bracket {
     negate: bool,
     items: SmallVec<[Item; 8]>,
     has_class: bool,
+    /// The named classes a negated bracket excludes, in wide mode.
+    excluded: SmallVec<[fn(char) -> bool; 2]>,
+}
+
+impl Bracket {
+    fn unsubstitutable(&self) -> Unsubstitutable {
+        if self.negate && !self.excluded.is_empty() {
+            Unsubstitutable::Members(self.excluded.clone())
+        } else if !self.negate && self.items.iter().all(|item| matches!(item, Item::Class(_))) {
+            Unsubstitutable::Everything
+        } else {
+            Unsubstitutable::Nothing
+        }
+    }
 }
 
 #[derive(Clone, Copy)]
@@ -1080,6 +1351,7 @@ fn bracket_items(
     let first = cursor;
     let mut items: SmallVec<[Item; 8]> = SmallVec::new();
     let mut has_class = false;
+    let mut excluded = SmallVec::new();
     loop {
         let character = *chars.get(cursor)?;
         if character == ']' && cursor > first {
@@ -1104,7 +1376,7 @@ fn bracket_items(
                 has_class = true;
                 match mode {
                     Mode::Wide if !negate => items.push(Item::Class(member)),
-                    Mode::Wide => {}
+                    Mode::Wide => excluded.push(member),
                     Mode::Bytes => {
                         let mut run: Option<u32> = None;
                         for code in 0..256 {
@@ -1146,6 +1418,7 @@ fn bracket_items(
             negate,
             items,
             has_class,
+            excluded,
         },
     ))
 }

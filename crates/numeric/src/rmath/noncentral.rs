@@ -134,7 +134,13 @@ pub fn pnchisq(x: f64, df: f64, ncp: f64, lower: bool, log: bool) -> f64 {
         if lower {
             answer = fmin2(answer, d1(log));
         } else {
-            if answer < (if log { -10.0 * std::f64::consts::LN_10 } else { 1e-10 }) {
+            if answer
+                < (if log {
+                    -10.0 * std::f64::consts::LN_10
+                } else {
+                    1e-10
+                })
+            {
                 precision_warning("pnchisq");
             }
             if !log && answer < 0.0 {
@@ -173,10 +179,7 @@ fn pnchisq_raw(
         return dt1(lower, log);
     }
     if theta < 80.0 {
-        if lower
-            && f > 0.0
-            && x.ln() < M_LN2 + 2.0 / f * (lgammafn(f / 2.0 + 1.0) + SMALLEST_LOG)
-        {
+        if lower && f > 0.0 && x.ln() < M_LN2 + 2.0 / f * (lgammafn(f / 2.0 + 1.0) + SMALLEST_LOG) {
             // Every component would underflow, so the sum runs on the log scale.
             let lambda = 0.5 * theta;
             let log_lambda = lambda.ln();
@@ -345,11 +348,19 @@ pub fn qnchisq(p: f64, df: f64, ncp: f64, lower: bool, log: bool) -> f64 {
     // Whether the probability at `x` lies past `target` on the side larger quantiles have.
     let beyond = |x: f64, target: f64, accuracy: (f64, f64, i32)| {
         let value = pnchisq_raw(x, df, ncp, accuracy, lower, false);
-        if lower { value > target } else { value < target }
+        if lower {
+            value > target
+        } else {
+            value < target
+        }
     };
     let short_of = |x: f64, target: f64, accuracy: (f64, f64, i32)| {
         let value = pnchisq_raw(x, df, ncp, accuracy, lower, false);
-        if lower { value < target } else { value > target }
+        if lower {
+            value < target
+        } else {
+            value > target
+        }
     };
     pp = fmin2(1.0 - DBL_EPSILON, p * (1.0 + EPS));
     while ux < f64::MAX && short_of(ux, pp, (EPS, REPS, 10_000)) {
@@ -478,15 +489,7 @@ fn pnbeta_raw(x: f64, o_x: f64, a: f64, b: f64, ncp: f64) -> LongDouble {
 
 /// nmath's `pnbeta2`: the distribution function at `x`, with `o_x = 1 - x` passed separately so
 /// that a caller near one keeps its precision.
-pub(super) fn pnbeta2(
-    x: f64,
-    o_x: f64,
-    a: f64,
-    b: f64,
-    ncp: f64,
-    lower: bool,
-    log: bool,
-) -> f64 {
+pub(super) fn pnbeta2(x: f64, o_x: f64, a: f64, b: f64, ncp: f64, lower: bool, log: bool) -> f64 {
     let mut answer = pnbeta_raw(x, o_x, a, b, ncp);
     if lower {
         return if log {

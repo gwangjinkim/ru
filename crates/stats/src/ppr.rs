@@ -1231,6 +1231,7 @@ fn spline(
         tolerance: 1e-2,
         eps: 0.000244,
         max_iterations: 500,
+        trace: false,
     });
     if smoother.info > 0 {
         log.push_str(&format!("spline(.) TROUBLE:\n[1] {}\n", smoother.info));
