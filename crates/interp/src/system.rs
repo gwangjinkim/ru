@@ -286,7 +286,7 @@ pub const BUILTINS: &[BuiltinDef] = &[
     internal("capabilities", 0, do_capabilities),
     internal("capabilitiesX11", 0, |_| unsafe { scalar_bool(false) }),
     internal("gc", 3, do_gc),
-    internal("gcinfo", 1, do_gcinfo).invisible(),
+    internal("gcinfo", 1, do_gcinfo),
     internal("gctorture", 1, do_gctorture).invisible(),
     internal("gctorture2", 3, do_gctorture2).invisible(),
     builtin("gc.time", -1, do_gc_time),

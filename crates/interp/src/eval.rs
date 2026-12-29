@@ -2613,7 +2613,7 @@ unsafe fn eval_call(call: Sexp, env: Sexp) -> R<Sexp> {
     } else {
         let value = eval(head, env)?;
         if !values::is_function(value) {
-            return Err(error_in(call, "attempt to apply non-function"));
+            return Err(error("attempt to apply non-function"));
         }
         value
     };
@@ -2677,7 +2677,7 @@ pub unsafe fn apply_call(call: Sexp, function: Sexp, arguments: Sexp, env: Sexp)
                 Ok(apply_closure_cells(context, call, function, arguments, environment)?.raw())
             })
         }
-        _ => Err(error_in(call, "attempt to apply non-function")),
+        _ => Err(error("attempt to apply non-function")),
     }
 }
 
@@ -3655,7 +3655,7 @@ pub unsafe fn apply(call: Sexp, function: Sexp, args: &[Arg], env: Sexp) -> R<Se
             }
             call_builtin(definition, call, function, &forced, env)
         }
-        _ => Err(error_in(call, "attempt to apply non-function")),
+        _ => Err(error("attempt to apply non-function")),
     }
 }
 

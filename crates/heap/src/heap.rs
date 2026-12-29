@@ -3327,14 +3327,19 @@ impl Heap {
 
     /// Removes `symbol` from `env`'s own frame and reports whether it was bound.
     pub unsafe fn remove_binding(&mut self, env: Sexp, symbol: Sexp) -> HeapResult<bool> {
-        if env == self.known.base_namespace {
-            return Err(HeapError::RemoveFromBase { place: "base namespace" });
-        }
-        if env == self.known.base_env {
-            return Err(HeapError::RemoveFromBase { place: "the base environment" });
-        }
         if env.has_gp(gp::FRAME_LOCKED) {
-            return Err(HeapError::LockedEnvironmentRemove);
+            // Base itself removes names while it starts, before it is locked.
+            return Err(if env == self.known.base_namespace {
+                HeapError::RemoveFromBase {
+                    place: "base namespace",
+                }
+            } else if env == self.known.base_env {
+                HeapError::RemoveFromBase {
+                    place: "the base environment",
+                }
+            } else {
+                HeapError::LockedEnvironmentRemove
+            });
         }
         if symbol.has_gp(gp::WATCHED) {
             self.binding_epoch += 1;

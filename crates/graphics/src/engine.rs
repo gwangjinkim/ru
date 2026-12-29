@@ -3281,7 +3281,7 @@ pub unsafe fn record_graphics(call: &Call<'_>) -> R<Sexp> {
     let dd = current_device()?;
     let [code, list, parent] =
         [0, 1, 2].map(|index| call.args.get(index).map_or_else(nil, |arg| arg.value));
-    if !matches!(code.kind(), SexpType::Language) {
+    if !matches!(code.kind(), SexpType::Language | SexpType::Nil) {
         return Err(error("'expr' argument must be an expression"));
     }
     if list.kind() != SexpType::List {

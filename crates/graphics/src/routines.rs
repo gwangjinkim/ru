@@ -3402,7 +3402,6 @@ struct AxisFrames {
     log: bool,
     device: [f64; 2],
     size: f64,
-    figure_inches: f64,
     line_inches: f64,
     char_inches: f64,
 }
@@ -3424,7 +3423,6 @@ fn axis_frames(device: &Device, vertical: bool) -> AxisFrames {
         },
         device: pick(extent),
         size: device.size()[axis],
-        figure_inches: device.figure_size()[axis],
         line_inches: device.pars.mex * device.line_inches(),
         char_inches: device.char_inches()[1] * device.pars.cex,
     }
@@ -3438,7 +3436,8 @@ fn unlerp(range: [f64; 2], value: f64) -> f64 {
     (value - range[0]) / (range[1] - range[0])
 }
 
-/// A coordinate in unit `unit` as a fraction of the device.
+/// A coordinate in unit `unit` as a fraction of the device. Lines and characters count from the
+/// device's edge, as inches do, whatever figure is being drawn.
 fn to_ndc(device: &Device, value: f64, unit: i32, vertical: bool) -> f64 {
     let frames = axis_frames(device, vertical);
     let figure_to_ndc = |fraction: f64| lerp(frames.inner, lerp(frames.figure, fraction));
@@ -3452,8 +3451,8 @@ fn to_ndc(device: &Device, value: f64, unit: i32, vertical: bool) -> f64 {
             figure_to_ndc(lerp(frames.window, unlerp(frames.usr, value)))
         }
         14 => value / frames.size,
-        15 => figure_to_ndc(value * frames.line_inches / frames.figure_inches),
-        16 => figure_to_ndc(value * frames.char_inches / frames.figure_inches),
+        15 => value * frames.line_inches / frames.size,
+        16 => value * frames.char_inches / frames.size,
         _ => figure_to_ndc(lerp(frames.plot, value)),
     }
 }
@@ -3471,8 +3470,8 @@ fn from_ndc(device: &Device, ndc: f64, unit: i32, vertical: bool) -> f64 {
             if frames.log { 10f64.powf(value) } else { value }
         }
         14 => ndc * frames.size,
-        15 => ndc_to_figure(ndc) * frames.figure_inches / frames.line_inches,
-        16 => ndc_to_figure(ndc) * frames.figure_inches / frames.char_inches,
+        15 => ndc * frames.size / frames.line_inches,
+        16 => ndc * frames.size / frames.char_inches,
         _ => unlerp(frames.plot, ndc_to_figure(ndc)),
     }
 }
