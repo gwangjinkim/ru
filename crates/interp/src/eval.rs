@@ -7765,7 +7765,7 @@ fn pending_slot_is_missing(
 
 pub const BUILTINS: &[BuiltinDef] = &[
     special("{", -1, safe!(do_begin)).keep_visibility(),
-    special("(", 1, safe!(do_paren)),
+    special("(", 1, safe!(do_paren)).seen_as(SexpType::Builtin),
     special("if", -1, safe!(do_if)).keep_visibility(),
     special("for", 3, safe!(do_for)).invisible(),
     special("while", 2, safe!(do_while)).invisible(),
@@ -7800,7 +7800,7 @@ pub const BUILTINS: &[BuiltinDef] = &[
     internal("delayedAssign", 4, safe!(do_delayed_assign)).invisible(),
     internal("makeLazy", 5, safe!(do_make_lazy)).invisible(),
     builtin("standardGeneric", -1, dispatch::do_standard_generic).keep_visibility(),
-    builtin("call", -1, safe!(do_call)),
+    builtin("call", -1, safe!(do_call)).seen_as(SexpType::Special),
     special("expression", -1, safe!(do_expression)),
     internal("all.names", 4, safe!(do_all_names)),
     internal("returnValue", 1, |call| {
@@ -8589,8 +8589,8 @@ pub(crate) unsafe fn switch_alternative(
     let default = defaults.next();
     if let (Some(first), Some(second)) = (default, defaults.next()) {
         return Err(duplicate_defaults_error(
-            &deparse::deparse_one_line(first.value),
-            &deparse::deparse_one_line(second.value),
+            &deparse::deparse_abbreviated(first.value),
+            &deparse::deparse_abbreviated(second.value),
         ));
     }
     for (position, arg) in alternatives.iter().enumerate() {
@@ -10346,6 +10346,17 @@ pub fn complex_assign<'s>(
     superassign: bool,
     evaluated: &[Local<'s>],
 ) -> R<()> {
+    for (base, place) in [
+        (handles::base_namespace(), "namespace"),
+        (handles::base_environment(), "environment"),
+    ] {
+        if environment.is(base) {
+            return Err(handles::error_in(
+                whole,
+                format!("cannot do complex assignments in base {place}"),
+            ));
+        }
+    }
     let mut getters: SmallVec<[Local<'s, Language>; 4]> = SmallVec::new();
     let mut inner = target;
     while let Some(getter) = inner.downcast::<Language>() {

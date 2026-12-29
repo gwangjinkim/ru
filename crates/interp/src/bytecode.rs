@@ -4,8 +4,9 @@
 //! code image then; the closures of the namespaces the start-up image holds arrive compiled. The
 //! code replaces the body as a `BCODESXP`, as GNU R stores compiled closures, and everything that
 //! reads a body as source (`body()`, `deparse`, `identical`, serialization) goes through
-//! [`closure_body`], which returns the expression. Closures over one body expression share its
-//! code (see [`Bodies`]), which lives as long as the expression does.
+//! [`closure_body`], which returns the expression. A closure with a native fast path runs another
+//! expression than the one it shows (see [`fast_paths`]); its code keeps both. Closures over one
+//! body expression share its code (see [`Bodies`]), which lives as long as the expression does.
 //!
 //! The machine has registers instead of an operand stack: each instruction names the registers
 //! it reads and writes, and the register file is a stack the collector traces. Every construct
@@ -24,8 +25,9 @@
 //!   number of registers the code uses, the sixth the profile counters (an integer vector, see
 //!   [`profile`]) the seventh the optimizing tier's compiled code, `NULL` until it exists, the eighth the
 //!   slot hints (an integer vector, one per lookup site), the ninth the last
-//!   argument-match plan of a closure body (see `eval::match_args_cached`), and the tenth the
-//!   slot table (see [`SLOTS`]).
+//!   argument-match plan of a closure body (see `eval::match_args_cached`), the tenth the slot
+//!   table (see [`SLOTS`]), and the eleventh the expression that runs in place of the source, or
+//!   `NULL` when the source does (see [`RUNNING`]).
 //! - `tag`: the inline caches, a list with two slots per cache: the enclosure the lookup started
 //!   from and the binding cell it found. The list holds them weakly, because closures that share
 //!   a body share its code, and a strong cache would keep the last caller's environment alive.
@@ -52,6 +54,7 @@ use {
         element_access,
         envir::namespace_binding,
         eval::{self, Reify, Site, SwitchSelector, as_condition},
+        fast_paths,
         handles::{
             self, AssignmentCopy, Atomic, Binding, Bytecode, Chars, Closure, Cx, Environment, Gc,
             Held, Integer, Language, List, Local, Logical, Names, Owned, Pairlist, Pointer,
@@ -276,6 +279,10 @@ impl Bodies {
             return BodyTier::Compile(binds && top == nil());
         }
         let code = self.codes[entry];
+        // The code of a fast path is for the closures of its own definition.
+        if has_fast_path(code) && expression_to_run(function, body) != Some(compiled_from(code)) {
+            return BodyTier::Compile(binds);
+        }
         crate::heap().set_cdr(function, code);
         BodyTier::Shared(code)
     }
@@ -352,16 +359,32 @@ impl Bodies {
                 || !live(self.srcrefs[entry])
                 || !live(self.tops[entry])
             {
-                self.states.remove(&body);
-                self.keys[entry] = nil();
-                self.codes[entry] = nil();
-                self.formals[entry] = nil();
-                self.srcrefs[entry] = nil();
-                self.tops[entry] = nil();
-                self.locals[entry] = Box::default();
-                self.free.push(entry as u32);
+                self.release(body, entry);
             }
         }
+    }
+
+    /// Forgets the calls and the code of `body`.
+    fn forget(&mut self, body: Sexp) {
+        match self.states.get(&body) {
+            Some(&state) if state & COMPILED != 0 => {
+                self.release(body, (state & !COMPILED) as usize);
+            }
+            _ => {
+                self.states.remove(&body);
+            }
+        }
+    }
+
+    fn release(&mut self, body: Sexp, entry: usize) {
+        self.states.remove(&body);
+        self.keys[entry] = nil();
+        self.codes[entry] = nil();
+        self.formals[entry] = nil();
+        self.srcrefs[entry] = nil();
+        self.tops[entry] = nil();
+        self.locals[entry] = Box::default();
+        self.free.push(entry as u32);
     }
 }
 
@@ -1042,6 +1065,10 @@ pub unsafe fn run_body(function: Sexp, body: Sexp, env: Sexp) -> R<Sexp> {
 /// `MAYBE_JIT` and `NO_JIT` bits as GNU R's check does; without it this only reports what the
 /// call would do.
 unsafe fn schedule(function: Sexp, body: Sexp, calls: u32, mark: bool) -> Option<bool> {
+    // The body alone does not show the fast path, so the AST evaluator would miss it.
+    if expression_to_run(function, body).is_some() {
+        return Some(binds_at_compile(function, body));
+    }
     let due = calls + 1 >= COMPILE_AFTER_CALLS;
     if crate::annotations::is_typed(function) {
         return Some(false);
@@ -1420,6 +1447,37 @@ unsafe fn shared_body(outer: Sexp, body: Sexp) -> Option<(Sexp, usize, Sexp)> {
     Some((constants, position, constants.element(position)))
 }
 
+/// Drops the compiled code that closures over `body` share, and the calls `body` has seen.
+pub fn forget_shared_code(body: Local<'_>) {
+    interp().bytecode.bodies.forget(body.raw());
+}
+
+/// Puts the closure `function` back on its own body when its code runs a fast path, after a change
+/// that [`crate::fast_paths::expression_to_run`] looks at. Any other object stays as it is.
+pub unsafe fn drop_fast_path(function: Sexp) {
+    if function.kind() == SexpType::Closure && has_fast_path(function.cdr()) {
+        crate::heap().set_cdr(function, closure_body(function));
+    }
+}
+
+/// Whether `body` is code compiled from another expression than the function's body.
+unsafe fn has_fast_path(body: Sexp) -> bool {
+    body.kind() == SexpType::Bytecode && body.cdr().element(RUNNING) != nil()
+}
+
+/// What `function`, a closure defined with `body`, runs instead of `body`, if anything.
+unsafe fn expression_to_run(function: Sexp, body: Sexp) -> Option<Sexp> {
+    fast_paths::expression_to_run(Gc::adopt(function), Gc::adopt(body)).map(Gc::raw)
+}
+
+/// The expression `code` was compiled from: the function's body, or what it runs in its place.
+pub unsafe fn compiled_from(code: Sexp) -> Sexp {
+    match code.cdr().element(RUNNING) {
+        running if running == nil() => source_of(code),
+        running => running,
+    }
+}
+
 /// A closure's body as source: the expression of compiled code.
 pub unsafe fn closure_body(function: Sexp) -> Sexp {
     let body = function.cdr();
@@ -1445,6 +1503,16 @@ pub unsafe fn compiled_body(function: Sexp) -> R<Result<Sexp, Uncompilable>> {
         BodyTier::Counting(calls) => schedule(function, body, calls, false).unwrap_or(false),
     };
     compile_for(function, body, binds).map(Ok)
+}
+
+/// What `function`'s body is compiled from ([`compiled_from`]).
+unsafe fn running_expression(function: Sexp) -> Sexp {
+    let body = function.cdr();
+    if body.kind() == SexpType::Bytecode {
+        compiled_from(body)
+    } else {
+        expression_to_run(function, body).unwrap_or(body)
+    }
 }
 
 /// The body a copy of the closure `function` gets: the code `function` runs, or the code
@@ -1600,7 +1668,10 @@ pub const MATCHES: usize = 8;
 /// slot table (per inline cache, the slot of the symbol a `GetVar`, `SetVar` or `GetFun` with
 /// that cache reads, or -1) and the slots' symbols, the formals first in order.
 pub const SLOTS: usize = 9;
-pub const FIRST_CONSTANT: usize = 10;
+/// `NULL`, or the expression the code was compiled from when that is not the function's body
+/// ([`crate::fast_paths`]).
+pub const RUNNING: usize = 10;
+pub const FIRST_CONSTANT: usize = 11;
 
 /// The most formals a slot frame takes: [`crate::Frame::missing`] has a bit per formal.
 pub const MAX_SLOT_FORMALS: usize = 64;
@@ -2033,7 +2104,7 @@ unsafe fn compile_promise_arguments(function: Sexp, arguments: Sexp) -> R<Sexp> 
         formal = formal.cdr();
     }
     let mut compiler = Compiler {
-        local_symbols: local_symbols(source_of_body(function.cdr()), function.car()),
+        local_symbols: local_symbols(running_expression(function), function.car()),
         formals,
         code: Vec::new(),
         constants: Vec::new(),
@@ -2918,16 +2989,39 @@ mod fusion {
 /// Compiles a closure body, or reports that it is better left to the AST evaluator. The
 /// compiler's vectors are not allocations the R code asked for, so `Rprofmem` does not see them.
 unsafe fn compile(body: Sexp, function: Sexp, binds: bool) -> R<Sexp> {
-    let binding = if binds {
-        Some(vec![Rc::new(compiler_locals(
-            function.car(),
-            body,
-            function.tag(),
-        )?)])
-    } else {
-        None
+    compile_within(body, function, binds.then_some(&[]))
+}
+
+/// [`compile`] for a function defined inside others, whose compile-time frames are `frames`,
+/// innermost first; `None` for code that guards its base functions.
+unsafe fn compile_within(
+    body: Sexp,
+    function: Sexp,
+    frames: Option<&[Rc<FxHashSet<Sexp>>]>,
+) -> R<Sexp> {
+    let running = expression_to_run(function, body);
+    let expression = running.unwrap_or(body);
+    let formals = function.car();
+    let binding = match frames {
+        Some(frames) => {
+            let mut binding = Vec::with_capacity(frames.len() + 1);
+            binding.push(Rc::new(compiler_locals(
+                formals,
+                expression,
+                function.tag(),
+            )?));
+            binding.extend(frames.iter().cloned());
+            Some(binding)
+        }
+        None => None,
     };
-    compile_with_locals(body, function, local_symbols(body, function.car()), binding)
+    let locals = local_symbols(expression, formals);
+    let code = compile_with_locals(expression, function, locals, binding)?;
+    if let Some(running) = running {
+        crate::heap().set_element(code.cdr(), SOURCE, body);
+        crate::heap().set_element(code.cdr(), RUNNING, running);
+    }
+    Ok(code)
 }
 
 /// [`compile`] with the symbols the frame can bind given, or `None` for code that reads and
@@ -3294,7 +3388,7 @@ unsafe fn switch_arm(selector: Sexp, table: Sexp) -> R<usize> {
             let mut defaults = alternatives
                 .into_iter()
                 .filter(|(tag, _)| *tag == nil() || symbol_name(*tag).is_empty())
-                .map(|(_, value)| deparse::deparse_one_line(value));
+                .map(|(_, value)| deparse::deparse_abbreviated(value));
             return Err(match (defaults.next(), defaults.next()) {
                 (Some(first), Some(second)) => eval::duplicate_defaults_error(&first, &second),
                 _ => error("duplicate 'switch' defaults"),
@@ -3852,6 +3946,7 @@ impl Compiler {
         heap.set_element(constants, PROFILE, profile);
         heap.set_element(constants, TIER1, nil());
         heap.set_element(constants, SLOTS, compiler.slot_table()?);
+        heap.set_element(constants, RUNNING, nil());
         let loops = values::alloc(SexpType::Integer, compiler.loops.len() * 4)?;
         for (index, entry) in compiler.loops.iter().enumerate() {
             let slots = &mut values::ints_mut(loops)[index * 4..index * 4 + 4];
@@ -4160,7 +4255,7 @@ impl Compiler {
             self.deferred_binding = nil();
             let code = function.cdr();
             self.binding = if code.kind() == SexpType::Bytecode && code.has_gp(gp::BINDING_CODE) {
-                let locals = compiler_locals(function.car(), source_of(code), function.tag())?;
+                let locals = compiler_locals(function.car(), compiled_from(code), function.tag())?;
                 Some(vec![Rc::new(locals)])
             } else {
                 None
@@ -5323,6 +5418,9 @@ impl Compiler {
             return Ok(None);
         }
         let mut body = closure_body(function);
+        if expression_to_run(function, body).is_some() {
+            return Ok(None);
+        }
         if body.kind() == SexpType::Language
             && body.car() == symbols().brace
             && values::pairlist_length(body.cdr()) == 1
@@ -6464,10 +6562,7 @@ impl Compiler {
         let heap = crate::heap();
         let closure = eval::make_closure(formals, body, srcref, self.enclosure)?;
         heap.root(closure);
-        let mut nested = Vec::with_capacity(frames.len() + 1);
-        nested.push(Rc::new(compiler_locals(formals, body, self.enclosure)?));
-        nested.extend(frames.iter().cloned());
-        let code = compile_with_locals(body, closure, local_symbols(body, formals), Some(nested))?;
+        let code = compile_within(body, closure, Some(frames))?;
         heap.root(code);
         Ok(self.constant(code))
     }
@@ -15861,6 +15956,8 @@ fn store_element_of<'s, T: Stored + Growable>(
     let bare = vector.value().attributes(context).r_type() == SexpType::Nil;
     let position = match element_position(context, vector, index) {
         Some(Position::At(position)) => position,
+        // The replacement call reports what `options(check.bounds = TRUE)` warns about.
+        Some(Position::Named(_)) if interp().check_bounds => return Ok(None),
         Some(Position::Named(name)) => {
             // Appending a name: `x` grows in place where it has room when nothing else sees it,
             // as the replacement call would extend `x` itself, and is otherwise copied with room
@@ -15877,7 +15974,7 @@ fn store_element_of<'s, T: Stored + Growable>(
     // Assigning one past the end of a vector without attributes appends, in place where a
     // previous growth left room, and otherwise into a vector with room to grow, so repeated
     // appends are amortized (see `subset::grow`).
-    let appends = position == count as f64 + 1.0 && bare;
+    let appends = position == count as f64 + 1.0 && bare && !interp().check_bounds;
     // NaN fails both comparisons, and `x[[2.7]]` truncates to the second element.
     if !appends && !(position >= 1.0 && position < count as f64 + 1.0) {
         return Ok(None);

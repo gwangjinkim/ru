@@ -3817,8 +3817,6 @@ fn moving_average(x: &[f64], length: usize) -> Vec<f64> {
     let mut sum: f64 = x[..length].iter().sum();
     result.push(sum / length as f64);
     for j in 1..count {
-        // The difference is taken first, as GNU R does. Robust fits repeat this many times, and
-        // the other order ends in visibly different components.
         sum += x[j + length - 1] - x[j - 1];
         result.push(sum / length as f64);
     }
@@ -3965,11 +3963,11 @@ fn loess_estimate(
 fn robustness_weights(y: &[f64], fitted: &[f64]) -> Vec<f64> {
     let n = y.len();
     let residuals: Vec<f64> = (0..n).map(|i| (y[i] - fitted[i]).abs()).collect();
-    let mut sorted = residuals.clone();
-    let middle1 = n / 2 + 1;
-    let middle2 = n - middle1 + 1;
-    partial_sort(&mut sorted, [middle1, middle2]);
-    let cmad = 3.0 * (sorted[middle1 - 1] + sorted[middle2 - 1]);
+    let mut ordered = residuals.clone();
+    let upper = n / 2 + 1;
+    let lower = n - upper + 1;
+    partial_sort(&mut ordered, &[upper, lower]);
+    let cmad = (ordered[upper - 1] + ordered[lower - 1]) * 3.0;
     let (high, low) = (0.999 * cmad, 0.001 * cmad);
     residuals
         .iter()
@@ -3985,102 +3983,98 @@ fn robustness_weights(y: &[f64], fitted: &[f64]) -> Vec<f64> {
         .collect()
 }
 
-/// GNU R's `psort` (`src/library/stats/src/stl.c`), which should put the values of rank `ranks`
-/// (counted from 1) in their places. Its second rank is below the first when the length is even,
-/// though it expects them ascending, so it can stop before the lower one is in place. The
-/// weights then come from the value that happens to be there, and only the same steps find it.
-fn partial_sort(values: &mut [f64], ranks: [usize; 2]) {
-    if values.len() < 2 {
+/// STL's partial quicksort: puts the elements at the 1-based `wanted` positions in their sorted
+/// place. It relies on `wanted` being ascending, and `robustness_weights` asks for the upper middle
+/// before the lower one, as GNU R does. The lower one can then hold a value that is not the median,
+/// and the published weights depend on which value it is, so this follows the same steps.
+fn partial_sort(values: &mut [f64], wanted: &[usize]) {
+    // The scans below run off the ends when nothing compares.
+    if values.iter().any(|value| value.is_nan()) || values.len() < 2 || wanted.is_empty() {
         return;
     }
-    // Pending parts, as (first, last) of the values and of the ranks. Everything counts from 1.
-    let mut pending: Vec<(usize, usize, usize, usize)> = Vec::new();
-    let (mut first, mut last) = (1, values.len());
-    let (mut rank_first, mut rank_last) = (1, ranks.len());
-    let mut whole = true;
-    let at = |index: usize| index - 1;
+    // A range of positions, and the range of `wanted` that may lie in it. All bounds are 1-based
+    // and inclusive, and the second range is empty when its start is past its end.
+    let mut pending: Vec<[usize; 4]> = Vec::new();
+    let [mut start, mut end, mut first, mut last] = [1, values.len(), 1, wanted.len()];
+    let mut partition = true;
     loop {
-        if last - first > 10 || (whole && first < last) {
-            whole = false;
-            let (mut k, mut l) = (first, last);
-            let middle = (first + last) / 2;
-            let mut pivot = values[at(middle)];
-            if values[at(first)] > pivot {
-                values.swap(at(first), at(middle));
-                pivot = values[at(middle)];
+        if partition || end - start > 10 {
+            let (mut low, mut high) = (start, end);
+            let middle = usize::midpoint(start, end);
+            if values[start - 1] > values[middle - 1] {
+                values.swap(start - 1, middle - 1);
             }
-            if values[at(last)] < pivot {
-                values.swap(at(last), at(middle));
-                pivot = values[at(middle)];
-                if values[at(first)] > pivot {
-                    values.swap(at(first), at(middle));
-                    pivot = values[at(middle)];
+            if values[end - 1] < values[middle - 1] {
+                values.swap(end - 1, middle - 1);
+                if values[start - 1] > values[middle - 1] {
+                    values.swap(start - 1, middle - 1);
                 }
             }
+            let pivot = values[middle - 1];
             loop {
-                l -= 1;
-                if values[at(l)] <= pivot {
-                    k += 1;
-                    while values[at(k)] < pivot {
-                        k += 1;
+                high -= 1;
+                if values[high - 1] <= pivot {
+                    low += 1;
+                    while values[low - 1] < pivot {
+                        low += 1;
                     }
-                    if k > l {
+                    if low > high {
                         break;
                     }
-                    values.swap(at(k), at(l));
+                    values.swap(low - 1, high - 1);
                 }
             }
-            let mut other = (first, l, rank_first, rank_last);
-            let exhausted;
-            if l - first <= last - k {
-                other = (k, last, other.2, other.3);
-                last = l;
-                while rank_first <= rank_last && ranks[at(rank_last)] > last {
-                    rank_last -= 1;
+            // The larger side waits, and the smaller one is next.
+            let lower_is_smaller = high - start <= end - low;
+            let (all_first, all_last) = (first, last);
+            if lower_is_smaller {
+                let waiting = [low, end];
+                end = high;
+                while first <= last && wanted[last - 1] > end {
+                    last -= 1;
                 }
-                exhausted = rank_first > rank_last;
-                if !exhausted {
-                    other.2 = rank_last + 1;
-                }
+                let split = if first > last { all_first } else { last + 1 };
+                pending.push([waiting[0], waiting[1], split, all_last]);
             } else {
-                first = k;
-                while rank_first <= rank_last && ranks[at(rank_first)] < first {
-                    rank_first += 1;
+                let waiting = [start, high];
+                start = low;
+                while first <= last && wanted[first - 1] < start {
+                    first += 1;
                 }
-                exhausted = rank_first > rank_last;
-                if !exhausted {
-                    other.3 = rank_first - 1;
-                }
+                let split = if first > last { all_last } else { first - 1 };
+                pending.push([waiting[0], waiting[1], all_first, split]);
             }
-            pending.push(other);
-            if !exhausted {
+            partition = false;
+            if first <= last {
                 continue;
             }
-        } else if first != 1 {
-            // Insertion sort; the value before `first` is no larger than any of these.
-            for index in first..last {
-                let value = values[at(index + 1)];
-                let mut k = index;
-                while value < values[at(k)] {
-                    values[at(k + 1)] = values[at(k)];
-                    k -= 1;
-                }
-                values[at(k + 1)] = value;
+        } else if start == 1 {
+            // A short range at the front has no smaller neighbor to stop an insertion.
+            partition = start < end;
+            if partition {
+                continue;
             }
-        } else if first < last {
-            // The part at the start has no value before it, so it is split until it is empty.
-            whole = true;
-            continue;
+        } else {
+            for position in start..end {
+                let value = values[position];
+                let mut hole = position;
+                while values[hole - 1] > value {
+                    values[hole] = values[hole - 1];
+                    hole -= 1;
+                }
+                values[hole] = value;
+            }
         }
         loop {
-            let Some(next) = pending.pop() else {
+            let Some(range) = pending.pop() else {
                 return;
             };
-            (first, last, rank_first, rank_last) = next;
-            if rank_first <= rank_last {
+            [start, end, first, last] = range;
+            if first <= last {
                 break;
             }
         }
+        partition = false;
     }
 }
 

@@ -2917,24 +2917,20 @@ impl Heap {
         self.define_unbound(env, symbol, value)
     }
 
-    /// [`Heap::define`] into the base environment past a locked binding, as GNU R's
-    /// `SET_SYMVALUE` writes the variables the runtime keeps there itself (`.Last.value`,
-    /// `.Traceback`, `.Options`), whose bindings start-up locks with the rest of base's.
+    /// [`Heap::define`] into the base environment past its locks, as GNU R's `SET_SYMVALUE`
+    /// writes the variables the runtime keeps there itself (`.Last.value`, `.Traceback`,
+    /// `.Options`): start-up locks the environment and every binding in it.
     pub unsafe fn define_base_variable(&mut self, symbol: Sexp, value: Sexp) -> HeapResult<()> {
         let env = self.known.base_env;
-        if let Some(cell) = self.frame_cell(env, symbol)
-            && cell.has_gp(gp::BINDING_LOCKED)
-        {
-            cell.set_gp_bits(gp::BINDING_LOCKED, false);
-            let written = self.set_binding_value(cell, value);
-            cell.set_gp_bits(gp::BINDING_LOCKED, true);
-            return written;
-        }
-        // The session's own variables, such as `.Last.value`, may appear in the locked frame.
-        let locked = env.has_gp(gp::FRAME_LOCKED);
-        env.set_gp_bits(gp::FRAME_LOCKED, false);
+        let locked = match self.frame_cell(env, symbol) {
+            Some(cell) => (cell, gp::BINDING_LOCKED),
+            None => (env, gp::FRAME_LOCKED),
+        };
+        let (holder, lock) = locked;
+        let was_locked = holder.has_gp(lock);
+        holder.set_gp_bits(lock, false);
         let written = self.define(env, symbol, value);
-        env.set_gp_bits(gp::FRAME_LOCKED, locked);
+        holder.set_gp_bits(lock, was_locked);
         written
     }
 

@@ -353,35 +353,45 @@ fn nonint_warning(x: f64) -> bool {
 /// `MATHLIB_WARNING`. The functions stay free of interpreter state, so a warning is collected
 /// here and raised by the caller afterwards: the builtins as R warnings, the C API through its
 /// own warning path.
+/// What a function reported while it computed. An error is the last one.
+#[derive(Debug, PartialEq, Eq)]
+pub enum Raised {
+    Warning(String),
+    Error(String),
+}
+
 fn warning(message: String) {
-    WARNINGS.with(|warnings| warnings.borrow_mut().push(message));
+    raise(Raised::Warning(message));
 }
 
-/// Whether the functions raised a warning since the last [`take_warnings`].
-pub fn has_warnings() -> bool {
-    WARNINGS.with(|warnings| !warnings.borrow().is_empty())
+/// `MATHLIB_ERROR`: the caller raises the error once the function has returned, whatever value it
+/// returned.
+fn fatal(message: String) -> f64 {
+    raise(Raised::Error(message));
+    f64::NAN
 }
 
-/// The warnings the functions raised since the last call, in order.
-pub fn take_warnings() -> Vec<String> {
-    WARNINGS.with(|warnings| std::mem::take(&mut *warnings.borrow_mut()))
-}
-
-/// `MATHLIB_ERROR`: the first message since the last [`take_failure`] ends the R call.
-fn failure(message: String) {
-    FAILURE.with(|failure| {
-        failure.borrow_mut().get_or_insert(message);
+/// Records what a function reported. GNU R stops at an error, so nothing follows one.
+fn raise(raised: Raised) {
+    RAISED.with_borrow_mut(|all| {
+        if !matches!(all.last(), Some(Raised::Error(_))) {
+            all.push(raised);
+        }
     });
 }
 
-/// The error the functions raised since the last call.
-pub fn take_failure() -> Option<String> {
-    FAILURE.with(|failure| failure.borrow_mut().take())
+/// Whether the functions reported anything since the last [`take_raised`].
+pub fn has_raised() -> bool {
+    RAISED.with_borrow(|all| !all.is_empty())
+}
+
+/// What the functions reported since the last call, in order.
+pub fn take_raised() -> Vec<Raised> {
+    RAISED.take()
 }
 
 thread_local! {
-    static WARNINGS: RefCell<Vec<String>> = const { RefCell::new(Vec::new()) };
-    static FAILURE: RefCell<Option<String>> = const { RefCell::new(None) };
+    static RAISED: RefCell<Vec<Raised>> = const { RefCell::new(Vec::new()) };
 }
 
 /// `ML_WARNING` for the conditions GNU R reports; a domain error stays silent at this level.
@@ -3718,14 +3728,6 @@ pub fn pgamma(x: f64, shape: f64, scale: f64, lower: bool, log: bool) -> f64 {
             dt1(lower, log)
         };
     }
-    // An infinite shape moves all the mass to infinity.
-    if shape == f64::INFINITY {
-        return if x == f64::INFINITY {
-            dt1(lower, log)
-        } else {
-            dt0(lower, log)
-        };
-    }
     pgamma_raw(x, shape, lower, log)
 }
 
@@ -3819,7 +3821,8 @@ fn pgamma_smallx(x: f64, alph: f64, lower_tail: bool, log_p: bool) -> f64 {
         c *= -x / n;
         let term = c / (alph + n);
         sum += term;
-        if term.abs() <= DBL_EPSILON * sum.abs() {
+        // An infinite `alph` makes the term NaN, which ends the sum too.
+        if term.is_nan() || term.abs() <= DBL_EPSILON * sum.abs() {
             break;
         }
     }
@@ -6987,7 +6990,8 @@ pub fn qbinom(p: f64, n: f64, pr: f64, lower: bool, log: bool) -> f64 {
     if !finite(n) || !finite(pr) || (!finite(p) && !log) {
         return f64::NAN;
     }
-    if n != (n + 0.5).floor() || !(0.0..=1.0).contains(&pr) || n < 0.0 {
+    let n = n.round_ties_even();
+    if !(0.0..=1.0).contains(&pr) || n < 0.0 {
         return f64::NAN;
     }
     if let Some(boundary) = q_p01_boundaries(p, lower, log, 0.0, n) {
@@ -8371,24 +8375,15 @@ impl WilcoxMemo {
     }
 }
 
-/// The sample sizes as whole numbers, or `None` (a `NaN` result) when they are not positive.
-fn wilcox_sizes(m: f64, n: f64) -> Option<(f64, f64)> {
-    let (m, n) = (forceint(m), forceint(n));
-    (m > 0.0 && n > 0.0).then_some((m, n))
-}
-
-/// Whether every named size fits a C `int`; the first that does not is the call's error.
-fn within_int(sizes: &[(&str, f64)]) -> bool {
-    let too_large = sizes.iter().find(|(_, size)| *size > f64::from(i32::MAX));
-    if let Some((name, size)) = too_large {
-        failure(format!("{name}({}) > INT_MAX", format_g(*size)));
+/// The rounded sample sizes as table dimensions, or the function's result when they are too large:
+/// GNU R's error for one that is no `int`, and `NaN` for two that need a table larger than
+/// `MAX_COUNT_CELLS`.
+fn wilcox_sizes(m: f64, n: f64) -> Result<(usize, usize), f64> {
+    for (name, size) in [("m", m), ("n", n)] {
+        if size > f64::from(i32::MAX) {
+            return Err(fatal(format!("{name}({}) > INT_MAX", format_g(size))));
+        }
     }
-    too_large.is_none()
-}
-
-/// The sample sizes as table dimensions, or `None` (a `NaN` result) when they need a table larger
-/// than `MAX_COUNT_CELLS`.
-fn wilcox_table_sizes(m: f64, n: f64) -> Option<(usize, usize)> {
     let small = m.min(n);
     let cells = if r_at_least(4, 6) {
         m * n / 2.0
@@ -8399,9 +8394,9 @@ fn wilcox_table_sizes(m: f64, n: f64) -> Option<(usize, usize)> {
         warning(format!(
             "wilcox: samples of sizes {m} and {n} are too large"
         ));
-        return None;
+        return Err(f64::NAN);
     }
-    Some((m as usize, n as usize))
+    Ok((m as usize, n as usize))
 }
 
 /// Where the Mann-Whitney counts come from: the whole table for R before 4.6, or GNU R
@@ -8520,9 +8515,10 @@ pub fn dwilcox(x: f64, m: f64, n: f64, log: bool) -> f64 {
     if x.is_nan() || m.is_nan() || n.is_nan() {
         return x + m + n;
     }
-    let Some((m, n)) = wilcox_sizes(m, n) else {
+    let (m, n) = (forceint(m), forceint(n));
+    if m <= 0.0 || n <= 0.0 {
         return f64::NAN;
-    };
+    }
     if (x - forceint(x)).abs() > 1e-7 {
         return d0(log);
     }
@@ -8530,12 +8526,13 @@ pub fn dwilcox(x: f64, m: f64, n: f64, log: bool) -> f64 {
     if x < 0.0 || x > m * n {
         return d0(log);
     }
-    if !within_int(&[("m", m), ("n", n), ("x", x)]) {
-        return f64::NAN;
-    }
-    let Some((mm, nn)) = wilcox_table_sizes(m, n) else {
-        return f64::NAN;
+    let (mm, nn) = match wilcox_sizes(m, n) {
+        Ok(sizes) => sizes,
+        Err(result) => return result,
     };
+    if x > f64::from(i32::MAX) {
+        return fatal(format!("x({}) > INT_MAX", format_g(x)));
+    }
     let count = wilcox_count(&wilcox_source(mm, nn), x as usize);
     if log {
         count.ln() - lchoose(m + n, n)
@@ -8551,9 +8548,10 @@ pub fn pwilcox(q: f64, m: f64, n: f64, lower: bool, log: bool) -> f64 {
     if !finite(m) || !finite(n) {
         return f64::NAN;
     }
-    let Some((m, n)) = wilcox_sizes(m, n) else {
+    let (m, n) = (forceint(m), forceint(n));
+    if m <= 0.0 || n <= 0.0 {
         return f64::NAN;
-    };
+    }
     let q = (q + 1e-7).floor();
     if q < 0.0 {
         return dt0(lower, log);
@@ -8561,11 +8559,9 @@ pub fn pwilcox(q: f64, m: f64, n: f64, lower: bool, log: bool) -> f64 {
     if q >= m * n {
         return dt1(lower, log);
     }
-    if !within_int(&[("m", m), ("n", n)]) {
-        return f64::NAN;
-    }
-    let Some((mm, nn)) = wilcox_table_sizes(m, n) else {
-        return f64::NAN;
+    let (mm, nn) = match wilcox_sizes(m, n) {
+        Ok(sizes) => sizes,
+        Err(result) => return result,
     };
     let counts = wilcox_source(mm, nn);
     let c = choose(m + n, n);
@@ -8592,9 +8588,10 @@ pub fn qwilcox(x: f64, m: f64, n: f64, lower: bool, log: bool) -> f64 {
     if !finite(x) || !finite(m) || !finite(n) || q_p01_invalid(x, log) {
         return f64::NAN;
     }
-    let Some((m, n)) = wilcox_sizes(m, n) else {
+    let (m, n) = (forceint(m), forceint(n));
+    if m <= 0.0 || n <= 0.0 {
         return f64::NAN;
-    };
+    }
     if x == dt0(lower, log) {
         return 0.0;
     }
@@ -8606,11 +8603,9 @@ pub fn qwilcox(x: f64, m: f64, n: f64, lower: bool, log: bool) -> f64 {
     } else {
         x
     };
-    if !within_int(&[("m", m), ("n", n)]) {
-        return f64::NAN;
-    }
-    let Some((mm, nn)) = wilcox_table_sizes(m, n) else {
-        return f64::NAN;
+    let (mm, nn) = match wilcox_sizes(m, n) {
+        Ok(sizes) => sizes,
+        Err(result) => return result,
     };
     let counts = wilcox_source(mm, nn);
     let total = mm * nn;

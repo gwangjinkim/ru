@@ -5569,6 +5569,7 @@ unsafe fn device_write(con: Rconnection, bytes: &[u8], printing: bool) -> R<usiz
                     output.partial.push(byte);
                 }
             }
+            (*con).incomplete = Rboolean::from(!output.partial.is_empty());
             if completed {
                 update_text_target(output)?;
             }

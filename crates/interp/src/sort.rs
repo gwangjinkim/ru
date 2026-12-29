@@ -1408,6 +1408,17 @@ unsafe fn do_any_duplicated(call: &Call<'_>) -> R<Sexp> {
 /// classed objects by what `mtfrm()` makes of them. Strings match a Date as the dates they spell.
 pub(crate) unsafe fn do_match(call: &Call<'_>) -> R<Sexp> {
     let (mut x, mut table) = (call.arg(0), call.arg(1));
+    let matchable =
+        |object: Sexp| object.is_object() || object == nil() || object.kind().is_vector();
+    if !(matchable(x) && matchable(table)) {
+        return Err(error("'match' requires vector arguments"));
+    }
+    let nomatch = values::as_integer_scalar_warning(call.arg(2))?;
+    // GNU R answers for an empty side before it converts either, so a list such as a POSIXlt has
+    // an answer per element of the list.
+    if length(x) == 0 || length(table) == 0 {
+        return values::integer_vector(&vec![nomatch; length(x)]);
+    }
     let spells_dates = |text: Sexp, dates: Sexp| {
         text.kind() == SexpType::String && values::inherits(dates, "Date")
     };
@@ -1424,22 +1435,9 @@ pub(crate) unsafe fn do_match(call: &Call<'_>) -> R<Sexp> {
     } else if spells_dates(table, x) {
         table = dates_of_strings(table)?;
     }
-    // GNU R answers for an empty argument before it turns a classed one into text, so a
-    // `POSIXlt` counts one element per field here.
-    let unmatched = (length(call.arg(1)) == 0).then(|| length(call.arg(0)));
     let x = match_operand(x, call)?;
     let table = match_operand(table, call)?;
-    let nomatch = values::as_integer_scalar_warning(call.arg(2))?;
-    if let Some(count) = unmatched {
-        return values::integer_vector(&vec![nomatch; count]);
-    }
     let count = length(x);
-    if count == 0 {
-        return alloc(SexpType::Integer, 0);
-    }
-    if length(table) == 0 {
-        return values::integer_vector(&vec![nomatch; count]);
-    }
     let string_code = SexpType::String.code();
     let kind = if x.kind().code() >= string_code || table.kind().code() >= string_code {
         SexpType::String
@@ -4044,14 +4042,22 @@ unsafe fn identical_skipping(x: Sexp, y: Sexp, flags: &IdenticalFlags, skipped: 
         }
         SexpType::Closure => {
             let source = [symbols().srcref, symbols().srcfile, symbols().whole_srcref];
-            let body_skipped: &[Sexp] = if flags.ignore_srcref { &source } else { &[] };
-            let compiled = |function: Sexp| function.cdr().kind() == SexpType::Bytecode;
-            let body = |function: Sexp| {
-                crate::base_fast_paths::gnu_body_raw(crate::bytecode::closure_body(function))
+            // Byte code is compared with the source references the compiled expression carries.
+            let body_skipped: &[Sexp] = if flags.ignore_srcref && flags.ignore_bytecode {
+                &source
+            } else {
+                &[]
             };
-            identical(x.car(), y.car(), flags)
-                && (flags.ignore_bytecode || compiled(x) == compiled(y))
-                && identical_skipping(body(x), body(y), flags, body_skipped)
+            // Two compiled bodies hold the same code when their expressions agree.
+            (flags.ignore_bytecode
+                || crate::bytecode::is_compiled(x) == crate::bytecode::is_compiled(y))
+                && identical(x.car(), y.car(), flags)
+                && identical_skipping(
+                    crate::bytecode::closure_body(x),
+                    crate::bytecode::closure_body(y),
+                    flags,
+                    body_skipped,
+                )
                 && (flags.ignore_environment || x.tag() == y.tag())
         }
         // Promises match when they would evaluate the same code in the same environment, so two

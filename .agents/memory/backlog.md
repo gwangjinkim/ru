@@ -125,7 +125,7 @@ Each has a pinned fixture that shows the wrong output.
 
 - **S3 and frames.** A builtin generic passes promises of the call's code where GNU R passes values. `nargs()` evaluated in another function's frame is 0. An out-of-bounds `v[[k]]` is signalled a frame deeper. `integer` and the other vector constructors are builtins, so errors show a frame less.
 - **Assignment.** `x[{x <- obj; 1}] <- v` decides on dispatch before the subscript runs. `*tmp*` does not exist during the assignment. A replacement closure that keeps its `value` promise sees later changes.
-- **Small differences.** `tracemem()` reports nothing; `` lapply(list(1), `repeat`) `` loops forever; `Rprof` has no memory, GC or line data; a `family` a postscript or pdf device does not know is no error; `fisher.test()` can solve a table where GNU R stops with "hash key > INT_MAX".
+- **Small differences.** `tracemem()` reports nothing; `` lapply(list(1), `repeat`) `` loops forever; `debug()` prints less than GNU R; `names(x)[9] <- "a"` names `*vtmp*` in the call of its error at top level; `Rprof` has no memory, GC or line data; a `family` a postscript or pdf device does not know is no error; `fisher.test()` can solve a table where GNU R stops with "hash key > INT_MAX".
 - **Parser.** A leading `[` begins ry's own array, so `parse(text = "[1]")` is accepted, and a byte 0xFF is an error where GNU R reads it as the end of the file.
 - **Left from the long fuzz run.** Each is one small cause:
   - Text: `ignore.case` on İ, ı and ß in classes such as `[[:lower:]]`.
@@ -169,20 +169,22 @@ The rest of the raw code, in order: connections, sorting, `utils.rs`, `arith.rs`
 `tools/unsafe.py` reads these lines. Each is a file whose `unsafe` count was raised, with the reason.
 
 - `crates/interp/src/handles.rs` 107 to 346: safe wrappers over raw helpers live here.
-- `crates/interp/src/bytecode.rs` 409 to 420: call and return handlers; whether GNU R compiles a closure, and the frames of promise code.
+- `crates/interp/src/bytecode.rs` 409 to 426: call and return handlers; whether GNU R compiles a closure, and the frames of promise code.
 - `crates/interp/src/connections.rs` 175 to 180: callbacks of package connections.
-- `crates/interp/src/deparse.rs` 44 to 46: raw entry for the evaluator; raw entry for an unused argument.
+- `crates/interp/src/deparse.rs` 44 to 47: raw entries for the evaluator; raw entry for an unused argument.
+- `crates/interp/src/arith.rs` 176 to 179: extremes of numbers and strings; the length checks of `rep`.
+- `crates/interp/src/builtins.rs` 17 to 19: the type `typeof` reports; `is_language_primitive` reads the builtin table.
+- `crates/interp/src/coerce.rs` 65 to 67: a number's displayed text; the options a deferred string conversion keeps.
+- `crates/interp/src/fast_paths.rs` 0 to 2: the collector marks the table.
+- `crates/interp/src/connections.rs` 175 to 180: callbacks of package connections.
 - `crates/interp/src/envir.rs` 125 to 127: element calls of functionals.
 - `crates/interp/src/serialize.rs` 69 to 70: reference hooks.
 - `crates/interp/src/session.rs` 26 to 28: start-up roots.
 - `crates/interp/src/sort.rs` 44 to 48: raw entries of the comparators.
 - `crates/interp/src/utils.rs` 68 to 81: the table reader's column stores.
 - `crates/interp/src/values.rs` 110 to 114: element access under a class.
-- `crates/interp/src/arith.rs` 176 to 177: the length checks of `rep`.
 - `crates/interp/src/base_fast_paths.rs` 2 to 4: raw entries of the names and dots functions.
 - `crates/interp/src/bindings.rs` 0 to 32: the `.Internal` functions of bindings and `...`, over raw environments.
-- `crates/interp/src/builtins.rs` 17 to 18: `is_language_primitive` reads the builtin table.
-- `crates/interp/src/coerce.rs` 65 to 67: the options a deferred string conversion keeps.
 - `crates/interp/src/eval.rs` 160 to 161: the call an apply error names.
 - `crates/interp/src/latex.rs` 5 to 6: the parser's source references.
 - `crates/interp/src/print.rs` 25 to 26: `na.print` in list matrices.

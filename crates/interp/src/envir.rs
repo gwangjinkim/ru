@@ -17,7 +17,7 @@ use {
         unwind::{ArgumentReader, R, Unwind, error, missing_argument},
         values::{self, alloc, base_namespace, empty_env, global_env, length, nil, symbols},
     },
-    heap::object::{NA_INTEGER, Sexp, SexpType, gp},
+    heap::object::{NA_INTEGER, NA_LOGICAL, Sexp, SexpType, gp},
     smallvec::SmallVec,
     std::borrow::Cow,
 };
@@ -1082,6 +1082,12 @@ fn do_remove<'s>(context: &mut Cx<'s>, arguments: &Args<'_, 's>) -> R<Local<'s>>
         let mut frame = environment;
         let mut done = false;
         while !frame.is(handles::empty_environment()) {
+            if frame.is(handles::base_namespace()) {
+                return Err(error("cannot remove variables from base namespace"));
+            }
+            if frame.is(handles::base_environment()) {
+                return Err(error("cannot remove variables from the base environment"));
+            }
             if handles::remove_binding(context, frame, symbol)? {
                 done = true;
                 break;
@@ -1388,19 +1394,13 @@ fn do_make_active_binding<'s>(context: &mut Cx<'s>, arguments: &Args<'_, 's>) ->
         let binding = context.root(binding);
         handles::assign_binding(context, binding, function)?;
     } else {
-        // GNU R keeps base's variables in the symbols, which the lock of its environment does
-        // not guard here.
-        let of_base = environment.is(handles::base_environment())
-            || environment.is(handles::base_namespace());
-        let locked = of_base && environment.read(context).has_flag(gp::FRAME_LOCKED);
-        if locked {
-            handles::unlock_frame(environment);
+        // GNU R makes an active binding in the base environment although that is locked.
+        if environment.is(handles::base_environment()) || environment.is(handles::base_namespace())
+        {
+            handles::define_base_variable(context, symbol, function)?;
+        } else {
+            handles::define_binding(context, environment, symbol, function)?;
         }
-        let defined = handles::define_binding(context, environment, symbol, function);
-        if locked {
-            handles::lock_frame(environment);
-        }
-        defined?;
         if let Some(binding) = handles::frame_binding(context, environment, symbol) {
             handles::make_binding_active(binding);
         }
@@ -1841,8 +1841,10 @@ fn set_option<'s>(
                 interp().max_depth = depth.min(500_000) as u32;
             }
         }
+        // GNU R tests the stored value for being nonzero, which `NA` is.
         b"check.bounds" => {
-            interp().check_bounds = handles::logical_scalar(context, value) == 1;
+            interp().check_bounds =
+                handles::logical_scalar(context, value) != 0 && value.r_type() != SexpType::Nil
         }
         name @ (b"matprod" | b"ry.blas") => {
             let choice = handles::first_string(context, value).map(Cow::into_owned);
@@ -1961,13 +1963,12 @@ fn do_options<'s>(context: &mut Cx<'s>, arguments: &Args<'_, 's>) -> R<Local<'s>
     for item in &items {
         if let Some(symbol) = item.tag.downcast::<Symbol>() {
             let symbol = handles::permanent(symbol);
-            let name = handles::text(symbol.name());
-            let value = if item.value.r_type() != SexpType::Nil {
-                validate_option(context, &name, item.value)?
-            } else if MANDATORY_OPTIONS.contains(&&*name) {
-                return Err(error(format!("option '{name}' cannot be deleted")));
-            } else {
-                item.value
+            let value = match item.value.r_type() {
+                SexpType::Nil => {
+                    refuse_mandatory_removal(&handles::text(symbol.name()))?;
+                    item.value
+                }
+                _ => validate_option(context, &handles::text(symbol.name()), item.value)?,
             };
             let old = set_option(context, symbol, value)?;
             entries.push((context.root(symbol.name()), old));
@@ -1979,6 +1980,9 @@ fn do_options<'s>(context: &mut Cx<'s>, arguments: &Args<'_, 's>) -> R<Local<'s>
                 return Err(error("invalid argument"));
             }
             let name = context.root(names.get(context, 0));
+            if name.bytes(context) == b"par.ask.default" {
+                return Err(replaced_option());
+            }
             // A later argument may remove the option, which leaves the value reachable only
             // from this root.
             let value = context.root(option_named(context, &handles::text(name.read(context))));
@@ -2010,105 +2014,224 @@ fn do_options<'s>(context: &mut Cx<'s>, arguments: &Args<'_, 's>) -> R<Local<'s>
 /// [`OPTIONS`] knowing that no condition will name the call.
 pub(crate) unsafe fn option_sets_quietly(name: &str, value: Sexp) -> bool {
     // These warn about some values, or change output formatting as they are validated.
-    if matches!(name, "max.print" | "nwarnings" | "OutDec" | "scipen") {
+    if matches!(
+        name,
+        "max.print" | "nwarnings" | "OutDec" | "scipen" | "PCRE_study" | "stringsAsFactors"
+    ) {
         return false;
     }
     // An invalid value is an error whose call is the caller's; it is only inspected here.
     handles::with(|context| {
         let value = handles::held(context, value);
-        validate_option(context, name, value).map(|_| ())
+        match value.r_type() {
+            SexpType::Nil => refuse_mandatory_removal(name),
+            _ => validate_option(context, name, value).map(|_| ()),
+        }
     })
     .is_ok()
 }
 
-/// The options GNU R refuses to delete, because its C code reads them.
-const MANDATORY_OPTIONS: [&str; 35] = [
-    "prompt",
-    "continue",
-    "expressions",
-    "width",
-    "deparse.cutoff",
-    "digits",
-    "echo",
-    "quiet",
-    "verbose",
-    "check.bounds",
-    "keep.source",
-    "keep.source.pkgs",
-    "keep.parse.data",
-    "keep.parse.data.pkgs",
-    "warning.length",
-    "nwarnings",
-    "OutDec",
-    "CBoundsCheck",
-    "matprod",
-    "PCRE_study",
-    "PCRE_use_JIT",
-    "PCRE_limit_recursion",
-    "rl_word_breaks",
-    "max.contour.segments",
-    "warnPartialMatchDollar",
-    "warnPartialMatchArgs",
-    "warnPartialMatchAttr",
-    "showWarnCalls",
-    "showErrorCalls",
-    "showNCalls",
-    "browserNLdisabled",
-    "warn",
-    "max.print",
-    "show.error.messages",
-    "scipen",
-];
+/// R 4.3 sets these options at startup and refuses to remove them, so that a program can always
+/// restore the values it saved.
+fn refuse_mandatory_removal(name: &str) -> R<()> {
+    let mandatory = matches!(
+        name,
+        "prompt"
+            | "continue"
+            | "expressions"
+            | "width"
+            | "deparse.cutoff"
+            | "digits"
+            | "echo"
+            | "quiet"
+            | "verbose"
+            | "check.bounds"
+            | "keep.source"
+            | "keep.source.pkgs"
+            | "keep.parse.data"
+            | "keep.parse.data.pkgs"
+            | "warning.length"
+            | "nwarnings"
+            | "OutDec"
+            | "CBoundsCheck"
+            | "matprod"
+            | "PCRE_study"
+            | "PCRE_use_JIT"
+            | "PCRE_limit_recursion"
+            | "rl_word_breaks"
+            | "max.contour.segments"
+            | "warnPartialMatchDollar"
+            | "warnPartialMatchArgs"
+            | "warnPartialMatchAttr"
+            | "showWarnCalls"
+            | "showErrorCalls"
+            | "showNCalls"
+            | "browserNLdisabled"
+            | "warn"
+            | "max.print"
+            | "show.error.messages"
+            | "scipen"
+    );
+    if mandatory && crate::system::r_at_least(4, 3) {
+        return Err(error(format!("option '{name}' cannot be deleted")));
+    }
+    Ok(())
+}
+
+fn replaced_option() -> Unwind {
+    error("\"par.ask.default\" has been replaced by \"device.ask.default\"")
+}
 
 fn validate_option<'s>(context: &mut Cx<'s>, name: &str, value: Local<'s>) -> R<Local<'s>> {
+    let invalid = || error(format!("invalid value for '{name}'"));
     match name {
         "digits" => {
-            let digits = handles::integer_scalar(context, value);
+            let digits = integer_option(context, value)?;
             if !(1..=22).contains(&digits) {
                 return Err(error("invalid 'digits' parameter, allowed 1...22"));
             }
             handles::integer(context, digits)
         }
         "width" => {
-            let width = handles::integer_scalar(context, value);
+            let width = integer_option(context, value)?;
             if !(10..=10000).contains(&width) {
                 return Err(error("invalid 'width' parameter, allowed 10...10000"));
             }
             handles::integer(context, width)
         }
         "expressions" => {
-            let depth = handles::integer_scalar(context, value);
+            let depth = integer_option(context, value)?;
             if !(25..=500_000).contains(&depth) {
                 return Err(error(
-                    "'expressions' parameter invalid, allowed 25...500000",
+                    "invalid 'expressions' parameter, allowed 25...500000",
                 ));
             }
             handles::integer(context, depth)
         }
         "warning.length" => {
-            let length = handles::integer_scalar(context, value);
+            let length = integer_option(context, value)?;
             if !(100..=8170).contains(&length) {
-                return Err(error("invalid value for 'warning.length'"));
+                return Err(invalid());
             }
             handles::integer(context, length)
         }
         "max.print" | "nwarnings" => {
-            if value.r_type() == SexpType::Real
-                && handles::length(context, value) > 0
-                && handles::real_scalar(context, value).abs() > f64::from(i32::MAX)
-            {
-                conditions::warn(context, "NAs introduced by coercion to integer range")?;
-            }
-            let count = handles::integer_scalar(context, value);
+            let count = integer_option(context, value)?;
             if count < 1 {
-                return Err(error(format!("invalid value for '{name}'")));
+                return Err(invalid());
             }
             handles::integer(context, count)
+        }
+        "check.bounds"
+        | "echo"
+        | "quiet"
+        | "verbose"
+        | "keep.source"
+        | "stringsAsFactors"
+        | "warnPartialMatchDollar"
+        | "warnPartialMatchArgs"
+        | "warnPartialMatchAttr"
+        | "showWarnCalls"
+        | "showErrorCalls"
+        | "browserNLdisabled"
+        | "CBoundsCheck"
+        | "show.error.messages"
+        | "catch.script.errors" => {
+            if value.r_type() != SexpType::Logical || handles::length(context, value) != 1 {
+                return Err(invalid());
+            }
+            if handles::logical_scalar(context, value) == NA_LOGICAL {
+                return match name {
+                    "check.bounds" | "echo" => Ok(value),
+                    "quiet" | "verbose" | "keep.source" => Err(error("NA in coercion to boolean")),
+                    _ => Err(invalid()),
+                };
+            }
+            // GNU R warns once in a session.
+            if name == "stringsAsFactors"
+                && handles::logical_scalar(context, value) != 0
+                && !std::mem::replace(&mut interp().warned_strings_as_factors, true)
+            {
+                conditions::warn(
+                    context,
+                    "'options(stringsAsFactors = TRUE)' is deprecated and will be disabled",
+                )?;
+            }
+            Ok(value)
+        }
+        "par.ask.default" => Err(replaced_option()),
+        "editor" if value.r_type() != SexpType::String => Ok(value),
+        "editor" | "continue" | "prompt" => {
+            let text = match value.r_type() {
+                kind if kind.is_atomic() => handles::coerce(context, value, SexpType::String)?,
+                _ => value,
+            };
+            let text = handles::first_string(context, text).map(Cow::into_owned);
+            match text {
+                Some(text) if !text.is_empty() => {
+                    Ok(text_vector(context, &[text.as_str()])?.value())
+                }
+                _ => Err(invalid()),
+            }
+        }
+        "PCRE_use_JIT" | "PCRE_study" | "PCRE_limit_recursion" => {
+            let flag = handles::logical_scalar(context, value);
+            match name {
+                "PCRE_limit_recursion" => handles::logical_constant(context, flag),
+                "PCRE_use_JIT" => handles::logical_constant(context, (flag > 0) as i32),
+                _ => {
+                    let threshold = match value.r_type() {
+                        SexpType::Logical => None,
+                        _ => Some(integer_option(context, value)?),
+                    };
+                    let stored = match threshold {
+                        None => handles::logical_constant(context, (flag > 0) as i32)?,
+                        Some(threshold) if threshold >= 0 => handles::integer(context, threshold)?,
+                        Some(_) => handles::logical_constant(context, 1)?,
+                    };
+                    if threshold.map_or(flag > 0, |threshold| threshold >= 0) {
+                        conditions::warn(context, "'PCRE_study' has no effect with PCRE2")?;
+                    }
+                    Ok(stored)
+                }
+            }
+        }
+        "rl_word_breaks" => {
+            if value.r_type() != SexpType::String || handles::length(context, value) != 1 {
+                return Err(invalid());
+            }
+            Ok(value)
+        }
+        "contrasts" => {
+            if value.r_type() != SexpType::String || handles::length(context, value) != 2 {
+                return Err(invalid());
+            }
+            Ok(value)
+        }
+        "warning.expression" => {
+            if !matches!(value.r_type(), SexpType::Language | SexpType::Expression) {
+                return Err(invalid());
+            }
+            Ok(value)
+        }
+        "max.contour.segments" => {
+            let segments = integer_option(context, value)?;
+            if segments < 0 {
+                return Err(invalid());
+            }
+            handles::integer(context, segments)
+        }
+        "showNCalls" => {
+            let calls = integer_option(context, value)?;
+            if !(30..=500).contains(&calls) || handles::length(context, value) != 1 {
+                return Err(invalid());
+            }
+            handles::integer(context, calls)
         }
         "matprod" => {
             let mode = handles::first_string(context, value).unwrap_or_default();
             if !matches!(&*mode, "default" | "internal" | "blas" | "default.simd") {
-                return Err(error("invalid value for 'matprod'"));
+                return Err(invalid());
             }
             Ok(value)
         }
@@ -2130,20 +2253,16 @@ fn validate_option<'s>(context: &mut Cx<'s>, name: &str, value: Local<'s>) -> R<
                 f64::NAN
             };
             if number.is_nan() || number < f64::from(i32::MIN) || number > f64::from(i32::MAX) {
-                return Err(error("invalid value for 'warn'"));
+                return Err(invalid());
             }
             handles::integer(context, number as i32)
         }
         "OutDec" => {
-            let mark = match handles::length(context, value) {
-                1 if value.r_type() == SexpType::String => {
-                    handles::first_string(context, value).map(Cow::into_owned)
-                }
-                _ => None,
-            };
-            let Some(mark) = mark else {
-                return Err(error("invalid value for 'OutDec'"));
-            };
+            if value.r_type() != SexpType::String || handles::length(context, value) != 1 {
+                return Err(invalid());
+            }
+            let mark = handles::first_string(context, value).map(Cow::into_owned);
+            let mark = mark.unwrap_or_else(|| "NA".to_owned());
             if mark.chars().count() != 1 {
                 conditions::warn(context, "'OutDec' must be a string of one character")?;
             }
@@ -2174,7 +2293,7 @@ fn validate_option<'s>(context: &mut Cx<'s>, name: &str, value: Local<'s>) -> R<
                     number as i32
                 }
             } else {
-                handles::integer_scalar(context, value)
+                integer_option(context, value)?
             };
             const LOWEST: i32 = -9;
             const HIGHEST: i32 = 9999;
@@ -2189,72 +2308,8 @@ fn validate_option<'s>(context: &mut Cx<'s>, name: &str, value: Local<'s>) -> R<
             handles::integer(context, digits)
         }
         "deparse.cutoff" => {
-            if matches!(value.r_type(), SexpType::Real | SexpType::Integer) {
-                let cutoff = handles::integer_scalar(context, value);
-                handles::integer(context, cutoff)
-            } else {
-                Ok(value)
-            }
-        }
-        // One logical value, which may be `NA`.
-        "keep.source" | "check.bounds" | "echo" | "quiet" | "verbose" => {
-            if value.r_type() != SexpType::Logical || handles::length(context, value) != 1 {
-                return Err(error(format!("invalid value for '{name}'")));
-            }
-            Ok(value)
-        }
-        "show.error.messages"
-        | "catch.script.errors"
-        | "warnPartialMatchDollar"
-        | "warnPartialMatchArgs"
-        | "warnPartialMatchAttr"
-        | "showWarnCalls"
-        | "showErrorCalls"
-        | "browserNLdisabled"
-        | "CBoundsCheck" => {
-            if value.r_type() != SexpType::Logical
-                || handles::length(context, value) != 1
-                || handles::logical_scalar(context, value) == NA_INTEGER
-            {
-                return Err(error(format!("invalid value for '{name}'")));
-            }
-            Ok(value)
-        }
-        "prompt" | "continue" => match handles::first_string(context, value) {
-            Some(text) if !text.is_empty() => Ok(value),
-            _ => Err(error(format!("invalid value for '{name}'"))),
-        },
-        "contrasts" => {
-            if value.r_type() != SexpType::String || handles::length(context, value) != 2 {
-                return Err(error("invalid value for 'contrasts'"));
-            }
-            Ok(value)
-        }
-        "showNCalls" => {
-            let count = handles::integer_scalar(context, value);
-            if !(30..=500).contains(&count) || handles::length(context, value) != 1 {
-                return Err(error("invalid value for 'showNCalls'"));
-            }
-            handles::integer(context, count)
-        }
-        "max.contour.segments" => {
-            let count = handles::integer_scalar(context, value);
-            if count < 0 {
-                return Err(error("invalid value for 'max.contour.segments'"));
-            }
-            handles::integer(context, count)
-        }
-        "error" | "warning.expression"
-            if !matches!(
-                value.r_type(),
-                SexpType::Symbol | SexpType::Language | SexpType::Expression
-            ) && !(name == "error"
-                && matches!(
-                    value.r_type(),
-                    SexpType::Closure | SexpType::Builtin | SexpType::Special
-                )) =>
-        {
-            Err(error(format!("invalid value for '{name}'")))
+            let cutoff = integer_option(context, value)?;
+            handles::integer(context, cutoff)
         }
         // GNU R stores a function given as the error handler as a call to it.
         "error"
@@ -2265,8 +2320,26 @@ fn validate_option<'s>(context: &mut Cx<'s>, name: &str, value: Local<'s>) -> R<
         {
             Ok(handles::language(context, value, handles::null())?.value())
         }
+        "error" if !matches!(value.r_type(), SexpType::Language | SexpType::Expression) => {
+            Err(invalid())
+        }
         _ => Ok(value),
     }
+}
+
+/// An option's value as an integer, with the warning of the conversion GNU R's C code makes.
+fn integer_option<'s>(context: &mut Cx<'s>, value: Local<'s>) -> R<i32> {
+    let number = handles::integer_scalar(context, value);
+    if number == NA_INTEGER && handles::length(context, value) > 0 {
+        let real = handles::real_scalar(context, value);
+        let text = handles::first_string(context, value);
+        if !real.is_nan() {
+            conditions::warn(context, "NAs introduced by coercion to integer range")?;
+        } else if text.is_some_and(|text| text != "NA" && !text.trim().is_empty()) {
+            conditions::warn(context, "NAs introduced by coercion")?;
+        }
+    }
+    Ok(number)
 }
 
 fn do_get_option<'s>(context: &mut Cx<'s>, arguments: &Args<'_, 's>) -> R<Local<'s>> {
@@ -2403,8 +2476,12 @@ fn do_register_namespace<'s>(context: &mut Cx<'s>, arguments: &Args<'_, 's>) -> 
 
 fn do_unregister_namespace<'s>(context: &mut Cx<'s>, arguments: &Args<'_, 's>) -> R<Local<'s>> {
     let symbol = registry_symbol(context, arguments.value(0))?;
+    let namespace = eval::frame_content(context, handles::namespace_registry(), symbol)?;
     if !handles::remove_binding(context, handles::namespace_registry(), symbol)? {
         return Err(arguments.error("namespace not registered"));
+    }
+    if let Some(namespace) = namespace.and_then(|namespace| namespace.downcast::<Environment>()) {
+        interp().globals.fast_paths.forget_environment(namespace);
     }
     Ok(handles::null())
 }
@@ -3644,12 +3721,7 @@ fn do_formals<'s>(context: &mut Cx<'s>, arguments: &Args<'_, 's>) -> R<Local<'s>
 fn do_body<'s>(context: &mut Cx<'s>, arguments: &Args<'_, 's>) -> R<Local<'s>> {
     let function = arguments.value(0);
     if let Some(closure) = function.downcast::<Closure>() {
-        let body = context.root(body_source(closure.read(context).body()));
-        let of_base = context.root(closure.read(context).environment());
-        if of_base.is(handles::base_namespace()) {
-            return crate::base_fast_paths::gnu_body_deep(context, body);
-        }
-        return Ok(context.root(crate::base_fast_paths::gnu_body(body.read(context))));
+        return Ok(context.root(body_source(closure.read(context).body())));
     }
     if !values::is_function_type(function.r_type()) {
         arguments.warning(context, "argument is not a function")?;
@@ -3705,8 +3777,13 @@ fn do_args<'s>(context: &mut Cx<'s>, arguments: &Args<'_, 's>) -> R<Local<'s>> {
 
 /// `match.call(definition, call, expand.dots, envir)`.
 fn do_match_call<'s>(context: &mut Cx<'s>, arguments: &Args<'_, 's>) -> R<Local<'s>> {
-    let Some(target) = arguments.value(1).downcast::<Language>() else {
-        return Err(arguments.error("invalid 'call' argument"));
+    let target = match arguments.value(1).standard::<Expression>() {
+        Some(expressions) if expressions.is_empty() => return Err(handles::no_first_expression()),
+        Some(expressions) => context.root(expressions.get(context, 0)),
+        None => arguments.value(1),
+    };
+    let Some(target) = target.downcast::<Language>() else {
+        return Err(error("invalid 'call' argument"));
     };
     let expand_dots = handles::logical_scalar(context, arguments.value(2)) != 0;
     let dots_environment = arguments.value(3).downcast::<Environment>();
@@ -3719,7 +3796,7 @@ fn do_match_call<'s>(context: &mut Cx<'s>, arguments: &Args<'_, 's>) -> R<Local<
         definition = eval::function_value(context, head, environment, None)?;
     }
     let Some(definition) = definition.downcast::<Closure>() else {
-        return Err(arguments.error("invalid 'definition' argument"));
+        return Err(error("invalid 'definition' argument"));
     };
     let written = cell_items(context, context.root(target.read(context).rest()));
     let dots = handles::symbol(|symbols| symbols.dots);

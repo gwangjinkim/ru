@@ -14,16 +14,22 @@ use {
     std::ffi::c_int,
 };
 
-/// Hands the warnings the last Rmath call collected to R's warning machinery, or ends the caller
-/// with the error it raised.
-fn raise_warnings() {
-    if let Some(message) = take_failure() {
-        take_warnings();
-        // SAFETY: the callers are `extern "C"` entry points that hold nothing to drop.
-        unsafe { boundary::raise(boundary::error(message)) }
+/// Hands what the last Rmath call reported to R's condition machinery and returns its `value`.
+fn signal_raised(value: f64) -> f64 {
+    if !has_raised() {
+        return value;
     }
-    for message in take_warnings() {
-        boundary::warn(message);
+    // SAFETY: C code calls the exported functions through the C API.
+    unsafe {
+        enter(|| {
+            for raised in take_raised() {
+                match raised {
+                    Raised::Warning(message) => boundary::warn(message),
+                    Raised::Error(message) => return Err(error(message)),
+                }
+            }
+            Ok(value)
+        })
     }
 }
 
@@ -36,9 +42,7 @@ macro_rules! export {
             #[unsafe(no_mangle)]
             pub extern "C" fn $name($($argument: export!(@type $kind)),*) -> f64 {
                 provide_emulated_r();
-                let value = $target($(export!(@value $kind $argument)),*);
-                raise_warnings();
-                value
+                signal_raised($target($(export!(@value $kind $argument)),*))
             }
         )*
     };
