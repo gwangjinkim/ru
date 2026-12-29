@@ -105,7 +105,7 @@ fn a_stale_start_image_is_written_again_and_never_loaded() {
     let home = scratch.join("home-0");
     fs::write(
         home.join("site.R"),
-        "site_value <- 42\ncat('site:', setdiff(search(), 'package:ry'), '\\n')\n",
+        "site_value <- 42\nls(globalenv(), pattern = 'site')\ncat('site:', setdiff(search(), 'package:ry'), '\\n')\n",
     )
     .expect("write the site profile");
     fs::write(
@@ -124,7 +124,8 @@ fn a_stale_start_image_is_written_again_and_never_loaded() {
     let (stdout, stderr) = output_of(command);
     assert_eq!(
         stdout,
-        "site: .GlobalEnv package:methods Autoloads package:base \n\
+        "[1] \"site_value\"\n\
+         site: .GlobalEnv package:methods Autoloads package:base \n\
          user: .GlobalEnv package:methods Autoloads package:base \n\
          first: .GlobalEnv package:tools package:methods Autoloads package:base \n\
          script: .GlobalEnv package:stats package:grDevices package:utils package:datasets \

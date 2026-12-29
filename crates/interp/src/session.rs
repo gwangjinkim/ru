@@ -220,7 +220,7 @@ unsafe fn start_from_image(
         }
         crate::heap().set_enclosure(global_env(), methods);
         if let Some(site) = site_profile {
-            source_file(&site, base_env())?;
+            source_file(&site, global_env())?;
         }
         eval_text(REMOVE_LIBRARY_SITE, global_env())?;
         if let Some(user) = user_profile {
@@ -418,7 +418,7 @@ unsafe fn start_slowly(
     eval_text(".OptRequireMethods()", global_env())?;
     // GNU R's order: the site profile, then the user profile, both after `methods` loads.
     if let Some(site) = site_profile {
-        source_file(&site, base_env())?;
+        source_file(&site, global_env())?;
     }
     eval_text(REMOVE_LIBRARY_SITE, global_env())?;
     if let Some(user) = user_profile {
@@ -670,16 +670,24 @@ unsafe fn source_base(home: &str) -> R<()> {
     Ok(())
 }
 
-/// Evaluates every expression of a file in `env`, without printing, as GNU R sources its startup
-/// files.
+/// Evaluates every expression of a file in `env` and prints the visible values, as GNU R's
+/// `R_ReplFile` sources the startup files.
 pub unsafe fn source_file(path: &str, env: Sexp) -> R<()> {
     let text = std::fs::read_to_string(path)
         .map_err(|failure| error(format!("cannot open file '{path}': {failure}")))?;
     let expressions = crate::lower::parse_text(&text, path)?;
     crate::heap().root(expressions);
     for index in 0..length(expressions) {
-        scope(|| eval::eval(expressions.element(index), env))?;
-        // GNU R's `R_ReplFile` prints a profile's warnings after each expression, unheaded.
+        scope(|| {
+            interp().visible = true;
+            let value = eval::eval(expressions.element(index), env)?;
+            crate::heap().root(value);
+            if interp().visible {
+                print::print_value_top(value, env)?;
+            }
+            Ok(())
+        })?;
+        // Each expression's own warnings follow it, without a heading.
         conditions::print_warnings("")?;
     }
     Ok(())

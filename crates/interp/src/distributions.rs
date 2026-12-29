@@ -2606,9 +2606,9 @@ mod tests {
             (qnorm(-1e5, 0.0, 1.0, true, true), -447.19789367852508),
             (pnbinom_mu(4.0, 3.0, 2.5, true, false), 0.84108134526042799),
             (pnt(1.5, 6.0, 0.8, true, false), 0.72121769867754626),
-            // The exact value: GNU R stops summing at an absolute error of 1e-9 and prints
-            // 0.38769832015372552.
-            (pnbeta(0.4, 2.0, 3.0, 1.5, true, false), 0.38769832028689006),
+            // GNU R stops summing at an absolute error of 1e-9; the exact value is
+            // 0.38769832028689006.
+            (pnbeta(0.4, 2.0, 3.0, 1.5, true, false), 0.38769832015372552),
             (
                 ptukey(3.5, 1.0, 4.0, 20.0, true, false),
                 0.90504154945144333,

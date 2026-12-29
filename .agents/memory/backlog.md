@@ -169,15 +169,27 @@ The rest of the raw code, in order: connections, sorting, `utils.rs`, `arith.rs`
 `tools/unsafe.py` reads these lines. Each is a file whose `unsafe` count was raised, with the reason.
 
 - `crates/interp/src/handles.rs` 107 to 346: safe wrappers over raw helpers live here.
-- `crates/interp/src/bytecode.rs` 409 to 425: call and return handlers.
+- `crates/interp/src/bytecode.rs` 409 to 420: call and return handlers; whether GNU R compiles a closure, and the frames of promise code.
 - `crates/interp/src/connections.rs` 175 to 180: callbacks of package connections.
-- `crates/interp/src/deparse.rs` 44 to 45: raw entry for the evaluator.
+- `crates/interp/src/deparse.rs` 44 to 46: raw entry for the evaluator; raw entry for an unused argument.
 - `crates/interp/src/envir.rs` 125 to 127: element calls of functionals.
 - `crates/interp/src/serialize.rs` 69 to 70: reference hooks.
 - `crates/interp/src/session.rs` 26 to 28: start-up roots.
 - `crates/interp/src/sort.rs` 44 to 48: raw entries of the comparators.
 - `crates/interp/src/utils.rs` 68 to 81: the table reader's column stores.
 - `crates/interp/src/values.rs` 110 to 114: element access under a class.
+- `crates/interp/src/arith.rs` 176 to 177: the length checks of `rep`.
+- `crates/interp/src/base_fast_paths.rs` 2 to 4: raw entries of the names and dots functions.
+- `crates/interp/src/bindings.rs` 0 to 32: the `.Internal` functions of bindings and `...`, over raw environments.
+- `crates/interp/src/builtins.rs` 17 to 18: `is_language_primitive` reads the builtin table.
+- `crates/interp/src/coerce.rs` 65 to 67: the options a deferred string conversion keeps.
+- `crates/interp/src/eval.rs` 160 to 161: the call an apply error names.
+- `crates/interp/src/latex.rs` 5 to 6: the parser's source references.
+- `crates/interp/src/print.rs` 25 to 26: `na.print` in list matrices.
+- `crates/interp/src/random.rs` 35 to 36: the seeds of two more generators.
+- `crates/interp/src/system.rs` 147 to 149: `memory.profile` walks the live objects.
+- `crates/stats/src/models.rs` 28 to 29: the bodies that name model terms.
+- `crates/stats/src/multivariate.rs` 0 to 5: the routine behind `ar()` of several series.
 - `crates/interp/src/profile_summary.rs` 17 to 27: counters read by the handlers.
 - `crates/interp/src/testing.rs` 28 to 29: test set-up.
 - `crates/frames/src/dataframe.rs` 43 to 54: column conversion.

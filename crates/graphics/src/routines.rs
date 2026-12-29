@@ -2604,7 +2604,10 @@ unsafe fn do_axis(call: &NativeCall<'_>) -> R<Sexp> {
         } else {
             usr
         };
-        Ok((at_vector(axp, usr, intervals, log), small_log_axis(axp, log)))
+        Ok((
+            at_vector(axp, usr, intervals, log),
+            small_log_axis(axp, log),
+        ))
     })?;
     if let Some(message) = small {
         interp::conditions::warning(message)?;

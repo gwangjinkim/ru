@@ -18,7 +18,7 @@ use {
     },
     heap::object::{NA_INTEGER, NA_LOGICAL, Rcomplex, Sexp, SexpType, gp, is_na_real},
     regex_syntax::hir::{Class, HirKind},
-    std::{cell::RefCell, cmp::Ordering, fmt::Write, sync::LazyLock},
+    std::{borrow::Cow, cell::RefCell, cmp::Ordering, fmt::Write, sync::LazyLock},
 };
 
 pub const BUILTINS: &[BuiltinDef] = &[
@@ -553,8 +553,12 @@ thread_local! {
     static OUTPUT_DECIMAL: RefCell<String> = RefCell::new(".".to_owned());
 }
 
-pub fn output_decimal() -> String {
-    OUTPUT_DECIMAL.with(|decimal| decimal.borrow().clone())
+pub fn output_decimal() -> Cow<'static, str> {
+    // Most conversions ask, so the common mark allocates nothing.
+    OUTPUT_DECIMAL.with(|mark| match mark.borrow().as_str() {
+        "." => Cow::Borrowed("."),
+        mark => Cow::Owned(mark.to_owned()),
+    })
 }
 
 pub fn set_output_decimal(mark: &str) {

@@ -875,7 +875,20 @@ fn grammar_error_report(
         || through_end
         || matches!(
             &text[unexpected.start..unexpected.end.min(text.len())],
-            "{" | "}" | "(" | ")" | "]" | "+" | "/" | "^" | "~" | "$" | "@" | ";" | "," | "?" | "\\"
+            "{" | "}"
+                | "("
+                | ")"
+                | "]"
+                | "+"
+                | "/"
+                | "^"
+                | "~"
+                | "$"
+                | "@"
+                | ";"
+                | ","
+                | "?"
+                | "\\"
                 | "\n"
         )
         || read.ends_with(['"', '\'', '`', '%']);

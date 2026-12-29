@@ -1124,8 +1124,8 @@ unsafe fn do_dyn_load(call: &Call<'_>) -> ApiResult<Sexp> {
         path
     } else {
         // GNU R names the file in full, whether or not it exists.
-        let directory = std::env::current_dir()
-            .map_err(|_| error("cannot get working directory!"))?;
+        let directory =
+            std::env::current_dir().map_err(|_| error("cannot get working directory!"))?;
         format!("{}/{path}", directory.display())
     };
     if let Some(reason) = rcmd::stale_native_build(Path::new(&path)) {

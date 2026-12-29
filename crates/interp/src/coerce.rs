@@ -1677,8 +1677,9 @@ pub unsafe fn deferred_options(options: Sexp) -> (i32, String) {
         .ok()
         .map(|name| values::get_attr(options, name))
         .filter(|mark| mark.kind() == SexpType::String && length(*mark) == 1)
-        .map_or_else(|| ".".to_owned(), |mark| {
-            values::char_str(mark.element(0)).into_owned()
-        });
+        .map_or_else(
+            || ".".to_owned(),
+            |mark| values::char_str(mark.element(0)).into_owned(),
+        );
     (scipen, mark)
 }
