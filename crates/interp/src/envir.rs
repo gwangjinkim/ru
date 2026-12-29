@@ -1940,7 +1940,7 @@ fn do_options<'s>(context: &mut Cx<'s>, arguments: &Args<'_, 's>) -> R<Local<'s>
         };
         let names = handles::names_attribute(context, value);
         let names = handles::dense::<Str>(context, names)?;
-        if names.is_none() && list.len() > 0 {
+        if names.is_none() && !list.is_empty() {
             return Err(error("list argument has no valid names"));
         }
         for element in 0..list.len() {

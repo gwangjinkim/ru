@@ -7,6 +7,8 @@
 //! the call failed and on everything left in the sandbox, including what symbolic links point to
 //! and the modes `force` changed.
 #![cfg(unix)]
+// `mode_t` is 16 bits wide on macOS and 32 on Linux.
+#![allow(clippy::unnecessary_cast)]
 
 use {
     interp::file_removal,
