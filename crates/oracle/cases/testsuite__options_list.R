@@ -1,0 +1,12 @@
+# From GNU R's own test scripts: options list.
+try(options(list('digits','width')))
+try(options(catch.script.errors=NA))
+try(options(scipen=NULL))
+try(options(digits=NULL))
+try(options(width=NULL))
+try(options(expressions=NULL))
+try(options(OutDec=NULL))
+try(options(warn=NULL))
+try(options(echo=NULL))
+try(options(keep.source=NULL))
+try(options(max.print=NULL))

@@ -589,6 +589,12 @@ pub unsafe fn modelmatrix(call: &NativeCall<'_>) -> R<Sexp> {
 /// with each case left out in turn.
 pub unsafe fn influence(call: &NativeCall<'_>) -> R<Sexp> {
     let fit = call.arg(0);
+    if !matches!(
+        fit.kind(),
+        SexpType::Nil | SexpType::List | SexpType::Expression
+    ) {
+        return Err(call.error("invalid argument type"));
+    }
     for part in ["qr", "qraux"] {
         let part = values::list_get(fit, part);
         if part.kind() != SexpType::Real {

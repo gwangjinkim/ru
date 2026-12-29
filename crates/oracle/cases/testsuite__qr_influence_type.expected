@@ -1,0 +1,10 @@
+[stdout]
+[messages]
+[warnings]
+[errors]
+[value]
+character
+| structure("Error in UseMethod(\"influence\") : \n  no applicable method for 'influence' applied to an object of class \"list\"\n", class = "try-error", condition = structure(list(
+|     message = "no applicable method for 'influence' applied to an object of class \"list\"", 
+|     call = UseMethod("influence")), class = c("simpleError", 
+| "error", "condition")))

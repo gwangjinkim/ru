@@ -1,0 +1,20 @@
+[stdout]
+| length(x) * 'times' * 'each' is too large 
+| length(x) * 'times' * 'each' is too large 
+| invalid 'times' argument 
+| invalid 'times' argument 
+| invalid 'times' argument, given the value of 'each' 
+| invalid 'times' argument 
+| length(x) * 'times' * 'each' is too large 
+| invalid 'length.out' value 
+| invalid 'times' value 
+| invalid 'times' argument 
+| invalid 'length.out' argument 
+| invalid 'times' argument 
+[messages]
+[warnings]
+- NAs introduced by coercion (in doTryCatch(return(expr), name, parentenv, handler))
+[errors]
+[value]
+NULL
+| NULL

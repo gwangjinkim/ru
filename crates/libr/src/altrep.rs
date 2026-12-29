@@ -1783,8 +1783,10 @@ pub unsafe fn deferred_string(source: Sexp) -> ApiResult<Sexp> {
     let heap = &mut runtime().heap;
     source.mark_not_mutable();
     // Elements read later format as they would have now, whatever `scipen` and `OutDec` are
-    // then: the options are kept as the penalty and the code points of the decimal mark.
+    // then: the options are kept as the penalty and the code points of a decimal mark other than
+    // a point, so that an ordinary conversion serializes as GNU R's does.
     let mark = interp::format::output_decimal();
+    let mark = if &*mark == "." { "" } else { &*mark };
     let options = heap.alloc_vector(SexpType::Integer, 1 + mark.chars().count() as R_xlen_t)?;
     heap.root(options);
     let (scipen, codes) = options
@@ -1844,6 +1846,9 @@ unsafe fn deferred_elt(object: Sexp, index: R_xlen_t) -> ApiResult<Sexp> {
 /// The options `scipen` and `OutDec` as they were when the conversion was deferred.
 unsafe fn deferred_options(object: Sexp) -> (i32, String) {
     let options = object.car().cdr().slice::<i32>();
+    if options.len() == 1 {
+        return (options[0], ".".to_owned());
+    }
     let mark = options[1..]
         .iter()
         .filter_map(|&code| char::from_u32(code as u32))

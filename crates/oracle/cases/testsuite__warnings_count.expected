@@ -1,0 +1,19 @@
+[stdout]
+[messages]
+[warnings]
+- w1 (in f())
+- w2 (in f())
+- w3 (in f())
+- w4 (in f())
+- w5 (in f())
+- w6 (in f())
+- w7 (in f())
+- w8 (in f())
+- w9 (in f())
+- w10 (in f())
+- w11 (in f())
+- w12 (in f())
+[errors]
+[value]
+NULL
+| NULL

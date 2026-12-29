@@ -1,0 +1,10 @@
+[stdout]
+|  chr "Ĉ\xa9\002"
+| [1] "Ĉ\xa9\002"
+| 4 
+[messages]
+[warnings]
+[errors]
+[value]
+NULL
+| NULL

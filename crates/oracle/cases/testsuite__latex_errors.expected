@@ -1,0 +1,12 @@
+[stdout]
+| \begin{foo}\end{foo}
+| \newcommand{\test}{\begin{foo}}
+[messages]
+[warnings]
+[errors]
+[value]
+character
+| structure("Error in parseLatex(\"$x\") : Parse error at 1:3: unexpected END_OF_INPUT\n", class = "try-error", condition = structure(list(
+|     message = "Parse error at 1:3: unexpected END_OF_INPUT", 
+|     call = parseLatex("$x")), class = c("simpleError", "error", 
+| "condition")))

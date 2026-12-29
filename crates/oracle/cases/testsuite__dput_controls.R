@@ -1,0 +1,11 @@
+# From GNU R's own test scripts: dput controls.
+x <- list(a=NA, b=NA_integer_, c=NA_real_, d=NA_complex_, e=1, f=1L, g=1:3, h=c(NA,1:3), i=NA_character_, j=c("foo",NA))
+dput(x, control="keepInteger")
+dput(x, control=c("all","S_compatible"))
+dput(x, control="S_compatible")
+dput(c(1,2.5), control="S_compatible")
+dput(c(a=1L), control=c("keepInteger","S_compatible"))
+dput(c(NA,1i), control=c("all","S_compatible"))
+dput(c(1.5,NA), control=c("all","S_compatible"))
+dput(c(NA,2L), control="keepInteger")
+dput(c(NA,NA_character_),control="keepInteger")

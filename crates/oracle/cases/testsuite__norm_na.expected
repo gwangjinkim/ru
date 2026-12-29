@@ -1,0 +1,13 @@
+[stdout]
+|  O  I  F  M  2 
+| NA NA NA NA NA 
+|   O   I   F   M   2 
+| NaN NaN NaN NaN  NA 
+| [1] 5
+| [1] 5
+[messages]
+[warnings]
+[errors]
+[value]
+double
+| 5

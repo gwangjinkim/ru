@@ -1,0 +1,8 @@
+[stdout]
+| [1] "A Test Of Capitalizing"
+[messages]
+[warnings]
+[errors]
+[value]
+character
+| "A Test Of Capitalizing"

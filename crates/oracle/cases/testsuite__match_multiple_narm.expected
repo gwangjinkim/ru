@@ -1,0 +1,14 @@
+[stdout]
+| [1] "formal argument \"na.rm\" matched by multiple actual arguments"
+| [1] "formal argument \"na.rm\" matched by multiple actual arguments"
+| [1] "formal argument \"na.rm\" matched by multiple actual arguments"
+| [1] "formal argument \"na.rm\" matched by multiple actual arguments"
+| [1] "formal argument \"na.rm\" matched by multiple actual arguments"
+| [1] "formal argument \"na.rm\" matched by multiple actual arguments"
+| [1] "formal argument \"na.rm\" matched by multiple actual arguments"
+[messages]
+[warnings]
+[errors]
+[value]
+NULL
+| NULL

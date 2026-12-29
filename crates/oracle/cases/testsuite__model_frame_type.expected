@@ -1,0 +1,10 @@
+[stdout]
+[messages]
+[warnings]
+[errors]
+[value]
+character
+| structure("Error in eval(predvars, data, env) : object 'count' not found\n", class = "try-error", condition = structure(list(
+|     message = "object 'count' not found", call = eval(predvars, 
+|         data, env)), class = c("simpleError", "error", "condition"
+| )))

@@ -1,0 +1,8 @@
+[stdout]
+| [1] 101 101 101  61  71
+[messages]
+[warnings]
+[errors]
+[value]
+integer
+| c(101L, 101L, 101L, 61L, 71L)

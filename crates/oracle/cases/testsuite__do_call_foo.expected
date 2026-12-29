@@ -1,0 +1,10 @@
+[stdout]
+[messages]
+[warnings]
+[errors]
+[value]
+character
+| structure("Error in eval(expression, globalenv()) : object 'foo' not found\n", class = "try-error", condition = structure(list(
+|     message = "object 'foo' not found", call = eval(expression, 
+|         globalenv())), class = c("simpleError", "error", "condition"
+| )))

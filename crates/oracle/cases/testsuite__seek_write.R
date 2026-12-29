@@ -1,0 +1,13 @@
+# From GNU R's own test scripts: seek write.
+tf <- tempfile()
+fd <- file(tf, "w+b")
+writeLines("abc def", fd)
+print(seek(fd, 0, "start"))
+print(seek(fd,NA))
+close(fd)
+fd <- file(tf, open="w+")
+cat("1 2\n3 4\n", file=fd)
+print(seek(fd,where=0,origin="start"))
+z <- scan(fd,double(),n=2)
+print(seek(fd,where=0))
+close(fd)

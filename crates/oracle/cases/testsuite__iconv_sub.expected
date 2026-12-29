@@ -1,0 +1,12 @@
+[stdout]
+| [1] "<U+1F600>"
+| [1] "\\U0001f600"
+| [1] "\\u00e9"
+| [1] "<U+00E9>"
+| [1] "He<00><d8>l"
+[messages]
+[warnings]
+[errors]
+[value]
+character
+| "He<00><d8>l"

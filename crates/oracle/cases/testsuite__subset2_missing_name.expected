@@ -1,0 +1,12 @@
+[stdout]
+| NULL
+[messages]
+[warnings]
+[errors]
+[value]
+character
+| structure("Error in list(a = list(b = 1))[[c(1, 5)]] : subscript out of bounds\n", class = "try-error", condition = structure(list(
+|     message = "subscript out of bounds", call = list(a = list(b = 1))[[c(1, 
+|         5)]], object = list(b = 1), subscript = NA_integer_, 
+|     index = c(1, 5)), class = c("subscriptOutOfBoundsError", 
+| "error", "condition")))

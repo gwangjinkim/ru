@@ -1,0 +1,7 @@
+[stdout]
+| [1] "24.141"
+[messages]
+[warnings]
+[errors]
+- a valid "POSIXlt" object has a numeric element wday (in format.POSIXlt(d, "%Y-%m-%d %H:%M:%OS3"))
+[value]

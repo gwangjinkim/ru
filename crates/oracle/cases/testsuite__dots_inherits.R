@@ -1,0 +1,13 @@
+# From GNU R's own test scripts: dots inherits.
+de <- function(i, env = parent.frame(), inherits = TRUE) .Internal(dotsElt(i, env, inherits))
+fn <- function(...) local(de(1L, inherits = FALSE))
+try(fn(42))
+gt <- function(i, env = parent.frame(), inherits = TRUE) .Internal(getDotType(i, env, inherits))
+fn <- function(...) local(gt(1L, inherits = FALSE))
+try(fn(42))
+dl <- function(env=parent.frame(), inherits=TRUE) .Internal(dotsLength(env, inherits))
+fn <- function(...) local(dl(inherits=FALSE))
+try(fn(1))
+dn <- function(env=parent.frame(), inherits=TRUE) .Internal(dotsNames(env, inherits))
+fn <- function(...) local(dn(inherits=FALSE))
+try(fn(1))

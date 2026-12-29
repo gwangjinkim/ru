@@ -1,0 +1,12 @@
+[stdout]
+| [1] "contextstackOverflow" "parseError"           "error"               
+| [4] "condition"           
+| contextstack overflow (<input>:1:50)[1] "contextstackOverflow" "parseError"           "error"               
+| [4] "condition"           
+| [1] "simpleError" "error"       "condition"  
+[messages]
+[warnings]
+[errors]
+[value]
+character
+| c("simpleError", "error", "condition")

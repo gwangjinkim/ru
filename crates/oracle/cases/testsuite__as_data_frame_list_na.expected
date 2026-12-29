@@ -1,0 +1,9 @@
+[stdout]
+| [1] NA          "row.names"
+| [1] NA  "b"
+[messages]
+[warnings]
+[errors]
+[value]
+character
+| c(NA, "b")
