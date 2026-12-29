@@ -11,7 +11,7 @@
 154 crates/graphics/src/routines.rs
 14 crates/interp/src/ahead.rs
 39 crates/interp/src/annotations.rs
-3 crates/interp/src/apply_results.rs
+4 crates/interp/src/apply_results.rs
 7 crates/interp/src/approximate.rs
 179 crates/interp/src/arith.rs
 37 crates/interp/src/arrays.rs
@@ -21,6 +21,7 @@
 17 crates/interp/src/builtin_libraries.rs
 18 crates/interp/src/builtins.rs
 426 crates/interp/src/bytecode.rs
+52 crates/interp/src/callbacks.rs
 2 crates/interp/src/callgrind.rs
 25 crates/interp/src/capture.rs
 22 crates/interp/src/code_image.rs
@@ -35,7 +36,7 @@
 67 crates/interp/src/dispatch.rs
 18 crates/interp/src/distributions.rs
 9 crates/interp/src/element_access.rs
-23 crates/interp/src/envir.rs
+25 crates/interp/src/envir.rs
 161 crates/interp/src/eval.rs
 10 crates/interp/src/extensions.rs
 2 crates/interp/src/fast_paths.rs
@@ -80,8 +81,8 @@
 2 crates/numeric/src/c_format.rs
 58 crates/numeric/src/linpack.rs
 13 crates/numeric/src/long_double.rs
-5 crates/numeric/src/rmath.rs
 1 crates/numeric/src/product.rs
+5 crates/numeric/src/rmath.rs
 2 crates/numeric/src/threads.rs
 9 crates/numeric/src/vector_math.rs
 2 crates/oracle/src/oracle.rs

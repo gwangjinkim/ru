@@ -5,7 +5,7 @@ use {
     crate::{
         apply_results::VapplyResults,
         builtins::{BuiltinDef, BuiltinFn, Call, Generic, builtin, internal},
-        bytecode, conditions,
+        bytecode, callbacks, conditions,
         eval::{self, Reify, Site, define},
         handles::{
             self, Args, Binding, Bytecode, Cells, Chars, Closure, Cx, Elements, Environment,
@@ -2923,10 +2923,21 @@ unsafe fn do_lapply(call: &Call<'_>) -> R<Sexp> {
     // Each call's value is rooted in this scope until the result holds it, so the handle stack
     // stays as deep as one call however long `X` is.
     let mark = crate::heap().handle_mark();
-    for index in 0..count {
+    let mut computed = Computed::new(count);
+    let mut index = 0;
+    while index < count {
+        if let Some((scalars, kind)) = computed.next(call, &calls, list, index)? {
+            for &bits in scalars {
+                values::set_elt(result, index, callbacks::boxed(bits, kind)?);
+                index += 1;
+            }
+            crate::heap().release_handles(mark);
+            continue;
+        }
         let value = calls.call(call, index)?;
         values::set_elt(result, index, value);
         crate::heap().release_handles(mark);
+        index += 1;
     }
     let names = values::names(list);
     if names != nil() {
@@ -3027,6 +3038,32 @@ impl ElementCalls {
         self.bind_index()
     }
 
+    /// Whether `FUN` is still `function` and gets nothing but an element read directly from
+    /// `X`, as the frame's `...` is empty.
+    unsafe fn passes_element_alone(&self, function: Sexp) -> R<bool> {
+        if self.plain.is_none() {
+            return Ok(false);
+        }
+        let symbols = symbols();
+        let (bound, dots) = match self.slots {
+            Some((frame, _)) => (
+                eval::slot_formal(frame, symbols.fun).map(|(value, _)| value),
+                eval::slot_dots(frame),
+            ),
+            None => {
+                let bound = eval::find_var(symbols.fun, self.env)?;
+                let bound = if bound.kind() == SexpType::Promise {
+                    bound.car()
+                } else {
+                    bound
+                };
+                (Some(bound), Some(eval::dots_binding(self.env)?))
+            }
+        };
+        Ok(bound == Some(function)
+            && dots.is_some_and(|dots| dots == nil() || dots == values::missing_arg()))
+    }
+
     unsafe fn call(&mut self, call: &Call<'_>, position: usize) -> R<Sexp> {
         crate::scope(|| {
             if let Some((frame, _)) = self.slots {
@@ -3094,6 +3131,78 @@ impl ElementCalls {
     }
 }
 
+/// The elements whose results [`callbacks::Program`] computes in place of a call.
+struct Computed {
+    /// The first element worth another program, or `usize::MAX` for no more.
+    next: usize,
+    count: usize,
+    /// Elements computed, and the programs that ended at an element that needs the call.
+    done: usize,
+    ended: usize,
+    scalars: Vec<u64>,
+}
+
+impl Computed {
+    fn new(count: usize) -> Computed {
+        // The first call is always made. It forces what the function closes over.
+        let next = if count >= callbacks::SMALLEST {
+            1
+        } else {
+            usize::MAX
+        };
+        Computed {
+            next,
+            count,
+            done: 0,
+            ended: 0,
+            scalars: Vec::new(),
+        }
+    }
+
+    fn stop(&mut self) {
+        self.next = usize::MAX;
+    }
+
+    /// The results from `index` on and their type, or `None` when that element needs its call.
+    unsafe fn next(
+        &mut self,
+        call: &Call<'_>,
+        calls: &ElementCalls,
+        list: Sexp,
+        index: usize,
+    ) -> R<Option<(&[u64], callbacks::Type)>> {
+        if index < self.next {
+            return Ok(None);
+        }
+        crate::unwind::poll_interrupt()?;
+        let function = call.arg(1);
+        let program = if calls.passes_element_alone(function)? {
+            callbacks::Program::compile(function, list, index)
+        } else {
+            None
+        };
+        let Some(program) = program else {
+            // A variable the function closes over may have been a promise until now.
+            self.next = if index == 1 { 8 } else { usize::MAX };
+            return Ok(None);
+        };
+        let length = callbacks::STRETCH.min(self.count - index);
+        self.scalars.resize(length, 0);
+        let done = program.run(index, &mut self.scalars);
+        self.done += done;
+        if done < length {
+            // Another program costs about as much as ten calls.
+            self.ended += 1;
+            self.next = if self.ended > 4 && self.done < 16 * self.ended {
+                usize::MAX
+            } else {
+                index + done + 1
+            };
+        }
+        Ok((done > 0).then_some((&self.scalars[..done], program.result_type())))
+    }
+}
+
 /// The call `FUN(X[[i]], ...)`. Every `lapply` and `vapply` runs it for each element, and code
 /// never changes where it is (a write through `sys.call()` or `substitute()` copies a value
 /// something else holds), so the session keeps one.
@@ -3140,9 +3249,19 @@ unsafe fn do_vapply(call: &Call<'_>) -> R<Sexp> {
     // As in `do_lapply`, a value's root goes once the results hold it, except the first value's:
     // the results keep its names for the answer, and only the value keeps them alive.
     let mut mark = None;
-    for index in 0..count {
+    let mut computed = Computed::new(count);
+    let mut index = 0;
+    while index < count {
+        if let Some((scalars, kind)) = computed.next(call, &calls, list, index)? {
+            if results.fill(index, scalars, kind) {
+                index += scalars.len();
+                continue;
+            }
+            computed.stop();
+        }
         let value = calls.call(call, index)?;
         results.push(index, value)?;
+        index += 1;
         match mark {
             Some(mark) => crate::heap().release_handles(mark),
             None => mark = Some(crate::heap().handle_mark()),

@@ -54,6 +54,7 @@ pub mod bindings;
 pub mod builtin_libraries;
 pub mod builtins;
 pub mod bytecode;
+mod callbacks;
 mod callgrind;
 pub mod capture;
 pub mod code_image;

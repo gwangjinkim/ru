@@ -267,6 +267,14 @@ The rest of the raw code, in order: connections, sorting, `utils.rs`, `arith.rs`
 - `as.character(1:1e5)[1:5]` writes out all the strings; GNU R makes only the five.
 - `sum`, `mean`, `cumsum`, `var`, `rowsum`, `tapply`, `match`, `unique` and `pmax` still use one thread.
 
+## Callbacks computed without calls
+
+- `crates/interp/src/callbacks.rs` 0 to 52: raw reads of closures and vectors next to raw callers, until `do_lapply` moves to handles.
+- `crates/interp/src/envir.rs` 23 to 25: raw reads of closures and vectors next to raw callers, until `do_lapply` moves to handles.
+- `crates/interp/src/apply_results.rs` 3 to 4: raw reads of closures and vectors next to raw callers, until `do_lapply` moves to handles.
+- Extra arguments (`sapply(x, f, p = 3)`), calls of other closures, character results and `mapply` still make every call.
+- A `for` loop that calls a closure on `x[i]` makes every call too.
+
 ## Windows and macOS
 
 - ry's own base R has never run on Windows. The lattice install and base's code images have fixes that nothing has verified there. After a green smoke test, drop the `R_HOME` note for linear algebra in `cli.md`.

@@ -6,6 +6,7 @@
 
 use {
     crate::{
+        callbacks::Type,
         subset::int_to_real,
         unwind::{R, error},
         values::{self, alloc, get_attr, length, nil, symbols},
@@ -141,6 +142,36 @@ impl VapplyResults {
             }
         }
         Ok(())
+    }
+
+    /// Writes scalars without attributes, given as their bits, from result `index` on. Returns
+    /// `false`, having written none, when [`push`](Self::push) must check them one by one.
+    pub(crate) unsafe fn fill(&mut self, index: usize, scalars: &[u64], from: Type) -> bool {
+        // The first result may supply names, and a wrong type is its error to report.
+        if self.width != 1 || index == 0 {
+            return false;
+        }
+        let places = index..index + scalars.len();
+        match (self.kind, from) {
+            (SexpType::Real, _) => {
+                let output = &mut values::reals_mut(self.result)[places];
+                for (slot, &bits) in output.iter_mut().zip(scalars) {
+                    *slot = match from {
+                        Type::Real => f64::from_bits(bits),
+                        _ => int_to_real(bits as u32 as i32),
+                    };
+                }
+            }
+            (SexpType::Integer, Type::Integer | Type::Logical)
+            | (SexpType::Logical, Type::Logical) => {
+                let output = &mut values::ints_mut(self.result)[places];
+                for (slot, &bits) in output.iter_mut().zip(scalars) {
+                    *slot = bits as u32 as i32;
+                }
+            }
+            _ => return false,
+        }
+        true
     }
 
     /// The answer, with dims when results are not scalars and names taken from `list` (`X`).
