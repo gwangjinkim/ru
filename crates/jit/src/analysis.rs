@@ -26,7 +26,7 @@ pub use interp::bytecode::{Speculation, base_builtin, resolve_function};
 use {
     crate::{
         native::{self, Native},
-        runtime::{NO_FRAMES, UNFORCED_FORMALS, elidable},
+        runtime::{LAZY_ENTRY, NO_FRAMES, UNFORCED_FORMALS, elidable},
     },
     bumpalo::Bump,
     heap::{
@@ -522,7 +522,7 @@ impl<'a> States<'a> {
     /// Prepares an edge's state for joining into the block it enters: registers dead there are
     /// dropped, and at a loop header every variable may also be unloaded, since on-stack
     /// replacement enters there with the environment as the truth.
-    fn adapt_edge(&mut self, id: StateId, live: &[u64], loop_header: bool) {
+    fn adapt_edge(&mut self, id: StateId, live: &[u64], loop_header: bool, lazy: bool) {
         let row = id as usize;
         for register in 0..self.registers {
             if !bit(live, register) {
@@ -531,7 +531,11 @@ impl<'a> States<'a> {
         }
         if loop_header {
             for slot in &mut self.slot_rows[row * self.slots..(row + 1) * self.slots] {
-                *slot = slot.join(Slot::UNLOADED);
+                if lazy || slot.may_be(status::NOT_LOADED) {
+                    *slot = slot.join(Slot::UNLOADED);
+                } else {
+                    slot.status |= status::LOCAL | status::ENCLOSING;
+                }
             }
         }
     }
@@ -1239,12 +1243,15 @@ pub enum Action<'a> {
         is_and: bool,
     },
     /// `x[i] <- value` in place on a plain vector, with a generic path that copies or grows.
+    /// Where `leaves` is set, a store that needs that path leaves compiled code instead, so the
+    /// code after it knows the variable.
     SubAssign {
         dst: usize,
         slot: usize,
         index: usize,
         value: usize,
         store: Store,
+        leaves: bool,
     },
     /// `x[i, j] <- value` in place on an ordinary matrix, with a generic path that copies or
     /// hands the assignment to tier 0.
@@ -2298,6 +2305,7 @@ unsafe fn plan_at<'a>(
             .collect(),
         lazy_formals: depth == 0 && tier_state >= 0 && tier_state & UNFORCED_FORMALS != 0,
         no_frames: depth == 0 && tier_state >= 0 && tier_state & NO_FRAMES != 0,
+        lazy_entry: tier_state >= 0 && tier_state & LAZY_ENTRY != 0,
         depth,
         budget,
         dots,
@@ -2606,6 +2614,8 @@ struct Builder<'a> {
     /// formals kept arriving unforced ([`UNFORCED_FORMALS`]), and each such read hands the
     /// instruction to tier 0.
     lazy_formals: bool,
+    /// Whether on-stack replacement enters with every variable unloaded ([`LAZY_ENTRY`]).
+    lazy_entry: bool,
     /// Whether no call of the body gets an inlined frame ([`NO_FRAMES`]).
     no_frames: bool,
     /// How many inlined calls surround the body being planned.
@@ -3121,6 +3131,7 @@ impl<'a> Builder<'a> {
                     out,
                     live.row(blocks[target].start),
                     loop_headers.contains(&target),
+                    self.lazy_entry,
                 );
                 let changed = match blocks[target].entry {
                     Some(existing) => self.states.join_into(existing, out),
@@ -3154,7 +3165,11 @@ impl<'a> Builder<'a> {
         if self.handed_off(inst.pc)
             && !matches!(
                 inst.op,
-                Op::CallBuiltin | Op::Arithmetic | Op::CallGeneric | Op::CallRebinding
+                Op::CallBuiltin
+                    | Op::Arithmetic
+                    | Op::CallGeneric
+                    | Op::CallRebinding
+                    | Op::SubAssign
             )
         {
             return Err(Refusal(LEAVING));
@@ -3970,6 +3985,7 @@ impl<'a> Builder<'a> {
                     if state.slots[slot].may_be(status::NOT_LOADED) {
                         state.exposed();
                     }
+                    let leaves = store == Store::Typed && !self.handed_off(inst.pc);
                     // The generic path writes the variable back, runs the assignment in tier 0
                     // and forgets the variable; the fast path may make it dirty by copying it.
                     let mut forgotten = state.slots[slot];
@@ -3989,7 +4005,7 @@ impl<'a> Builder<'a> {
                         // the object its frame binds.
                         Store::List => {}
                     }
-                    state.slots[slot] = fast.join(forgotten);
+                    state.slots[slot] = if leaves { fast } else { fast.join(forgotten) };
                     state.registers[operand(0)] = value;
                     state.visible = Some(false);
                     Action::SubAssign {
@@ -3998,6 +4014,7 @@ impl<'a> Builder<'a> {
                         index: operand(2),
                         value: operand(3),
                         store,
+                        leaves,
                     }
                 } else {
                     let refine = match value {

@@ -279,6 +279,11 @@ The rest of the raw code, in order: connections, sorting, `utils.rs`, `arith.rs`
 - A closure is inlined on `x[i]` only when all its code lowers to unboxed steps: a call in it that is not inlined, or a character or list element, still makes every call.
 - An inlined closure from another environment than the calling body's enclosure cannot read its free variables.
 
+## Compiled loops
+
+- A variable the loop only reads is loaded in its first iteration, so every iteration checks for it. Loading it before the loop needs a way out when it is an unforced promise or not bound yet.
+- Compiling n-body takes 25 ms, as long as its loop takes for 20,000 steps, so compiling on another thread would pay on short programs.
+
 ## Windows and macOS
 
 - ry's own base R has never run on Windows. The lattice install and base's code images have fixes that nothing has verified there. After a green smoke test, drop the `R_HOME` note for linear algebra in `cli.md`.

@@ -416,8 +416,8 @@ pub struct Exit {
     /// Registers held unboxed, with their [`representation`]: one cell for the value, and a
     /// second for the integer flag of a [`representation::NUM`].
     pub registers: Box<[(u32, i32)]>,
-    /// Slots that may be dirty: one cell for the status, then the value cells as for a
-    /// register, none for a [`representation::BOXED`] slot.
+    /// Slots that may be dirty, with the value cells of a register, none for a
+    /// [`representation::BOXED`] slot. Their statuses stay where the frame keeps them.
     pub slots: Box<[(u32, i32)]>,
     /// The loops around `pc`, [`LOOP_WORDS`] cells each, outermost first.
     pub loops: Box<[u32]>,
@@ -638,6 +638,11 @@ pub const NO_FRAMES: i32 = 1 << 25;
 pub const TRAINED: i32 = profile::TIER_TRAINED;
 
 const _: () = assert!(TRAINED > NO_FRAMES);
+
+/// A tier state flag: on-stack replacement could not load a variable that the body's loop has
+/// loaded on every other way in, such as one of another type than the loop expects. The compiler
+/// then lets the loop find any variable unloaded, which it checks at every read.
+pub const LAZY_ENTRY: i32 = 1 << 27;
 
 /// Whether a body the tier may still compile passed the tests of what its compile repays once
 /// already: it compiled in this session, or in the one that trained its code image.
@@ -1380,6 +1385,24 @@ pub unsafe extern "C" fn jit_peek_slot(activation: *mut Activation, slot: i64) -
     }
 }
 
+/// Loads a slot's variable for on-stack replacement, like [`jit_peek_slot`].
+pub unsafe extern "C" fn jit_enter_slot(activation: *mut Activation, slot: i64) -> i32 {
+    unsafe {
+        checked(activation, outcome::LOAD_FAILED, |activation| {
+            peek_variable(activation, slot)
+        })
+    }
+}
+
+/// Discards code whose loop on-stack replacement cannot enter ([`LAZY_ENTRY`]).
+pub unsafe extern "C" fn jit_refuse_entry(activation: *mut Activation) {
+    unsafe {
+        checked(activation, (), |activation| {
+            retire(compiled(activation), LAZY_ENTRY);
+        })
+    }
+}
+
 /// Counts a time an inlined call could not take one of the compiled body's formals without
 /// running code. Once that is frequent among the body's inlined calls, the code is discarded
 /// and the body marked [`UNFORCED_FORMALS`].
@@ -1517,7 +1540,16 @@ pub mod representation {
     pub const NUM: i32 = 4;
 }
 
-/// Leaves compiled code at exit `exit`, whose raw values are in `scratch`: writes the frame
+/// What compiled code saved for an exit: the raw values its [`Exit`]s list, and by frame the
+/// status word of every slot.
+#[derive(Clone, Copy)]
+struct Saved {
+    cells: *const i64,
+    statuses: *const *const i32,
+}
+
+/// Leaves compiled code at exit `exit`, whose raw values are in `scratch` and whose slot
+/// statuses are in the arrays `statuses` lists by frame: writes the frame
 /// back as the exit lists it and deoptimizes like [`jit_deopt`]. An exit inside an inlined
 /// call first gives every inlined call around it its real frame and runs those calls to
 /// their ends in tier 0 ([`materialize`]).
@@ -1525,8 +1557,13 @@ pub unsafe extern "C" fn jit_deopt_exit(
     activation: *mut Activation,
     scratch: *const i64,
     exit: i64,
+    statuses: *const *const i32,
 ) -> *mut Header {
     unsafe {
+        let scratch = Saved {
+            cells: scratch,
+            statuses,
+        };
         let compiled = compiled(&*activation);
         let Some(exit) = compiled.exits.get(exit as usize) else {
             panic!("compiled code named a deoptimization exit it does not have");
@@ -1564,10 +1601,10 @@ struct SavedSlot {
 unsafe fn restore(
     activation: *mut Activation,
     exit: &Exit,
-    scratch: *const i64,
+    scratch: Saved,
 ) -> (SmallVec<[SavedSlot; 8]>, *const i64) {
     unsafe {
-        let mut cell = scratch.add(exit.base as usize);
+        let mut cell = scratch.cells.add(exit.base as usize);
         let mut next = || {
             let current = cell;
             cell = cell.add(1);
@@ -1593,7 +1630,8 @@ unsafe fn restore(
         }
         let mut slots = SmallVec::new();
         for &(slot, kind) in &exit.slots {
-            let status = i64::from(next().cast::<i32>().read());
+            let statuses = *scratch.statuses.add(exit.frame as usize);
+            let status = i64::from(statuses.add(slot as usize).read());
             let (kind, bits) = match kind {
                 representation::BOXED => (kind, 0),
                 representation::DOUBLE => (kind, next().read()),
@@ -1627,7 +1665,7 @@ unsafe fn restore(
 }
 
 /// [`restore`], then writes the dirty slots to the frame.
-unsafe fn write_back(activation: *mut Activation, exit: &Exit, scratch: *const i64) {
+unsafe fn write_back(activation: *mut Activation, exit: &Exit, scratch: Saved) {
     unsafe {
         let (slots, _) = restore(activation, exit, scratch);
         flush_dirty(activation, &slots);
@@ -1653,7 +1691,7 @@ unsafe fn materialize(
     root: *mut Activation,
     compiled: &Compiled,
     innermost: &Exit,
-    scratch: *const i64,
+    scratch: Saved,
 ) -> *mut Header {
     unsafe {
         let mut chain: SmallVec<[&Exit; 4]> = SmallVec::new();

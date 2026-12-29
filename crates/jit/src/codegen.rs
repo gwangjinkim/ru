@@ -47,8 +47,8 @@ use {
     smallvec::{SmallVec, smallvec},
     ssa::{
         AbiParam, Allocator, Block as Label, Builder, CallConv, FloatCC, FrameState, Ieee64, IntCC,
-        MemFlagsData, SigRef, Signature, Source, StackSlot, StackSlotData, StackSlotKind, Type,
-        Value, Variable,
+        MemFlagsData, Region, SigRef, Signature, Source, StackSlot, StackSlotData, StackSlotKind,
+        Type, Value, Variable,
         types::{F64, I8, I32, I64},
     },
     std::{cell::Cell, sync::atomic::AtomicBool},
@@ -128,7 +128,11 @@ pub unsafe fn compile(plan: &Plan, code: Sexp) -> Result<Generated, Refusal> {
     let exits = unsafe { translator.translate() }?;
     let frames = std::mem::take(&mut translator.layouts).into_boxed_slice();
     translator.builder.seal_all_blocks();
-    let function = translator.builder.finalize();
+    let mut function = translator.builder.finalize();
+    // Only a loop repeats its stores often enough to repay the pass.
+    if plan.loops > 0 {
+        function.sink_window_stores();
+    }
     if std::env::var_os("RY_JIT_DUMP").is_some() {
         eprintln!("{function}");
     }
@@ -193,6 +197,8 @@ struct Translator<'p> {
     loop_steps: Vec<Variable>,
     /// What each frame state writes back, by the state's number.
     exits: Vec<Exit>,
+    /// By frame, where it keeps its slots' statuses, which every exit reads.
+    statuses: Vec<Option<StackSlot>>,
     /// The frames translated so far, the body's own first.
     layouts: Vec<Layout>,
     /// The write-back records made so far ([`runtime::jit_write_back`]). Sites that write the
@@ -321,6 +327,11 @@ fn flags() -> MemFlagsData {
     MemFlagsData::trusted()
 }
 
+/// An access to a register or slot cell, which no heap object overlaps.
+fn window_flags() -> MemFlagsData {
+    MemFlagsData::trusted().within(Region::Window)
+}
+
 impl<'p> Frame<'p> {
     /// A frame for `plan` with variables of its own. Its activation, window and statuses are
     /// set where the frame starts.
@@ -387,6 +398,7 @@ impl<'p> Translator<'p> {
             loop_firsts,
             loop_steps,
             exits: Vec::new(),
+            statuses: Vec::new(),
             layouts: Vec::new(),
             writes: FxHashSet::default(),
             evaluating_arguments: false,
@@ -459,11 +471,24 @@ impl<'p> Translator<'p> {
             self.builder.switch_to_block(shared);
             let number = self.builder.block_params(shared)[0];
             let pointer = self.builder.ins().stack_addr(I64, buffer, 0);
+            let list = self.builder.create_sized_stack_slot(StackSlotData::new(
+                StackSlotKind::ExplicitSlot,
+                8 * self.statuses.len().max(1) as u32,
+                3,
+            ));
+            for (frame, slot) in std::mem::take(&mut self.statuses).into_iter().enumerate() {
+                let Some(slot) = slot else { continue };
+                let words = self.builder.ins().stack_addr(I64, slot, 0);
+                self.builder
+                    .ins()
+                    .stack_store(I64, words, list, 8 * frame as i32);
+            }
+            let statuses = self.builder.ins().stack_addr(I64, list, 0);
             let result = self.call(
                 runtime::jit_deopt_exit as *const () as usize,
-                &[I64, I64, I64],
+                &[I64, I64, I64, I64],
                 Some(I64),
-                &[self.frame.activation, pointer, number],
+                &[self.frame.activation, pointer, number, statuses],
             );
             let result = result.unwrap_or(number);
             self.builder.ins().return_(&[result]);
@@ -488,6 +513,11 @@ impl<'p> Translator<'p> {
             (homes_offset(slots) + 16 * slots).max(8) as u32,
             3,
         ));
+        let frame = self.frame.index as usize;
+        if self.statuses.len() <= frame {
+            self.statuses.resize(frame + 1, None);
+        }
+        self.statuses[frame] = Some(self.frame.statuses);
         for slot in 0..self.frame.plan.slots.len() {
             self.set_status(slot, zero32);
         }
@@ -649,6 +679,53 @@ impl<'p> Translator<'p> {
                 self.def_register(register, ty, unboxed);
             }
         }
+        // The variables the loop has loaded however else it is entered, so that nothing in it
+        // checks for them.
+        let loaded: Vec<(usize, Ty)> = entry
+            .slots
+            .iter()
+            .enumerate()
+            .filter(|(_, slot)| slot.may_be(status::LOADED) && !slot.may_be(status::NOT_LOADED))
+            .map(|(index, slot)| (index, slot.ty))
+            .collect();
+        if !loaded.is_empty() {
+            let refused = self.builder.create_block();
+            for (slot, ty) in loaded {
+                let number = iconst(&mut self.builder, slot);
+                let status = self
+                    .call(
+                        runtime::jit_enter_slot as *const () as usize,
+                        &[I64, I64],
+                        Some(I32),
+                        &[self.frame.activation, number],
+                    )
+                    .ok_or(Refusal("a helper without a result"))?;
+                let found = self.builder.ins().icmp_imm_s(
+                    IntCC::NotEqual,
+                    status,
+                    outcome::LOAD_FAILED as i64,
+                );
+                self.guard(found, refused);
+                let value = self.load_slot_cell(slot);
+                if ty != Ty::Boxed {
+                    let fits = self.check(value, ty);
+                    self.guard(fits, refused);
+                }
+                self.set_status(slot, status);
+                self.unbox_slot(slot, ty, value);
+            }
+            self.builder.ins().jump(label, &[]);
+            self.builder.switch_to_block(refused);
+            self.builder.set_cold_block(refused);
+            self.call(
+                runtime::jit_refuse_entry as *const () as usize,
+                &[I64],
+                None,
+                &[self.frame.activation],
+            );
+            self.builder.ins().jump(declined, &[]);
+            return Ok(());
+        }
         self.builder.ins().jump(label, &[]);
         Ok(())
     }
@@ -668,15 +745,19 @@ impl<'p> Translator<'p> {
 
     /// The run-time status of `slot`, one of the `status::RUNTIME_*` values or 0 for not loaded.
     fn status(&mut self, slot: usize) -> Value {
+        let statuses = self.builder.ins().stack_addr(I64, self.frame.statuses, 0);
+        let flags = flags().within(Region::Status);
         self.builder
             .ins()
-            .stack_load(I64, I32, self.frame.statuses, 4 * slot as i32)
+            .load(I32, flags, statuses, 4 * slot as i32)
     }
 
     fn set_status(&mut self, slot: usize, status: Value) {
+        let statuses = self.builder.ins().stack_addr(I64, self.frame.statuses, 0);
+        let flags = flags().within(Region::Status);
         self.builder
             .ins()
-            .stack_store(I64, status, self.frame.statuses, 4 * slot as i32);
+            .store(flags, status, statuses, 4 * slot as i32);
     }
 
     /// Translates one action with the state before it; returns whether it emitted the block's
@@ -699,7 +780,12 @@ impl<'p> Translator<'p> {
                     .ins()
                     .iconst(I64, interp::heap().known().nil.as_ptr() as i64);
                 for register in std::iter::once(register).chain(range.0..range.1) {
-                    self.store_register(register, nil);
+                    self.builder.ins().store(
+                        window_flags().clearing(),
+                        nil,
+                        self.frame.window,
+                        (8 * register) as i32,
+                    );
                 }
             }
             Action::Srcref(srcref) => {
@@ -1582,6 +1668,7 @@ impl<'p> Translator<'p> {
                 index,
                 value,
                 store,
+                leaves,
             } => {
                 self.sub_assign(
                     position,
@@ -1591,6 +1678,7 @@ impl<'p> Translator<'p> {
                     Subscript::Vector(index),
                     value,
                     store,
+                    leaves,
                 )?;
                 self.set_visible(&before, false);
             }
@@ -1603,7 +1691,7 @@ impl<'p> Translator<'p> {
             } => {
                 let subscript = Subscript::Matrix(row, column);
                 let store = Store::Checked;
-                self.sub_assign(position, &before, dst, slot, subscript, value, store)?;
+                self.sub_assign(position, &before, dst, slot, subscript, value, store, false)?;
                 self.set_visible(&before, false);
             }
         }
@@ -2659,7 +2747,7 @@ impl<'p> Translator<'p> {
             for word in 0..words {
                 self.builder
                     .ins()
-                    .store(flags(), nil, self.frame.window, (word * 8) as i32);
+                    .store(window_flags(), nil, self.frame.window, (word * 8) as i32);
             }
         } else {
             self.call(
@@ -4159,6 +4247,7 @@ impl<'p> Translator<'p> {
 
     // Element assignment.
 
+    #[allow(clippy::too_many_arguments)]
     unsafe fn sub_assign(
         &mut self,
         position: usize,
@@ -4168,10 +4257,12 @@ impl<'p> Translator<'p> {
         subscript: Subscript,
         value: usize,
         store: Store,
+        leaves: bool,
     ) -> Result<(), Refusal> {
         let pc = self.frame.plan.insts[position].pc;
         let value_ty = before.registers[value];
         let checked = store == Store::Checked;
+        let store_kind = store;
         let target = if checked {
             Ty::Boxed
         } else {
@@ -4329,11 +4420,24 @@ impl<'p> Translator<'p> {
         self.builder.ins().jump(store, &[fresh]);
         self.builder.switch_to_block(store);
         let vector = self.builder.block_params(store)[0];
+        // A known kind stores without a branch. Behind one, the value would be computed again at
+        // every use, because the code generator computes a pure value where it is first needed
+        // and nothing after the branch may rely on what only one side computed.
+        let known = match (store_kind, target) {
+            (Store::Typed, Ty::DblVec | Ty::DblArr) => Some(true),
+            (Store::Typed, _) => Some(false),
+            _ => None,
+        };
         let store_real = self.builder.create_block();
         let store_integer = self.builder.create_block();
-        self.builder
-            .ins()
-            .brif(real, store_real, &[], store_integer, &[]);
+        match known {
+            Some(true) => self.builder.ins().jump(store_real, &[]),
+            Some(false) => self.builder.ins().jump(store_integer, &[]),
+            None => self
+                .builder
+                .ins()
+                .brif(real, store_real, &[], store_integer, &[]),
+        };
         self.builder.switch_to_block(store_real);
         let element = self.as_double(value, value_ty);
         let scaled = self.builder.ins().imul_imm_s(element_offset, 8);
@@ -4355,9 +4459,14 @@ impl<'p> Translator<'p> {
         self.builder.switch_to_block(slow);
         // Tier 0's fast handler stores into an atomic vector only what the code above does, so
         // with the vector's type known it would only decline.
-        let fast = matches!(subscript, Subscript::Vector(_)) && target == Ty::Boxed;
-        self.sub_assign_in_tier0(position, before, slot, fast, failed)?;
-        self.builder.ins().jump(join, &[]);
+        if leaves {
+            self.builder.set_cold_block(slow);
+            self.hand_off(position, before);
+        } else {
+            let fast = matches!(subscript, Subscript::Vector(_)) && target == Ty::Boxed;
+            self.sub_assign_in_tier0(position, before, slot, fast, failed)?;
+            self.builder.ins().jump(join, &[]);
+        }
 
         self.builder.switch_to_block(join);
         if value_ty.is_unboxed() {
@@ -6045,7 +6154,6 @@ impl<'p> Translator<'p> {
         }
         for &(slot, kind) in &slots {
             let slot = slot as usize;
-            sources.push(Source::Stack(self.frame.statuses, 4 * slot as i32, I32));
             match kind {
                 representation::BOXED => {}
                 representation::DOUBLE => {
@@ -6131,7 +6239,9 @@ impl<'p> Translator<'p> {
     fn set_visible(&mut self, before: &StateRef<'p>, flag: bool) {
         if before.visible != Some(flag) {
             let value = self.builder.ins().iconst(I8, flag as i64);
-            self.builder.ins().store(flags(), value, self.visible, 0);
+            self.builder
+                .ins()
+                .store(window_flags(), value, self.visible, 0);
         }
     }
 
@@ -6151,21 +6261,27 @@ impl<'p> Translator<'p> {
     }
 
     fn load_register(&mut self, register: usize) -> Value {
-        self.builder
-            .ins()
-            .load(I64, flags(), self.frame.window, (8 * register) as i32)
+        self.builder.ins().load(
+            I64,
+            window_flags(),
+            self.frame.window,
+            (8 * register) as i32,
+        )
     }
 
     fn store_register(&mut self, register: usize, value: Value) {
-        self.builder
-            .ins()
-            .store(flags(), value, self.frame.window, (8 * register) as i32);
+        self.builder.ins().store(
+            window_flags(),
+            value,
+            self.frame.window,
+            (8 * register) as i32,
+        );
     }
 
     fn load_slot_cell(&mut self, slot: usize) -> Value {
         self.builder.ins().load(
             I64,
-            flags(),
+            window_flags(),
             self.frame.window,
             (8 * (self.frame.plan.registers + slot)) as i32,
         )
@@ -6173,7 +6289,7 @@ impl<'p> Translator<'p> {
 
     fn store_slot_cell(&mut self, slot: usize, value: Value) {
         self.builder.ins().store(
-            flags(),
+            window_flags(),
             value,
             self.frame.window,
             (8 * (self.frame.plan.registers + slot)) as i32,

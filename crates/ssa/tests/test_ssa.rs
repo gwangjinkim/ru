@@ -2,13 +2,19 @@
 //! built through the IR's builder, compiled and run, and compared with a direct evaluation of
 //! the same program. The programs read variables before defining them, define them on one arm
 //! only, and leave through guards mid-block, which are the shapes SSA construction gets wrong.
+//! They also store into a window of memory, which must hold the same at every way out although
+//! `sink_window_stores` moves the stores.
 
 use {
-    ssa::{AbiParam, Block, Builder, CallConv, IntCC, Signature, Target, Variable, types::I64},
+    ssa::{
+        AbiParam, Block, Builder, CallConv, IntCC, MemFlagsData, Region, Signature, Target,
+        Variable, types::I64,
+    },
     syntax::testing::{SplitMix64, for_each_seed},
 };
 
 const VARIABLES: usize = 4;
+const CELLS: usize = 3;
 
 enum Statement {
     Assign(usize, Expression),
@@ -16,6 +22,10 @@ enum Statement {
     Loop(u8, Vec<Statement>),
     /// Leaves with the guard's exit value unless the variable differs from the constant.
     Guard(usize, i64),
+    /// Stores the variable in a cell of the window.
+    Store(usize, usize),
+    /// Loads the variable from a cell of the window.
+    Load(usize, usize),
 }
 
 enum Expression {
@@ -35,13 +45,16 @@ fn fuzz_compiled_programs_agree_with_evaluation() {
         let address = compile(&program);
         // SAFETY: the function was built with exactly this signature.
         let compiled = unsafe {
-            std::mem::transmute::<*const u8, extern "C" fn(i64, i64) -> i64>(address as *const u8)
+            std::mem::transmute::<*const u8, extern "C" fn(i64, i64, *mut i64) -> i64>(
+                address as *const u8,
+            )
         };
         for (a, b) in [(0, 0), (1, -1), (7, 3), (-40, 12), (i64::MAX, 2)] {
-            let expected = evaluate(&program, a, b);
+            let (mut window, mut expected_window) = ([11, 12, 13], [11, 12, 13]);
+            let expected = evaluate(&program, a, b, &mut expected_window);
             assert_eq!(
-                compiled(a, b),
-                expected,
+                (compiled(a, b, window.as_mut_ptr()), window),
+                (expected, expected_window),
                 "seed {seed}, arguments ({a}, {b})"
             );
         }
@@ -56,10 +69,12 @@ fn statements(rng: &mut SplitMix64, depth: usize) -> Vec<Statement> {
 fn statement(rng: &mut SplitMix64, depth: usize) -> Statement {
     let variable = rng.below(VARIABLES);
     let constant = rng.below(9) as i64 - 4;
-    match rng.below(if depth < 3 { 7 } else { 4 }) {
+    match rng.below(if depth < 3 { 10 } else { 7 }) {
         0..=2 => Statement::Assign(variable, expression(rng)),
         3 => Statement::Guard(variable, constant),
-        4 | 5 => Statement::If(
+        4 | 5 => Statement::Store(rng.below(CELLS), variable),
+        6 => Statement::Load(variable, rng.below(CELLS)),
+        7 | 8 => Statement::If(
             variable,
             constant,
             statements(rng, depth + 1),
@@ -87,15 +102,19 @@ fn expression(rng: &mut SplitMix64) -> Expression {
 }
 
 /// The program's result, or the exit value of the first guard that fails.
-fn evaluate(program: &[Statement], a: i64, b: i64) -> i64 {
+fn evaluate(program: &[Statement], a: i64, b: i64, window: &mut [i64; CELLS]) -> i64 {
     let mut variables = [a, b, 0, 0];
-    match run(program, &mut variables) {
+    match run(program, &mut variables, window) {
         Ok(()) => result(&variables),
         Err(exit) => exit,
     }
 }
 
-fn run(program: &[Statement], variables: &mut [i64; VARIABLES]) -> Result<(), i64> {
+fn run(
+    program: &[Statement],
+    variables: &mut [i64; VARIABLES],
+    window: &mut [i64; CELLS],
+) -> Result<(), i64> {
     for statement in program {
         match statement {
             Statement::Assign(target, expression) => {
@@ -116,14 +135,14 @@ fn run(program: &[Statement], variables: &mut [i64; VARIABLES]) -> Result<(), i6
             }
             Statement::If(variable, constant, then, otherwise) => {
                 if variables.get(*variable).copied().unwrap_or(0) < *constant {
-                    run(then, variables)?;
+                    run(then, variables, window)?;
                 } else {
-                    run(otherwise, variables)?;
+                    run(otherwise, variables, window)?;
                 }
             }
             Statement::Loop(count, body) => {
                 for _ in 0..*count {
-                    run(body, variables)?;
+                    run(body, variables, window)?;
                 }
             }
             Statement::Guard(variable, constant) => {
@@ -131,6 +150,8 @@ fn run(program: &[Statement], variables: &mut [i64; VARIABLES]) -> Result<(), i6
                     return Err(exit_value(variables));
                 }
             }
+            Statement::Store(cell, variable) => window[*cell] = variables[*variable],
+            Statement::Load(variable, cell) => variables[*variable] = window[*cell],
         }
     }
     Ok(())
@@ -151,7 +172,7 @@ fn exit_value(variables: &[i64; VARIABLES]) -> i64 {
 
 fn compile(program: &[Statement]) -> usize {
     let mut signature = Signature::new(CallConv::Host);
-    signature.params.extend([AbiParam::new(I64); 2]);
+    signature.params.extend([AbiParam::new(I64); 3]);
     signature.returns.push(AbiParam::new(I64));
     let mut builder = Builder::new(signature.clone());
     let entry = builder.create_block();
@@ -159,14 +180,16 @@ fn compile(program: &[Statement]) -> usize {
     builder.switch_to_block(entry);
     let variables: Vec<Variable> = (0..VARIABLES).map(|_| builder.declare_var(I64)).collect();
     let params: Vec<_> = builder.block_params(entry).to_vec();
-    for (&variable, &param) in variables.iter().zip(&params) {
+    let window = params[2];
+    for (&variable, &param) in variables.iter().zip(&params[..2]) {
         builder.def_var(variable, param);
     }
-    emit(&mut builder, &variables, program);
+    emit(&mut builder, &variables, window, program);
     let value = sum(&mut builder, &variables);
     builder.ins().return_(&[value]);
     builder.seal_all_blocks();
-    let function = builder.finalize();
+    let mut function = builder.finalize();
+    function.sink_window_stores();
     let compiled = ssa::with_module(
         ssa::Allocator::Backtracking,
         |module| -> Result<usize, ssa::Error> {
@@ -182,7 +205,8 @@ fn compile(program: &[Statement]) -> usize {
     }
 }
 
-fn emit(builder: &mut Builder, variables: &[Variable], program: &[Statement]) {
+fn emit(builder: &mut Builder, variables: &[Variable], window: ssa::Value, program: &[Statement]) {
+    let flags = MemFlagsData::trusted().within(Region::Window);
     let var = |index: usize| {
         variables
             .get(index)
@@ -231,7 +255,7 @@ fn emit(builder: &mut Builder, variables: &[Variable], program: &[Statement]) {
                     .brif(condition, then_block, &[], otherwise_block, &[]);
                 for (block, body) in [(then_block, then), (otherwise_block, otherwise)] {
                     builder.switch_to_block(block);
-                    emit(builder, variables, body);
+                    emit(builder, variables, window, body);
                     builder.ins().jump(join, &[]);
                 }
                 builder.switch_to_block(join);
@@ -254,7 +278,7 @@ fn emit(builder: &mut Builder, variables: &[Variable], program: &[Statement]) {
                         .icmp_imm_s(IntCC::SignedLessThan, current, i64::from(*count));
                 builder.ins().brif(more, body_block, &[], exit, &[]);
                 builder.switch_to_block(body_block);
-                emit(builder, variables, body);
+                emit(builder, variables, window, body);
                 let current = builder.use_var(counter);
                 let next = builder.ins().iadd_imm_s(current, 1);
                 builder.def_var(counter, next);
@@ -274,6 +298,14 @@ fn emit(builder: &mut Builder, variables: &[Variable], program: &[Statement]) {
                 if let Some(continuation) = continuation {
                     builder.switch_to_block(continuation);
                 }
+            }
+            Statement::Store(cell, variable) => {
+                let value = builder.use_var(var(*variable));
+                builder.ins().store(flags, value, window, 8 * *cell as i32);
+            }
+            Statement::Load(variable, cell) => {
+                let value = builder.ins().load(I64, flags, window, 8 * *cell as i32);
+                builder.def_var(var(*variable), value);
             }
         }
     }

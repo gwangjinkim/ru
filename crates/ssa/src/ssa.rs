@@ -18,6 +18,7 @@
 //! SSA with block arguments.
 
 mod lower;
+mod sink;
 
 pub use lower::{Allocator, Error, FuncId, Module, Object, Relocatable, Target, with_module};
 use {
@@ -148,15 +149,52 @@ pub enum FloatCC {
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub struct MemFlagsData {
     trusted: bool,
+    region: Region,
+    /// Whether a store only drops a value that nothing reads any more.
+    clears: bool,
+}
+
+/// Memory that no access to another region overlaps, so a value loaded from it survives a store
+/// into any other. Every access to a cell must name the same region.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+pub enum Region {
+    /// Everything the other regions leave out, such as heap objects.
+    Other,
+    /// The frame's register window and the interpreter's visibility flag, which the interpreter
+    /// reads only after a call or once execution has left.
+    Window,
+    /// The words that say whether each variable is loaded.
+    Status,
 }
 
 impl MemFlagsData {
     pub fn new() -> Self {
-        Self { trusted: false }
+        Self {
+            trusted: false,
+            region: Region::Other,
+            clears: false,
+        }
     }
 
     pub fn trusted() -> Self {
-        Self { trusted: true }
+        Self {
+            trusted: true,
+            region: Region::Other,
+            clears: false,
+        }
+    }
+
+    /// A store that only keeps a dead value from staying alive, so that a path that leaves the
+    /// function soon after may do without it.
+    pub fn clearing(self) -> Self {
+        Self {
+            clears: true,
+            ..self
+        }
+    }
+
+    pub fn within(self, region: Region) -> Self {
+        Self { region, ..self }
     }
 }
 
@@ -737,6 +775,9 @@ impl Builder {
         self.append_block_param(shared, Type::I64);
         self.set_cold_block(shared);
         let mut chains: Vec<FrameState> = Vec::new();
+        // An instruction leaves for several reasons with the same cells, so neighbors that save
+        // the same share the code that does.
+        let mut saving: Option<(FrameStateData, Block)> = None;
         for index in 0..self.function.frame_states.len() {
             let state = FrameState(index as u32);
             let Some(&data) = self.function.frame_states.get(index) else {
@@ -745,11 +786,23 @@ impl Builder {
             let Some(exit) = data.exit else {
                 continue;
             };
+            let save = match saving {
+                Some((other, save)) if self.saves_the_same(other, data) => save,
+                _ => {
+                    let save = self.create_block();
+                    let number = self.append_block_param(save, Type::I64);
+                    self.set_cold_block(save);
+                    self.switch_to_block(save);
+                    self.save_sources(data, buffer);
+                    let next = self.chain_block(data.parent, shared, &mut chains);
+                    self.ins().jump(next, &[number]);
+                    saving = Some((data, save));
+                    save
+                }
+            };
             self.switch_to_block(exit);
-            self.save_sources(data, buffer);
             let number = self.ins().iconst(Type::I64, state.0 as i64);
-            let next = self.chain_block(data.parent, shared, &mut chains);
-            self.ins().jump(next, &[number]);
+            self.ins().jump(save, &[number]);
         }
         while let Some(state) = chains.pop() {
             let Some(&data) = self.function.frame_states.get(state.index()) else {
@@ -794,6 +847,16 @@ impl Builder {
         }
         chains.push(parent);
         chain
+    }
+
+    fn saves_the_same(&self, one: FrameStateData, other: FrameStateData) -> bool {
+        let sources = |data: FrameStateData| {
+            let start = data.sources.start as usize;
+            self.function
+                .sources
+                .get(start..start + data.sources.len as usize)
+        };
+        one.parent == other.parent && sources(one) == sources(other)
     }
 
     fn save_sources(&mut self, data: FrameStateData, buffer: StackSlot) {

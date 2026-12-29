@@ -5,7 +5,7 @@ pub use cranelift_module::FuncId;
 use {
     super::{
         Binary, BinaryImm, CallConv, Convert, FloatCC, Function, IntCC, Load, MemFlagsData, Op,
-        Overflow, Signature, Type, Unary, Value,
+        Overflow, Region, Signature, Type, Unary, Value,
     },
     cranelift_codegen::{
         Context, FinalizedMachReloc, FinalizedRelocTarget,
@@ -666,14 +666,6 @@ fn clif_type(ty: Type) -> clif::Type {
     }
 }
 
-fn flags(flags: MemFlagsData) -> clif::MemFlagsData {
-    if flags.trusted {
-        clif::MemFlagsData::trusted()
-    } else {
-        clif::MemFlagsData::new()
-    }
-}
-
 fn int_cc(condition: IntCC) -> ClifIntCC {
     match condition {
         IntCC::Equal => ClifIntCC::Equal,
@@ -810,6 +802,27 @@ struct Lowering<'f, 'b> {
 }
 
 impl Lowering<'_, '_> {
+    fn flags(&mut self, flags: MemFlagsData) -> clif::MemFlagsData {
+        let region = match flags.region {
+            Region::Other => None,
+            Region::Window => Some((1, "window")),
+            Region::Status => Some((2, "status")),
+        }
+        .map(|(user_id, description)| {
+            let data = clif::AliasRegionData {
+                user_id,
+                description: description.into(),
+            };
+            self.builder.func.dfg.alias_regions.insert(data)
+        });
+        let base = if flags.trusted {
+            clif::MemFlagsData::trusted()
+        } else {
+            clif::MemFlagsData::new()
+        };
+        base.with_alias_region(region)
+    }
+
     fn value(&self, value: Value) -> Result<clif::Value, Error> {
         let value = self.function.resolve(value);
         self.values
@@ -968,24 +981,22 @@ impl Lowering<'_, '_> {
                 self.builder.ins().select(condition, then, otherwise)
             }
             Op::Load(load, ty, memory, address, offset) => {
+                let memory = self.flags(memory);
                 let address = self.value(address)?;
                 let ins = self.builder.ins();
                 match load {
-                    Load::Full => ins.load(clif_type(ty), flags(memory), address, offset),
-                    Load::Unsigned8 => ins.uload8(clif_type(ty), flags(memory), address, offset),
-                    Load::Unsigned16 => ins.uload16(clif_type(ty), flags(memory), address, offset),
+                    Load::Full => ins.load(clif_type(ty), memory, address, offset),
+                    Load::Unsigned8 => ins.uload8(clif_type(ty), memory, address, offset),
+                    Load::Unsigned16 => ins.uload16(clif_type(ty), memory, address, offset),
                 }
             }
             Op::Store(narrow, memory, value, address, offset) => {
+                let memory = self.flags(memory);
                 let (value, address) = (self.value(value)?, self.value(address)?);
                 if narrow {
-                    self.builder
-                        .ins()
-                        .istore16(flags(memory), value, address, offset);
+                    self.builder.ins().istore16(memory, value, address, offset);
                 } else {
-                    self.builder
-                        .ins()
-                        .store(flags(memory), value, address, offset);
+                    self.builder.ins().store(memory, value, address, offset);
                 }
                 return Ok(());
             }
