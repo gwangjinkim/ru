@@ -1,0 +1,14 @@
+[stdout]
+| -- cmpfun
+| [1] 0
+| [1] 0
+| [1] 1
+| [1] 1
+| [1] 1 2 5 2
+| [1] 1 2 5 2
+[messages]
+[warnings]
+[errors]
+[value]
+double
+| c(1, 2, 5, 2)

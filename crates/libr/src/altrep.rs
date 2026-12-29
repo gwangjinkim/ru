@@ -1783,18 +1783,17 @@ pub unsafe fn deferred_string(source: Sexp) -> ApiResult<Sexp> {
     let heap = &mut runtime().heap;
     source.mark_not_mutable();
     // Elements read later format as they would have now, whatever `scipen` and `OutDec` are
-    // then: the options are kept as the penalty and the code points of the decimal mark.
-    let mark = interp::format::output_decimal();
-    let options = heap.alloc_vector(SexpType::Integer, 1 + mark.chars().count() as R_xlen_t)?;
+    // then: the options are kept as GNU R writes them to a stream, the penalty with a decimal
+    // mark other than "." as its attribute.
+    let options = heap.alloc_vector(SexpType::Integer, 1)?;
     heap.root(options);
-    let (scipen, codes) = options
-        .slice_mut::<i32>()
-        .split_first_mut()
-        .ok_or_else(|| error("a deferred string has no options"))?;
-    *scipen = interp::format::Settings::current_scipen();
-    for (code, character) in codes.iter_mut().zip(mark.chars()) {
-        *code = character as i32;
+    options.slice_mut::<i32>()[0] = interp::format::Settings::current_scipen();
+    let mark = interp::format::output_decimal();
+    if mark != "." {
+        let mark = interp::values::scalar_string(&mark)?;
+        interp::values::set_attr(options, interp::values::install("OutDec")?, mark)?;
     }
+    let heap = &mut runtime().heap;
     let state = heap.cons(source, options)?;
     heap.root(state);
     let nil = heap.nil();
@@ -1843,12 +1842,7 @@ unsafe fn deferred_elt(object: Sexp, index: R_xlen_t) -> ApiResult<Sexp> {
 
 /// The options `scipen` and `OutDec` as they were when the conversion was deferred.
 unsafe fn deferred_options(object: Sexp) -> (i32, String) {
-    let options = object.car().cdr().slice::<i32>();
-    let mark = options[1..]
-        .iter()
-        .filter_map(|&code| char::from_u32(code as u32))
-        .collect();
-    (options[0], mark)
+    interp::coerce::deferred_options(object.car().cdr())
 }
 
 unsafe fn deferred_storage(object: Sexp) -> ApiResult<Sexp> {

@@ -4541,9 +4541,13 @@ pub unsafe fn colon(start: f64, end: f64) -> R<Sexp> {
         && start.abs() <= i32::MAX as f64
         && (start + (count as f64 - 1.0) * if start <= end { 1.0 } else { -1.0 }).abs()
             <= i32::MAX as f64;
+    let increment = if end >= start { 1.0 } else { -1.0 };
     if use_integer {
-        let increment = if end >= start { 1.0 } else { -1.0 };
         return sequence(SexpType::Integer, count, start, increment);
+    }
+    // GNU R keeps a sequence between whole numbers compact, however long.
+    if start == start.trunc() && end == end.trunc() {
+        return sequence(SexpType::Real, count, start, increment);
     }
     let result = alloc(SexpType::Real, count)?;
     let step = if start <= end { 1.0 } else { -1.0 };

@@ -1103,17 +1103,12 @@ unsafe fn binds_at_compile(function: Sexp, body: Sexp) -> bool {
 /// some of its errors name. [`schedule`] has seen the call, so a closure that still waits for the
 /// call that compiles it is interpreted there.
 pub unsafe fn compiled_in_gnu_r(function: Sexp) -> bool {
-    if function.kind() != SexpType::Closure
-        || function.has_gp(gp::CLOSURE_MAYBE_JIT)
-        || function.has_gp(gp::CLOSURE_NO_JIT)
-    {
+    if function.kind() != SexpType::Closure || function.has_gp(gp::CLOSURE_NO_JIT) {
         return false;
     }
     let body = function.cdr();
-    if body.kind() == SexpType::Bytecode {
-        return true;
-    }
-    binds_at_compile(function, body)
+    body.kind() == SexpType::Bytecode
+        || !function.has_gp(gp::CLOSURE_MAYBE_JIT) && binds_at_compile(function, body)
 }
 
 /// Why a closure body runs on the AST evaluator rather than as compiled code. It is a property

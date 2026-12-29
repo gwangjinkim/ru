@@ -1,0 +1,16 @@
+[stdout]
+| -- seek
+| [1] 1 2
+| [1] 12
+| [1] "1 2 3 4"
+| [1] 8
+| -- utf16
+| [1] "He<00><d8>lo"
+| [1] NA
+| [1] "HeUnicodeUnicodelo"
+| [1] "H??I"
+[messages]
+[warnings]
+[errors]
+- embedded nul in string: 'H\\0I' (in iconv(list(as.raw(c(0, 72, 0, 0, 0, 73))), "UTF-16BE", "UTF-8", )
+[value]

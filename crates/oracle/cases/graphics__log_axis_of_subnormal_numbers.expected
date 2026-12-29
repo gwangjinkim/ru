@@ -1,0 +1,12 @@
+[stdout]
+| -- logaxis
+| [1] 4.940656e-324 7.460391e-322  1.000000e+00
+[messages]
+[warnings]
+- R_pretty(): very small range 'cell'=2.5e-308, increased to 2.50321e-308 (in plot.window(...))
+- axis(2, *): range of values (    0) is small wrt |M| =  1e-307 --> not pretty() (in plot.window(...))
+- CreateAtVector [log-axis()]: small axp[0] = 4.94066e-324 (in axis(side = side, at = at, labels = labels, ...))
+[errors]
+[value]
+double
+| c(4.94065645841247e-324, 7.46039125220282e-322, 1)

@@ -589,6 +589,9 @@ pub unsafe fn modelmatrix(call: &NativeCall<'_>) -> R<Sexp> {
 /// with each case left out in turn.
 pub unsafe fn influence(call: &NativeCall<'_>) -> R<Sexp> {
     let fit = call.arg(0);
+    if fit.kind() != SexpType::List {
+        return Err(call.error("invalid argument type"));
+    }
     for part in ["qr", "qraux"] {
         let part = values::list_get(fit, part);
         if part.kind() != SexpType::Real {
@@ -602,9 +605,7 @@ pub unsafe fn influence(call: &NativeCall<'_>) -> R<Sexp> {
     let qraux = crate::routines::real_values(values::list_get(fit, "qraux"))?;
     let rank = values::as_integer_scalar(values::list_get(fit, "rank")).max(0) as usize;
     let (n, columns) = matrix_shape(qr);
-    if !matches!(call.arg(1).kind(), SexpType::Real | SexpType::Integer)
-        || fit.kind() != SexpType::List
-    {
+    if !matches!(call.arg(1).kind(), SexpType::Real | SexpType::Integer) {
         return Err(call.error("invalid argument type"));
     }
     let residuals = as_reals(call.arg(1))?;

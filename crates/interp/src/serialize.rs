@@ -1158,12 +1158,17 @@ unsafe fn altrep_unserialize(info: Sexp, state: Sexp) -> R<Sexp> {
             Ok(result)
         }
         "deferred_string" => {
-            let argument = if state.kind() == SexpType::Pairlist {
-                state.car()
-            } else {
-                state
-            };
-            crate::coerce::coerce_vector(argument, SexpType::String)
+            if state.kind() != SexpType::Pairlist {
+                return crate::coerce::coerce_vector(state, SexpType::String);
+            }
+            let source = state.car();
+            if !matches!(source.kind(), SexpType::Integer | SexpType::Real) {
+                return crate::coerce::coerce_vector(source, SexpType::String);
+            }
+            let (scipen, mark) = crate::coerce::deferred_options(state.cdr());
+            let result = alloc(SexpType::String, length(source))?;
+            crate::coerce::write_number_strings(source, result, scipen, &mark)?;
+            Ok(result)
         }
         name => {
             let kind = match name {

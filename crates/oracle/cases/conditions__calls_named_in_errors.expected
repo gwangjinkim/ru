@@ -1,0 +1,26 @@
+[stdout]
+| -- apply
+| -- arity
+| -- docall
+| -- usemethod
+| [1] "no applicable method for 'foo' applied to an object of class \"c('cls1_abcdefg', 'cls2_abcdefg', 'cls3_abcdefg', 'cls4_abcdefg', 'cls5_abcdefg', 'cls6_abcdefg', 'cls7_abcdefg', 'cls8_abcdefg', 'cls9_abcdefg', 'cls10_abcdefg', 'cls11_abcdefg')\""
+| [1] "no applicable method for 'foo' applied to an object of class \"c('cls1_abcdefg', 'cls2_abcdefg', 'cls3_abcdefg', 'cls4_abcdefg', 'cls5_abcdefg', 'cls6_abcdefg', 'cls7_abcdefg', 'cls8_abcdefg', 'cls9_abcdefg', 'cls10_abcdefg', 'cls11_abcdefg', 'cls12_abcdefg', 'cls13_abcdefg', 'cls14_abcdefg', 'cls15_abcdefg', 'cls16_abcdefg', 'cls17_abcdefg', 'cls18_abcdefg', 'cls19_abcdefg', 'cls20_abcdefg', 'cls21_abcdefg', 'cls22_abcdefg', 'cls23_abcdefg', 'cls24_abcdefg', 'cls25_abcdefg', 'cls26_abcdefg', 'cls27_abcdefg', 'cls28_abcdefg', 'cls29_abcdefg', 'cls30_abcdefg', 'cls31_abcdefg', 'cls32_abcdefg', 'cls33_abcdefg', 'cls34_abcdefg', 'cls35_abcdefg', 'cls36_abcdefg', 'cls37_abcdefg', 'cls38_abcdefg', 'cls39_abcdefg', 'cls40_abcdefg')\""
+| [1] "no applicable method for 'foo' applied to an object of class \"c('cls1_abcdefg', 'cls2_abcdefg', 'cls3_abcdefg', 'cls4_abcdefg', 'cls5_abcdefg', 'cls6_abcdefg', 'cls7_abcdefg', 'cls8_abcdefg', 'cls9_abcdefg', 'cls10_abcdefg', 'cls11_abcdefg', 'cls12_abcdefg', 'cls13_abcdefg', 'cls14_abcdefg', 'cls15_abcdefg', 'cls16_abcdefg', 'cls17_abcdefg', 'cls18_abcdefg', 'cls19_abcdefg', 'cls20_abcdefg', 'cls21_abcdefg', 'cls22_abcdefg', 'cls23_abcdefg', 'cls24_abcdefg', 'cls25_abcdefg', 'cls26_abcdefg', 'cls27_abcdefg', 'cls28_abcdefg', 'cls29_abcdefg', 'cls30_abcdefg', 'cls31_abcdefg', 'cls32_abcdefg', 'cls33_abcdefg', 'cls34_abcdefg', 'cls35_abcdefg', 'cls36_abcdefg', 'cls37_abcdefg', 'cls38_abcdefg', 'cls39_abcdefg', 'cls40_abcdefg', 'cls41_abcdefg', 'cls42_abcdefg', 'cls43_abcdefg', 'cls44_abcdefg', 'cls45_abcdefg', 'cls46_abcdefg', 'cls47_abcdefg', 'cls48_abcdefg', 'cls49_abcdefg', 'cls50_abcdefg')\""
+| [1] "no applicable method for 'foo' applied to an object of class \"c('cls1_abcdefg', 'cls2_abcdefg', 'cls3_abcdefg', 'cls4_abcdefg', 'cls5_abcdefg', 'cls6_abcdefg', 'cls7_abcdefg', 'cls8_abcdefg', 'cls9_abcdefg', 'cls10_abcdefg', 'cls11_abcdefg', 'cls12_abcdefg', 'cls13_abcdefg', 'cls14_abcdefg', 'cls15_abcdefg', 'cls16_abcdefg', 'cls17_abcdefg', 'cls18_abcdefg', 'cls19_abcdefg', 'cls20_abcdefg', 'cls21_abcdefg', 'cls22_abcdefg', 'cls23_abcdefg', 'cls24_abcdefg', 'cls25_abcdefg', 'cls26_abcdefg', 'cls27_abcdefg', 'cls28_abcdefg', 'cls29_abcdefg', 'cls30_abcdefg', 'cls31_abcdefg', 'cls32_abcdefg', 'cls33_abcdefg', 'cls34_abcdefg', 'cls35_abcdefg', 'cls36_abcdefg', 'cls37_abcdefg', 'cls38_abcdefg', 'cls39_abcdefg', 'cls40_abcdefg', 'cls41_abcdefg', 'cls42_abcdefg', 'cls43_abcdefg', 'cls44_abcdefg', 'cls45_abcdefg', 'cls46_abcdefg', 'cls47_abcdefg', 'cls48_abcdefg', 'cls49_abcdefg', 'cls50_abcdefg', 'cls51_abcdefg', 'cls52_abcdefg', 'cls53_abcdefg', 'cls54_abcdefg', 'cls55_abcdefg', 'cls56_abcdefg', 'cls57_abcdefg', 'cls58_abcdefg', 'cls59_abcdefg', 'cls60_abcdefg', '..')\""
+| [1] "no applicable method for 'foo' applied to an object of class \"c('cls1_abcdefg', 'cls2_abcdefg', 'cls3_abcdefg', 'cls4_abcdefg', 'cls5_abcdefg', 'cls6_abcdefg', 'cls7_abcdefg', 'cls8_abcdefg', 'cls9_abcdefg', 'cls10_abcdefg', 'cls11_abcdefg', 'cls12_abcdefg', 'cls13_abcdefg', 'cls14_abcdefg', 'cls15_abcdefg', 'cls16_abcdefg', 'cls17_abcdefg', 'cls18_abcdefg', 'cls19_abcdefg', 'cls20_abcdefg', 'cls21_abcdefg', 'cls22_abcdefg', 'cls23_abcdefg', 'cls24_abcdefg', 'cls25_abcdefg', 'cls26_abcdefg', 'cls27_abcdefg', 'cls28_abcdefg', 'cls29_abcdefg', 'cls30_abcdefg', 'cls31_abcdefg', 'cls32_abcdefg', 'cls33_abcdefg', 'cls34_abcdefg', 'cls35_abcdefg', 'cls36_abcdefg', 'cls37_abcdefg', 'cls38_abcdefg', 'cls39_abcdefg', 'cls40_abcdefg', 'cls41_abcdefg', 'cls42_abcdefg', 'cls43_abcdefg', 'cls44_abcdefg', 'cls45_abcdefg', 'cls46_abcdefg', 'cls47_abcdefg', 'cls48_abcdefg', 'cls49_abcdefg', 'cls50_abcdefg', 'cls51_abcdefg', 'cls52_abcdefg', 'cls53_abcdefg', 'cls54_abcdefg', 'cls55_abcdefg', 'cls56_abcdefg', 'cls57_abcdefg', 'cls58_abcdefg', 'cls59_abcdefg', 'cls60_abcdefg', '..')\""
+| -- narm
+| -- array0
+| -- nosuch
+| NULL
+| NULL
+| -- internals
+| NULL
+| [1] "activeBindingFunction" "bindingIsActive"       "bindingIsLocked"      
+| [4] "lockBinding"           "makeActiveBinding"     "unlockBinding"        
+[messages]
+[warnings]
+[errors]
+[value]
+character
+| c("activeBindingFunction", "bindingIsActive", "bindingIsLocked", 
+| "lockBinding", "makeActiveBinding", "unlockBinding")

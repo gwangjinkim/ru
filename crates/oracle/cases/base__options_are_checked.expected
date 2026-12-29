@@ -1,0 +1,27 @@
+[stdout]
+| -- assertopt
+| [1] FALSE
+| -- lglwarn
+| -- scipen
+| -- cutoff
+| reallylongnamey ~ reallylongnamex0 + reallylongnamex1 + reallylongnamex2 + 
+|     reallylongnamex3
+| reallylongnamey ~ reallylongnamex0 + reallylongnamex1 + reallylongnamex2 + reallylongnamex3
+| reallylongnamey ~ reallylongnamex0 + reallylongnamex1 + 
+|     reallylongnamex2 + reallylongnamex3
+| {
+|     reallylongnamey + reallylongnamex0 + reallylongnamex1 + 
+|         reallylongnamex2 + reallylongnamex3
+| }
+| reallylongnamey + reallylongnamex0 + reallylongnamex1 + 
+|     reallylongnamex2 + reallylongnamex3
+| -- outdec
+| [1] "1,23456e+02"
+| [1] "1,5e+00"
+| [1] "1,5e+00"
+[messages]
+[warnings]
+[errors]
+[value]
+character
+| "1,5e+00"

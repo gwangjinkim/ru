@@ -1,0 +1,5 @@
+# The nesting the parser allows, and parseLatex.
+cat("-- ctxstack\n")
+r <- function(t) tryCatch(parse(text = t), error = function(e) { print(class(e)); cat(conditionMessage(e), "\n") }); for (b in c("{", "(", "f(", "x[[", "if(", "function(", "if(a)", "{(")) { cat(b, ""); invisible(r(strrep(b, 60))) }; invisible(r(paste0(strrep("(", 49), "1", strrep(")", 49)))); invisible(r(paste0(strrep("(", 51), "1", strrep(")", 51)))); invisible(r(paste0(strrep("{", 50), "1", strrep("}", 50))))
+cat("-- latex\n")
+try(tools::parseLatex("{")); tools::parseLatex("\\begin{foo}\\end{foo}"); tools::parseLatex("\\Sexpr{ 1 + {1} }"); try(tools::parseLatex("\\begin{foo} abc \\end{bar}")); tools::parseLatex("\\newcommand{\\test}{\\begin{foo}}"); lapply(unclass(tools::parseLatex("a $x^2$ % c\n\\begin{a}b\\end{a} {q}")), function(x) c(attr(x, "latex_tag"), attr(x, "srcref"))); try(tools::parseLatex("}")); tools::parseLatex("\\newcommand{\\begin}[1]{x} \\begin{verbatim} \\x{ \\end{verbatim}"); try(tools::parseLatex("$x")); tools::parseLatex("$$x$$")

@@ -1664,3 +1664,21 @@ pub(crate) fn integer_digits(value: i32, buffer: &mut [u8; 11]) -> &[u8] {
     }
     &buffer[start..]
 }
+
+/// The options `scipen` and `OutDec` that a deferred string conversion keeps, as GNU R does: the
+/// penalty, with a decimal mark other than "." as the attribute `OutDec`.
+pub unsafe fn deferred_options(options: Sexp) -> (i32, String) {
+    let scipen = if options.kind() == SexpType::Integer && length(options) == 1 {
+        values::ints(options)[0]
+    } else {
+        0
+    };
+    let mark = values::install("OutDec")
+        .ok()
+        .map(|name| values::get_attr(options, name))
+        .filter(|mark| mark.kind() == SexpType::String && length(*mark) == 1)
+        .map_or_else(|| ".".to_owned(), |mark| {
+            values::char_str(mark.element(0)).into_owned()
+        });
+    (scipen, mark)
+}
