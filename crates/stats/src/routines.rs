@@ -334,7 +334,11 @@ unsafe fn cdqrls(call: &NativeCall<'_>) -> R<Sexp> {
     }
     // As in GNU R, the copies share their names, which a deep copy would write out.
     let qr = as_reals(x)?;
-    let qr = if qr == x { values::shallow_duplicate(x)? } else { qr };
+    let qr = if qr == x {
+        values::shallow_duplicate(x)?
+    } else {
+        qr
+    };
     let effects = values::shallow_duplicate(as_reals(y)?)?;
     let residuals = values::shallow_duplicate(effects)?;
     for (value, name) in [(qr, "x"), (effects, "y")] {

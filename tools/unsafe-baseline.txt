@@ -67,7 +67,7 @@
 71 crates/interp/src/records.rs
 8 crates/interp/src/replay.rs
 70 crates/interp/src/serialize.rs
-24 crates/interp/src/session.rs
+26 crates/interp/src/session.rs
 54 crates/interp/src/sort.rs
 213 crates/interp/src/standard_library.rs
 4 crates/interp/src/strings.rs

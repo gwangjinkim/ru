@@ -869,6 +869,7 @@ impl Heap {
         }
         let symbols = input.u64s()?;
         self.symbols.clear();
+        self.symbols.reserve(symbols.len() / 2);
         for &[key, value] in symbols.as_chunks::<2>().0 {
             self.symbols.insert(handle(key)?, handle(value)?);
         }

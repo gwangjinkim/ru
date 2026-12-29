@@ -185,6 +185,8 @@ The rest of the raw code, in order: connections, sorting, `utils.rs`, `arith.rs`
 - `crates/interp/src/envir.rs` 125 to 127: element calls of functionals.
 - `crates/interp/src/serialize.rs` 69 to 70: reference hooks.
 - `crates/interp/src/session.rs` 26 to 28: start-up roots.
+- `crates/interp/src/session.rs` 24 to 26: `unlock_base_for`, which unlocks only the bindings the
+  image start defines.
 - `crates/interp/src/sort.rs` 44 to 48: raw entries of the comparators.
 - `crates/interp/src/utils.rs` 68 to 81: the table reader's column stores.
 - `crates/interp/src/values.rs` 110 to 114: element access under a class.

@@ -723,7 +723,7 @@ impl Frame {
             });
         }
         let mut filter = 0;
-        let mut seen = FxHashSet::default();
+        let mut seen = FxHashSet::with_capacity_and_hasher(bindings.len(), Default::default());
         let mut shadowed = false;
         for binding in bindings.iter().filter(|binding| binding.symbol != REMOVED) {
             if attached {

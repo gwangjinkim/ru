@@ -34,7 +34,7 @@ use {
         strings::Encoding,
     },
     memchr::{memchr, memmem},
-    regex_automata::{Anchored, Input, MatchKind, meta, util::syntax},
+    regex_automata::{Anchored, Input, MatchKind, meta},
     rustc_hash::FxHashMap,
     smallvec::{SmallVec, smallvec},
     std::{
@@ -4062,7 +4062,7 @@ enum Matcher {
     /// what that automaton does not model. The automata are built on first use, since most
     /// `sub` calls never need the tagged one.
     Automaton {
-        regex: Rc<Regex>,
+        regex: Rc<Backtracker>,
         automata: Rc<LazyAutomata>,
         shortest: bool,
         minimal: bool,
@@ -4075,11 +4075,140 @@ enum Matcher {
     Approximate(Rc<ApproximateRegex>),
 }
 
+/// The backtracking engine of [`Matcher::Automaton`]. Few searches need it, so a pattern that is
+/// sure to compile ([`surely_compiles`]) builds it on first use.
+struct Backtracker {
+    pattern: String,
+    ignore_case: bool,
+    built: OnceCell<Regex>,
+}
+
+impl Backtracker {
+    fn get(&self) -> R<&Regex> {
+        if self.built.get().is_none() {
+            let regex =
+                build_backtracker(&self.pattern, self.ignore_case, true).map_err(matching_error)?;
+            let _ = self.built.set(regex);
+        }
+        Ok(self.built.get().expect("the engine was just built"))
+    }
+}
+
+fn build_backtracker(
+    pattern: &str,
+    ignore_case: bool,
+    longest: bool,
+) -> Result<Regex, fancy_regex::Error> {
+    let mut builder = RegexBuilder::new(pattern);
+    builder.case_insensitive(ignore_case);
+    // The step budget counts over a whole scan, so the default of a million fails a
+    // plain `\s+` on a megabyte of text that TRE scans without complaint.
+    builder.backtrack_limit(usize::MAX);
+    if longest {
+        builder.leftmost_longest(true);
+    }
+    builder.build()
+}
+
+/// The longest pattern [`surely_compiles`] vouches for, far below the engine's size limit.
+const SURE_PATTERN: usize = 1000;
+
+/// Whether `fancy-regex` is sure to compile the translated `pattern`, which parses as `hir`, in
+/// its leftmost-longest mode: it holds nothing but characters, classes, groups, alternatives,
+/// `^`, `$` and single greedy `*`, `+` and `?`. For any other pattern only building the engine
+/// tells whether R reports an error.
+fn surely_compiles(pattern: &str, hir: &regex_syntax::hir::Hir) -> bool {
+    use regex_syntax::hir::{HirKind, Look};
+    fn plain(hir: &regex_syntax::hir::Hir) -> bool {
+        match hir.kind() {
+            HirKind::Literal(_) | HirKind::Class(_) => true,
+            HirKind::Look(look) => matches!(look, Look::Start | Look::End),
+            HirKind::Repetition(repetition) => {
+                repetition.greedy
+                    && matches!(
+                        (repetition.min, repetition.max),
+                        (0 | 1, None) | (0, Some(1))
+                    )
+                    && plain(&repetition.sub)
+            }
+            HirKind::Capture(capture) => plain(&capture.sub),
+            HirKind::Concat(items) | HirKind::Alternation(items) => items.iter().all(plain),
+            HirKind::Empty => false,
+        }
+    }
+    let Some(body) = pattern.strip_prefix("(?s)") else {
+        return false;
+    };
+    let bytes = body.as_bytes();
+    let mut escaped = false;
+    let mut quantified = false;
+    for (index, &byte) in bytes.iter().enumerate() {
+        if escaped {
+            escaped = false;
+            quantified = false;
+            if byte.is_ascii_alphanumeric()
+                && !matches!(byte, b'p' | b'x' | b't' | b'n' | b'r' | b'f')
+            {
+                return false;
+            }
+            continue;
+        }
+        let quantifier = matches!(byte, b'*' | b'+' | b'?');
+        if quantifier && (quantified || index == 0 || bytes[index - 1] == b'(') {
+            return false;
+        }
+        quantified = quantifier;
+        escaped = byte == b'\\';
+    }
+    body.len() <= SURE_PATTERN && plain(hir)
+}
+
+/// `hir` with every class cut down to ASCII, which matches the same spans and groups in ASCII
+/// text. The Unicode tables behind a class such as `[[:alnum:]]` make up nearly all of what
+/// compiling a pattern costs.
+fn ascii_only(hir: &regex_syntax::hir::Hir) -> regex_syntax::hir::Hir {
+    use regex_syntax::hir::{
+        Capture, Class, ClassUnicode, ClassUnicodeRange, Hir, HirKind, Look, Repetition,
+    };
+    match hir.kind() {
+        HirKind::Class(Class::Unicode(class)) => Hir::class(Class::Unicode(ClassUnicode::new(
+            class
+                .iter()
+                .take_while(|range| range.start().is_ascii())
+                .map(|range| ClassUnicodeRange::new(range.start(), range.end().min('\x7F'))),
+        ))),
+        HirKind::Look(look) => Hir::look(match look {
+            Look::WordUnicode => Look::WordAscii,
+            Look::WordUnicodeNegate => Look::WordAsciiNegate,
+            Look::WordStartUnicode => Look::WordStartAscii,
+            Look::WordEndUnicode => Look::WordEndAscii,
+            Look::WordStartHalfUnicode => Look::WordStartHalfAscii,
+            Look::WordEndHalfUnicode => Look::WordEndHalfAscii,
+            &other => other,
+        }),
+        HirKind::Repetition(repetition) => Hir::repetition(Repetition {
+            sub: Box::new(ascii_only(&repetition.sub)),
+            ..repetition.clone()
+        }),
+        HirKind::Capture(capture) => Hir::capture(Capture {
+            sub: Box::new(ascii_only(&capture.sub)),
+            ..capture.clone()
+        }),
+        HirKind::Concat(items) => Hir::concat(items.iter().map(ascii_only).collect()),
+        HirKind::Alternation(items) => Hir::alternation(items.iter().map(ascii_only).collect()),
+        HirKind::Empty | HirKind::Literal(_) | HirKind::Class(Class::Bytes(_)) => hir.clone(),
+    }
+}
+
+/// The longest text [`LazyAutomata::get`] checks for being ASCII. A scan such as `gsub`'s asks
+/// again for every match, so checking a long text each time would cost its length squared.
+const ASCII_CHECK: usize = 256;
+
 /// The `first` and `longest` automata of [`Matcher::Automaton`], built from the translated
 /// pattern the first time a search needs them.
 struct LazyAutomata {
-    /// The translated pattern, which `first` and `longest` compile.
-    pattern: String,
+    /// The translated pattern as the engine parses it, or `None` when it cannot.
+    hir: Option<regex_syntax::hir::Hir>,
     /// The pattern as written, which the tagged automaton compiles.
     original: Box<str>,
     ignore_case: bool,
@@ -4088,6 +4217,8 @@ struct LazyAutomata {
     /// As in [`Translation`]; such a pattern never takes `first`'s groups.
     zero_repeated_group: bool,
     built: OnceCell<Option<Automata>>,
+    /// The automata for short ASCII text ([`ascii_only`]), which are far cheaper to build.
+    ascii: OnceCell<Option<Automata>>,
     tagged: OnceCell<Option<Tnfa>>,
 }
 
@@ -4100,33 +4231,45 @@ struct Automata {
 }
 
 impl LazyAutomata {
-    /// The automata, or `None` when the engine cannot build them for this pattern.
-    fn get(&self) -> Option<&Automata> {
-        self.built
-            .get_or_init(|| {
-                // The full DFA is built eagerly for every small pattern and was most of what
-                // compiling one cost, about a third of a millisecond, while the lazy DFA it would
-                // replace searches R's typically short strings about as fast.
-                let build = |kind: MatchKind| {
-                    meta::Regex::builder()
-                        .configure(meta::Regex::config().match_kind(kind).dfa(false))
-                        .syntax(syntax::Config::new().case_insensitive(self.ignore_case))
-                        .build(&self.pattern)
-                        .ok()
-                };
-                let greedy_groups = regex_syntax::ParserBuilder::new()
-                    .case_insensitive(self.ignore_case)
-                    .build()
-                    .parse(&self.pattern)
-                    .is_ok_and(|hir| greedy_single_width(&hir))
-                    && !self.zero_repeated_group;
-                Some(Automata {
-                    first: build(MatchKind::LeftmostFirst)?,
-                    longest: build(MatchKind::All)?,
-                    greedy_groups,
-                })
+    /// The automata to search `text` with, or `None` when the engine cannot build them for this
+    /// pattern.
+    fn get(&self, text: &str) -> Option<&Automata> {
+        if let Some(built) = self.built.get() {
+            return built.as_ref();
+        }
+        if text.len() <= ASCII_CHECK
+            && text.is_ascii()
+            && let Some(automata) = self.ascii.get_or_init(|| {
+                let hir = self.hir.as_ref()?;
+                let ascii = ascii_only(hir);
+                (ascii.properties().explicit_captures_len()
+                    == hir.properties().explicit_captures_len())
+                .then(|| self.build(&ascii))?
             })
+        {
+            return Some(automata);
+        }
+        self.built
+            .get_or_init(|| self.build(self.hir.as_ref()?))
             .as_ref()
+    }
+
+    fn build(&self, hir: &regex_syntax::hir::Hir) -> Option<Automata> {
+        // The full DFA is built eagerly for every small pattern and was most of what
+        // compiling one cost, about a third of a millisecond, while the lazy DFA it would
+        // replace searches R's typically short strings about as fast.
+        let build = |kind: MatchKind| {
+            meta::Regex::builder()
+                .configure(meta::Regex::config().match_kind(kind).dfa(false))
+                .build_from_hir(hir)
+                .ok()
+        };
+        Some(Automata {
+            first: build(MatchKind::LeftmostFirst)?,
+            longest: build(MatchKind::All)?,
+            greedy_groups: !self.zero_repeated_group
+                && self.hir.as_ref().is_some_and(greedy_single_width),
+        })
     }
 
     /// TRE's tagged automaton, or `None` for a pattern it does not model.
@@ -4262,44 +4405,60 @@ impl Matcher {
             remember(key, &matcher);
             return Ok(matcher);
         }
+        let hir = translated
+            .problem
+            .is_none()
+            .then(|| {
+                regex_syntax::ParserBuilder::new()
+                    .case_insensitive(options.ignore_case)
+                    .build()
+                    .parse(&translated.pattern)
+                    .ok()
+            })
+            .flatten();
+        let sure = hir
+            .as_ref()
+            .is_some_and(|hir| surely_compiles(&translated.pattern, hir));
         let build = |longest: bool| {
             if let Some(problem) = translated.problem {
                 return Err(problem.to_owned());
             }
-            let mut builder = RegexBuilder::new(&translated.pattern);
-            builder.case_insensitive(options.ignore_case);
-            // The step budget counts over a whole scan, so the default of a million fails a
-            // plain `\s+` on a megabyte of text that TRE scans without complaint.
-            builder.backtrack_limit(usize::MAX);
-            if longest {
-                builder.leftmost_longest(true);
-            }
-            builder.build().map_err(|failure| failure.to_string())
+            build_backtracker(&translated.pattern, options.ignore_case, longest)
+                .map_err(|failure| failure.to_string())
         };
         // POSIX picks the longest of the matches that start leftmost. The engine cannot do that
         // for every pattern (lazy quantifiers, for one), and those fall back to PCRE's rule.
-        let (compiled, longest) = match build(true) {
-            Ok(regex) => (Ok(regex), true),
-            Err(_) => (build(false), false),
+        let (compiled, longest) = if sure {
+            (Ok(None), true)
+        } else {
+            match build(true) {
+                Ok(regex) => (Ok(Some(regex)), true),
+                Err(_) => (build(false).map(Some), false),
+            }
         };
         let matcher = match compiled {
             Ok(regex) if longest || translated.repeats_minimally => Matcher::Automaton {
                 automata: Rc::new(LazyAutomata {
-                    pattern: translated.pattern,
+                    hir,
                     original: pattern.into(),
                     ignore_case: options.ignore_case,
                     groups: translated.group_count,
                     zero_repeated_group: translated.zero_repeated_group,
                     built: OnceCell::new(),
+                    ascii: OnceCell::new(),
                     tagged: OnceCell::new(),
                 }),
-                regex: Rc::new(regex),
+                regex: Rc::new(Backtracker {
+                    pattern: translated.pattern,
+                    ignore_case: options.ignore_case,
+                    built: regex.map_or_else(OnceCell::new, OnceCell::from),
+                }),
                 shortest: translated.minimal,
                 minimal: translated.repeats_minimally,
                 fresh_start: translated.fresh_start,
             },
             Ok(regex) => Matcher::Pattern {
-                regex: Rc::new(regex),
+                regex: Rc::new(regex.expect("only a pattern of an automaton is built later")),
                 fresh_start: translated.fresh_start,
             },
             Err(reason) => return Err(failure(reason)),
@@ -4330,8 +4489,9 @@ impl Matcher {
                 minimal,
                 ..
             } => {
-                let Some(Automata { first, longest, .. }) = automata.get() else {
+                let Some(Automata { first, longest, .. }) = automata.get(text) else {
                     return regex
+                        .get()?
                         .find_from_pos(text, from)
                         .map(|found| found.map(|found| (found.start(), found.end())))
                         .map_err(matching_error);
@@ -4383,14 +4543,14 @@ impl Matcher {
                     first,
                     longest,
                     greedy_groups: true,
-                }) = automata.get()
+                }) = automata.get(text)
                     && let Some(groups) = greedy_captures(first, longest, text, from) =>
             {
                 Ok(groups)
             }
             Matcher::Automaton {
                 regex, automata, ..
-            } if let Some(Automata { first, .. }) = automata.get()
+            } if let Some(Automata { first, .. }) = automata.get(text)
                 && let Some(tagged) = automata.tagged() =>
             {
                 let Some(found) = first.search(&Input::new(text).range(from..)) else {
@@ -4398,7 +4558,7 @@ impl Matcher {
                 };
                 match tre::search(tagged, text, found.start()) {
                     Some(groups) => Ok(Some(groups)),
-                    None => backtracked_captures(regex, automata.groups + 1, text, from),
+                    None => backtracked_captures(regex.get()?, automata.groups + 1, text, from),
                 }
             }
             Matcher::Pattern { regex, .. } => {
@@ -4406,7 +4566,7 @@ impl Matcher {
             }
             Matcher::Automaton {
                 regex, automata, ..
-            } => backtracked_captures(regex, automata.groups + 1, text, from),
+            } => backtracked_captures(regex.get()?, automata.groups + 1, text, from),
             Matcher::Perl(regex) => regex.captures_at(text, from).map_err(perl_matching_error),
         }
     }
@@ -5430,4 +5590,143 @@ fn next_boundary(text: &str, index: usize) -> usize {
     text.get(index..)
         .and_then(|rest| rest.chars().next())
         .map_or(index + 1, |character| index + character.len_utf8())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Random patterns built of the pieces POSIX patterns are made of.
+    fn random_patterns(count: usize) -> Vec<String> {
+        const PIECES: &[&str] = &[
+            "a",
+            "b",
+            "é",
+            ".",
+            "[[:alnum:]]",
+            "[[:space:]]",
+            "[^[:alpha:]]",
+            "[a-cé]",
+            "\\w",
+            "\\W",
+            "\\s",
+            "\\d",
+            "\\b",
+            "\\<",
+            "\\>",
+            "\\B",
+            "\\.",
+            "(",
+            "(",
+            ")",
+            ")",
+            "|",
+            "*",
+            "+",
+            "?",
+            "{2}",
+            "{1,2}",
+            "{0}",
+            "^",
+            "$",
+            "*?",
+            "(?:",
+            "(?i)",
+            "\\1",
+            "\\x41",
+            " ",
+        ];
+        let mut state = 0x9E37_79B9_7F4A_7C15u64;
+        let mut next = |bound: usize| {
+            state ^= state << 13;
+            state ^= state >> 7;
+            state ^= state << 17;
+            (state % bound as u64) as usize
+        };
+        (0..count)
+            .map(|_| {
+                (0..1 + next(8))
+                    .map(|_| PIECES[next(PIECES.len())])
+                    .collect()
+            })
+            .collect()
+    }
+
+    const TEXTS: &[&str] = &[
+        "", "a", "b", "ab", "aab", "abab", "a b", " a", "b ", "a.b", "A", "aA1 b", "1", "a\nb",
+        "ba ab", "  ", "_a", "x y z", "aaaa", "cab\tb",
+    ];
+
+    #[test]
+    fn ascii_automata_match_as_the_full_ones() {
+        let mut compared = 0;
+        for pattern in random_patterns(4000) {
+            let translated = translate(&pattern);
+            if translated.problem.is_some() {
+                continue;
+            }
+            for ignore_case in [false, true] {
+                let Ok(hir) = regex_syntax::ParserBuilder::new()
+                    .case_insensitive(ignore_case)
+                    .build()
+                    .parse(&translated.pattern)
+                else {
+                    continue;
+                };
+                let ascii = ascii_only(&hir);
+                for kind in [MatchKind::LeftmostFirst, MatchKind::All] {
+                    let build = |hir| {
+                        meta::Regex::builder()
+                            .configure(meta::Regex::config().match_kind(kind).dfa(false))
+                            .build_from_hir(hir)
+                            .unwrap()
+                    };
+                    let (full, cut) = (build(&hir), build(&ascii));
+                    for text in TEXTS {
+                        for from in 0..=text.len() {
+                            let mut expected = full.create_captures();
+                            full.search_captures(&Input::new(text).range(from..), &mut expected);
+                            let mut found = cut.create_captures();
+                            cut.search_captures(&Input::new(text).range(from..), &mut found);
+                            let spans = |captures: &regex_automata::util::captures::Captures| {
+                                (0..captures.group_len())
+                                    .map(|group| captures.get_group(group))
+                                    .collect::<Vec<_>>()
+                            };
+                            assert_eq!(
+                                spans(&expected),
+                                spans(&found),
+                                "{pattern:?} on {text:?} from {from}"
+                            );
+                            compared += 1;
+                        }
+                    }
+                }
+            }
+        }
+        assert!(compared > 100_000, "only {compared} searches compared");
+    }
+
+    #[test]
+    fn a_pattern_that_surely_compiles_does() {
+        let mut sure = 0;
+        for pattern in random_patterns(20_000) {
+            let translated = translate(&pattern);
+            for ignore_case in [false, true] {
+                let hir = regex_syntax::ParserBuilder::new()
+                    .case_insensitive(ignore_case)
+                    .build()
+                    .parse(&translated.pattern);
+                if let Ok(hir) = hir
+                    && translated.problem.is_none()
+                    && surely_compiles(&translated.pattern, &hir)
+                {
+                    sure += 1;
+                    let built = build_backtracker(&translated.pattern, ignore_case, true);
+                    assert!(built.is_ok(), "{pattern:?}: {:?}", built.err());
+                }
+            }
+        }
+        assert!(sure > 1000, "only {sure} patterns were sure to compile");
+    }
 }

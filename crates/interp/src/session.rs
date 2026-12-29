@@ -155,12 +155,13 @@ unsafe fn start_from_image(
     user_profile: Option<String>,
     locale_failures: &[&str],
 ) -> R<()> {
+    let profile = format!("{home}/library/base/R/Rprofile");
     // The image was written by a start that had locked them.
-    lock_base(false)?;
+    unlock_base_for(&profile)?;
     mark_base_closures()?;
     crate::envir::clear_options()?;
     define_process_variables()?;
-    source_file(&format!("{home}/library/base/R/Rprofile"), base_env())?;
+    source_file(&profile, base_env())?;
     // The profile attaches a new `Autoloads` at position 2, in front of the default packages;
     // the image's own sits behind them, where the slow start put it.
     eval_text(
@@ -346,12 +347,51 @@ unsafe fn lock_base(lock: bool) -> R<()> {
     let open = [values::install(".Device")?, values::install(".Devices")?];
     for symbol in heap.bound_symbols(base_env()) {
         if let Some(cell) = heap.frame_cell(base_env(), symbol) {
-            cell.set_gp_bits(gp::BINDING_LOCKED, lock && !open.contains(&symbol));
+            set_binding_lock(cell, lock && !open.contains(&symbol));
         }
     }
     let known = heap.known();
     for environment in [known.base_env, known.base_namespace] {
         environment.set_gp_bits(gp::FRAME_LOCKED, lock);
+    }
+    Ok(())
+}
+
+/// Locks or unlocks the binding `cell`. A cell that already is as asked is not written, because a
+/// write to a page of the start-up image makes the process copy it.
+unsafe fn set_binding_lock(cell: Sexp, lock: bool) {
+    if cell.has_gp(gp::BINDING_LOCKED) != lock {
+        cell.set_gp_bits(gp::BINDING_LOCKED, lock);
+    }
+}
+
+/// Unlocks base, as `lock_base(false)` does, for the steps of a start from the image that define
+/// variables in it: [`define_process_variables`] and base's own profile, the file at `profile`.
+/// Only the bindings those can name are unlocked, which are the words in the profile's text,
+/// because unlocking all of them copies a quarter of the image. A profile that quotes a name with
+/// backquotes may use one that is no word, so it gets all of them.
+unsafe fn unlock_base_for(profile: &str) -> R<()> {
+    let text = std::fs::read(profile).unwrap_or_default();
+    if text.contains(&b'`') {
+        return lock_base(false);
+    }
+    let mut names: rustc_hash::FxHashSet<&[u8]> = text
+        .split(|&byte| {
+            !(byte.is_ascii_alphanumeric() || matches!(byte, b'.' | b'_') || !byte.is_ascii())
+        })
+        .collect();
+    names.extend([&b".Machine"[..], b".Platform", b".Options"]);
+    let heap = crate::heap();
+    for symbol in heap.bound_symbols(base_env()) {
+        if names.contains(values::symbol_name(symbol).as_bytes())
+            && let Some(cell) = heap.frame_cell(base_env(), symbol)
+        {
+            set_binding_lock(cell, false);
+        }
+    }
+    let known = heap.known();
+    for environment in [known.base_env, known.base_namespace] {
+        environment.set_gp_bits(gp::FRAME_LOCKED, false);
     }
     Ok(())
 }
