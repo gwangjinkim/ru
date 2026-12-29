@@ -20,6 +20,7 @@ use {
         conditions, handles,
         long_double::{self, LongDouble},
         system::r_at_least,
+        threads,
         unwind::R,
         values,
         vector_math::{self, Rounding},
@@ -293,8 +294,9 @@ pub unsafe fn unary(
     // costs more than the one value.
     if count == 1 && kind == SexpType::Real {
         let value = arith::real_at(operand, 0);
-        let result = if is_na_real(value) {
-            NA_REAL
+        // An NA keeps every bit, as in GNU R, whose loops leave a NaN alone.
+        let result = if is_na_real(value) && function != Math::Abs {
+            value
         } else {
             arith::math_value(function, value)
         };
@@ -633,16 +635,26 @@ pub unsafe fn fused(
         return Ok(None);
     }
 
-    let leaf_view = |leaf: usize, start: usize, length: usize| {
-        let value = leaves[leaf];
-        let range = if values::length(value) == 1 {
-            0..1
-        } else {
-            start..start + length
+    // Each leaf's elements, read here because a compact sequence expands into a new vector the
+    // first time something asks for them, which only the main thread may do.
+    let mut leaf_values = [View::Integers(&[]); MAX_NODES];
+    for (values, &leaf) in leaf_values.iter_mut().zip(leaves) {
+        *values = match leaf.kind() {
+            SexpType::Real => View::Doubles(values::reals(leaf)),
+            _ => View::Integers(values::ints(leaf)),
         };
-        match value.kind() {
-            SexpType::Real => View::Doubles(&values::reals(value)[range]),
-            _ => View::Integers(&values::ints(value)[range]),
+    }
+    let leaf_view = |leaf: usize, start: usize, length: usize| {
+        let range = |count: usize| {
+            if count == 1 {
+                0..1
+            } else {
+                start..start + length
+            }
+        };
+        match leaf_values[leaf] {
+            View::Doubles(values) => View::Doubles(&values[range(values.len())]),
+            View::Integers(values) => View::Integers(&values[range(values.len())]),
         }
     };
 
@@ -716,20 +728,68 @@ pub unsafe fn fused(
         scratch.reals.resize(needed, 0.0);
         scratch.integers.resize(needed, 0);
     }
-    let outcome = chunks(
-        nodes,
-        &elements,
-        &scalar,
-        &slots,
-        &scalar_reals,
-        &scalar_integers,
-        leaf_view,
-        result,
-        aliased,
-        reduction,
-        count,
-        &mut scratch,
-    );
+    let costly = nodes
+        .iter()
+        .any(|node| matches!(node, Node::Math(..) | Node::Binary(Arith::Power, ..)));
+    let smallest = smallest(true, !costly);
+    let run = |range: std::ops::Range<usize>,
+               output: Option<Output<'_>>,
+               reduction: Option<Reduction>,
+               scratch: &mut Scratch| {
+        // SAFETY: the leaves stay as they are until every thread has returned, but for the
+        // elements the thread itself overwrites, which it reads first.
+        unsafe {
+            chunks(
+                nodes,
+                &elements,
+                &scalar,
+                &slots,
+                &scalar_reals,
+                &scalar_integers,
+                leaf_view,
+                output,
+                aliased,
+                reduction,
+                range,
+                scratch,
+            )
+        }
+    };
+    let own = || Scratch {
+        reals: vec![0.0; needed],
+        integers: vec![0; needed],
+    };
+    let outcome = if count < smallest || threads::available() == 1 {
+        let output = result.map(|result| match elements[root] {
+            Element::Double => Output::Doubles(values::reals_mut(result)),
+            _ => Output::Integers(values::ints_mut(result)),
+        });
+        run(0..count, output, reduction, &mut scratch)
+    } else {
+        match (result, reduction, elements[root]) {
+            (Some(result), _, Element::Double) => {
+                let declined =
+                    threads::split(values::reals_mut(result), smallest, |start, output| {
+                        let range = start..start + output.len();
+                        run(range, Some(Output::Doubles(output)), None, &mut own()).is_none()
+                    });
+                (!declined).then_some(Total::Logical(0))
+            }
+            (Some(result), ..) => {
+                let declined =
+                    threads::split(values::ints_mut(result), smallest, |start, output| {
+                        let range = start..start + output.len();
+                        run(range, Some(Output::Integers(output)), None, &mut own()).is_none()
+                    });
+                (!declined).then_some(Total::Logical(0))
+            }
+            (None, Some(Reduction::Sum), Element::Double) => ordered_sum(count, |range, output| {
+                let mut scratch = own();
+                run(range, Some(Output::Doubles(output)), None, &mut scratch).is_some()
+            }),
+            _ => run(0..count, None, reduction, &mut scratch),
+        }
+    };
     SCRATCH.set(scratch);
     let Some(total) = outcome else {
         return Ok(None);
@@ -778,6 +838,86 @@ enum Output<'a> {
     Integers(&'a mut [i32]),
 }
 
+/// The sum of `count` doubles that `fill` computes a block at a time on every core, added in
+/// order in long double by this thread alone, so it rounds as one loop does. `None` when `fill`
+/// declines a block, or when the total is not finite.
+fn ordered_sum(
+    count: usize,
+    fill: impl Fn(std::ops::Range<usize>, &mut [f64]) -> bool + Sync,
+) -> Option<Total> {
+    use std::sync::{
+        Mutex,
+        atomic::{AtomicBool, AtomicUsize, Ordering::*},
+    };
+    const BLOCK: usize = 16 * CHUNK;
+    let threads = threads::available();
+    let blocks = count.div_ceil(BLOCK);
+    // Each buffer serves every `buffers.len()`-th block. `ready` counts the blocks it held.
+    let buffers: Vec<(Mutex<Vec<f64>>, AtomicUsize)> = (0..threads * 4)
+        .map(|_| (Mutex::new(vec![0.0; BLOCK]), AtomicUsize::new(0)))
+        .collect();
+    let (next, added) = (AtomicUsize::new(0), AtomicUsize::new(0));
+    let declined = AtomicBool::new(false);
+    let total = Mutex::new(LongDouble::ZERO);
+    let main = std::thread::current().id();
+    let range = |block: usize| block * BLOCK..count.min((block + 1) * BLOCK);
+    // Computes one more block if a buffer is free for it.
+    let compute = || {
+        let block = next.load(Relaxed);
+        if block >= blocks || block >= added.load(Acquire) + buffers.len() {
+            return false;
+        }
+        if next
+            .compare_exchange(block, block + 1, Relaxed, Relaxed)
+            .is_ok()
+        {
+            let (buffer, ready) = &buffers[block % buffers.len()];
+            if let Ok(mut buffer) = buffer.lock()
+                && !fill(range(block), &mut buffer[..range(block).len()])
+            {
+                declined.store(true, Relaxed);
+            }
+            ready.store(block + 1, Release);
+        }
+        true
+    };
+    threads::on_each(threads, || {
+        if std::thread::current().id() != main {
+            while next.load(Relaxed) < blocks && !declined.load(Relaxed) {
+                if !compute() {
+                    std::hint::spin_loop();
+                }
+            }
+            return;
+        }
+        let mut sum = LongDouble::ZERO;
+        for block in 0..blocks {
+            let (buffer, ready) = &buffers[block % buffers.len()];
+            while ready.load(Acquire) != block + 1 {
+                if !compute() {
+                    std::hint::spin_loop();
+                }
+                if declined.load(Relaxed) {
+                    return;
+                }
+            }
+            if let Ok(buffer) = buffer.lock() {
+                sum = long_double::add_all(sum, &buffer[..range(block).len()]);
+            }
+            added.store(block + 1, Release);
+        }
+        if let Ok(mut total) = total.lock() {
+            *total = sum;
+        }
+    });
+    if declined.into_inner() {
+        return None;
+    }
+    // GNU R adds each argument's long double total to a double zero.
+    let total = total.into_inner().ok()?.finite()?;
+    Some(Total::Double(0.0 + total.to_f64()))
+}
+
 /// Runs the vector nodes of a fused tree chunk by chunk, into `result` or into the root's
 /// reduction. `None` when a result would warn.
 #[allow(clippy::too_many_arguments)]
@@ -789,10 +929,10 @@ unsafe fn chunks<'a>(
     scalar_reals: &[[f64; 1]; MAX_NODES],
     scalar_integers: &[[i32; 1]; MAX_NODES],
     leaf_view: impl Fn(usize, usize, usize) -> View<'a>,
-    result: Option<Sexp>,
+    mut result: Option<Output<'_>>,
     aliased: bool,
     reduction: Option<Reduction>,
-    count: usize,
+    range: std::ops::Range<usize>,
     scratch: &mut Scratch,
 ) -> Option<Total> {
     let root = nodes.len() - 1;
@@ -810,9 +950,11 @@ unsafe fn chunks<'a>(
     let mut missing = false;
     // A chunk that settles `any` or `all` while later chunks may still warn.
     let mut settled = false;
-    let mut start = 0;
-    while start < count {
-        let length = CHUNK.min(count - start);
+    // `result` holds the elements of `range` alone.
+    let from = range.start;
+    let mut start = range.start;
+    while start < range.end {
+        let length = CHUNK.min(range.end - start);
         for (index, node) in nodes.iter().enumerate() {
             if scalar[index] || matches!(node, Node::Leaf(_)) {
                 continue;
@@ -831,12 +973,12 @@ unsafe fn chunks<'a>(
                 }
                 _ => View::Integers(&integer_done[slots[input] * CHUNK..][..length]),
             };
-            let output = match (index == root && !aliased, result) {
-                (true, Some(result)) if elements[index] == Element::Double => {
-                    Output::Doubles(&mut values::reals_mut(result)[start..start + length])
+            let output = match (index == root && !aliased, &mut result) {
+                (true, Some(Output::Doubles(result))) => {
+                    Output::Doubles(&mut result[start - from..][..length])
                 }
-                (true, Some(result)) => {
-                    Output::Integers(&mut values::ints_mut(result)[start..start + length])
+                (true, Some(Output::Integers(result))) => {
+                    Output::Integers(&mut result[start - from..][..length])
                 }
                 _ if elements[index] == Element::Double => {
                     Output::Doubles(&mut real_rest[..length])
@@ -860,14 +1002,13 @@ unsafe fn chunks<'a>(
                 return None;
             }
         }
-        if aliased && let Some(result) = result {
+        if aliased && let Some(result) = &mut result {
             let at = slots[root] * CHUNK;
-            if elements[root] == Element::Double {
-                values::reals_mut(result)[start..start + length]
-                    .copy_from_slice(&scratch.reals[at..at + length]);
-            } else {
-                values::ints_mut(result)[start..start + length]
-                    .copy_from_slice(&scratch.integers[at..at + length]);
+            match result {
+                Output::Doubles(result) => result[start - from..][..length]
+                    .copy_from_slice(&scratch.reals[at..at + length]),
+                Output::Integers(result) => result[start - from..][..length]
+                    .copy_from_slice(&scratch.integers[at..at + length]),
             }
         }
         if let Some(reduction) = reduction {
@@ -1001,6 +1142,58 @@ fn apply<'a>(node: Node, view: impl Fn(usize) -> View<'a>, output: Output<'_>) -
     }
 }
 
+/// The part of an operand that stands beside `count` output elements from `start` on, or `None`
+/// for an operand the output recycles, whose loop stays whole.
+fn reals_part(operand: Reals<'_>, start: usize, count: usize) -> Option<Reals<'_>> {
+    Some(match operand {
+        Reals::Doubles(values) => match values {
+            [_] => operand,
+            _ => Reals::Doubles(values.get(start..start + count)?),
+        },
+        Reals::Integers(values) => match values {
+            [_] => operand,
+            _ => Reals::Integers(values.get(start..start + count)?),
+        },
+        Reals::Scalar(_) => operand,
+        Reals::Sequence(sequence) if sequence.length >= start + count => {
+            Reals::Sequence(Reader::<()>::skip(sequence, start))
+        }
+        Reals::Sequence(_) => return None,
+    })
+}
+
+fn integers_part(operand: Integers<'_>, start: usize, count: usize) -> Option<Integers<'_>> {
+    Some(match operand {
+        Integers::Values(values) => match values {
+            [_] => operand,
+            _ => Integers::Values(values.get(start..start + count)?),
+        },
+        Integers::Scalar(_) => operand,
+        Integers::Sequence(sequence) if sequence.length >= start + count => {
+            Integers::Sequence(Reader::<()>::skip(sequence, start))
+        }
+        Integers::Sequence(_) => return None,
+    })
+}
+
+/// Whether both operands can be cut where the output is.
+macro_rules! cuts {
+    ($part:ident, $count:expr, $left:expr, $right:expr) => {
+        $left.is_none_or(|left| $part(left, 0, $count).is_some())
+            && $right.is_none_or(|right| $part(right, 0, $count).is_some())
+    };
+}
+
+/// The fewest elements worth splitting over threads, or no number of them for operands that
+/// cannot be cut.
+fn smallest(cuts: bool, cheap: bool) -> usize {
+    match (cuts, cheap) {
+        (false, _) => usize::MAX,
+        (true, true) => threads::cheap(),
+        (true, false) => threads::costly(),
+    }
+}
+
 // Macros that pick each operand's reader, defined before the kernels that use them.
 
 /// Binds `$reader` to the reader for a numeric operand read as doubles, `None` being the
@@ -1128,7 +1321,19 @@ pub fn real_arithmetic(
     right: Option<Reals<'_>>,
     output: &mut [f64],
 ) {
-    real_operation(op, left, right, output);
+    let cheap = matches!(op, Op::Add | Op::Subtract | Op::Multiply | Op::Divide)
+        || matches!(right.map(real_input), Some(Reals::Scalar(exponent)) if exponent == 2.0);
+    let smallest = smallest(cuts!(reals_part, output.len(), left, right), cheap);
+    if output.len() < smallest || output.is_empty() {
+        return real_operation(op, left, right, output);
+    }
+    threads::split(output, smallest, |start, output| {
+        let count = output.len();
+        let left = left.and_then(|left| reals_part(left, start, count));
+        let right = right.and_then(|right| reals_part(right, start, count));
+        real_operation(op, left, right, output);
+        false
+    });
 }
 
 /// `left op right` element by element into `output` for `+`, `-`, `*`, `/` and `^`, as complex
@@ -1235,11 +1440,44 @@ pub fn integer_arithmetic(
     right: Option<Integers<'_>>,
     output: &mut [i32],
 ) -> bool {
-    integer_operation(op, left, right, output)
+    let smallest = smallest(cuts!(integers_part, output.len(), left, right), true);
+    if output.len() < smallest || output.is_empty() {
+        return integer_operation(op, left, right, output);
+    }
+    threads::split(output, smallest, |start, output| {
+        let count = output.len();
+        let left = left.and_then(|left| integers_part(left, start, count));
+        let right = right.and_then(|right| integers_part(right, start, count));
+        integer_operation(op, left, right, output)
+    })
 }
 
 /// Compares two numeric operands as doubles, `NA` wherever either side is NaN.
 pub fn compare_reals(
+    comparison: Comparison,
+    left: Reals<'_>,
+    right: Reals<'_>,
+    output: &mut [i32],
+) {
+    let smallest = smallest(
+        cuts!(reals_part, output.len(), Some(left), Some(right)),
+        true,
+    );
+    if output.len() < smallest || output.is_empty() {
+        return compare_reals_part(comparison, left, right, output);
+    }
+    threads::split(output, smallest, |start, output| {
+        if let (Some(left), Some(right)) = (
+            reals_part(left, start, output.len()),
+            reals_part(right, start, output.len()),
+        ) {
+            compare_reals_part(comparison, left, right, output);
+        }
+        false
+    });
+}
+
+fn compare_reals_part(
     comparison: Comparison,
     left: Reals<'_>,
     right: Reals<'_>,
@@ -1279,6 +1517,25 @@ pub fn compare_integers(
     right: Option<Integers<'_>>,
     output: &mut [i32],
 ) {
+    let smallest = smallest(cuts!(integers_part, output.len(), left, right), true);
+    if output.len() < smallest || output.is_empty() {
+        return compare_integers_part(comparison, left, right, output);
+    }
+    threads::split(output, smallest, |start, output| {
+        let count = output.len();
+        let left = left.and_then(|left| integers_part(left, start, count));
+        let right = right.and_then(|right| integers_part(right, start, count));
+        compare_integers_part(comparison, left, right, output);
+        false
+    });
+}
+
+fn compare_integers_part(
+    comparison: Comparison,
+    left: Option<Integers<'_>>,
+    right: Option<Integers<'_>>,
+    output: &mut [i32],
+) {
     macro_rules! compare {
         ($holds:expr) => {
             integer_reader!(left, |x| integer_reader!(right, |y| map2(
@@ -1313,7 +1570,17 @@ pub fn logic(
     right: Option<Integers<'_>>,
     output: &mut [i32],
 ) {
-    logic_operation(is_and, left, right, output);
+    let smallest = smallest(cuts!(integers_part, output.len(), left, right), true);
+    if output.len() < smallest || output.is_empty() {
+        return logic_operation(is_and, left, right, output);
+    }
+    threads::split(output, smallest, |start, output| {
+        let count = output.len();
+        let left = left.and_then(|left| integers_part(left, start, count));
+        let right = right.and_then(|right| integers_part(right, start, count));
+        logic_operation(is_and, left, right, output);
+        false
+    });
 }
 
 /// `!` on logicals; with `source` `None`, `output` holds the operand on entry.
@@ -1346,13 +1613,46 @@ pub fn negate_reals(source: Option<&[f64]>, output: &mut [f64]) {
 /// `output` holds the operand on entry. Returns whether a NaN came out of a value that was not
 /// NaN, which R warns about.
 pub fn math(function: Math, source: Option<Reals<'_>>, output: &mut [f64]) -> bool {
+    let cheap = matches!(
+        function,
+        Math::Abs | Math::Sqrt | Math::Floor | Math::Ceiling | Math::Trunc | Math::Sign
+    );
+    // R's own gamma functions may warn from inside, which only the main thread can do.
+    let pure = !matches!(
+        function,
+        Math::Gamma | Math::Lgamma | Math::Digamma | Math::Trigamma
+    );
+    let whole = None::<Reals<'_>>;
+    let smallest = smallest(
+        pure && cuts!(reals_part, output.len(), source, whole),
+        cheap,
+    );
+    if output.len() < smallest || output.is_empty() {
+        return math_part(function, source, output);
+    }
+    threads::split(output, smallest, |start, output| {
+        let source = source.and_then(|operand| reals_part(operand, start, output.len()));
+        math_part(function, source, output)
+    })
+}
+
+fn math_part(function: Math, source: Option<Reals<'_>>, output: &mut [f64]) -> bool {
     // The common functions get their own loop, so the loop calls no function it cannot
     // vectorize.
     match function {
         Math::Floor => round_lanes(Rounding::Floor, source, output, vector_math::floor),
         Math::Ceiling => round_lanes(Rounding::Ceiling, source, output, vector_math::ceiling),
         Math::Trunc => round_lanes(Rounding::Truncate, source, output, vector_math::truncate),
-        Math::Abs => math_lanes(source, output, f64::abs),
+        // Clears the sign of a NaN too.
+        Math::Abs => {
+            real_reader!(source, |x| map2(
+                x,
+                Constant(()),
+                output,
+                |value: f64, _| value.abs()
+            ));
+            false
+        }
         Math::Sqrt => math_lanes(source, output, f64::sqrt),
         Math::Exp => {
             if let Some(produced_nan) = vector_lanes(vector_math::exp, source, output, f64::exp) {
@@ -1379,6 +1679,50 @@ pub fn math(function: Math, source: Option<Reals<'_>>, output: &mut [f64]) -> bo
             )
         }
     }
+}
+
+/// `yes` where `flags` is true, `no` where it is false and `missing` where it is NA. Each branch
+/// has one element or as many as `flags`.
+pub fn choose<T: Copy + Send + Sync>(
+    flags: &[i32],
+    yes: &[T],
+    no: &[T],
+    missing: T,
+    output: &mut [std::mem::MaybeUninit<T>],
+) {
+    fn select<T: Copy, L: Reader<(), Item = T>, R: Reader<(), Item = T>>(
+        flags: &[i32],
+        yes: L,
+        no: R,
+        missing: T,
+        output: &mut [std::mem::MaybeUninit<T>],
+    ) {
+        let count = output.len();
+        let (flags, yes, no) = (&flags[..count], yes.cut(count), no.cut(count));
+        for index in 0..count {
+            let flag = flags[index];
+            let (yes, no) = (yes.read(index, ()), no.read(index, ()));
+            let value = if flag != 0 { yes } else { no };
+            output[index].write(if flag == NA_LOGICAL { missing } else { value });
+        }
+    }
+    threads::split(output, threads::cheap(), |start, output| {
+        let flags = &flags[start..];
+        match (yes, no) {
+            (&[yes], &[no]) => select(flags, Constant(yes), Constant(no), missing, output),
+            (&[yes], no) => {
+                select(flags, Constant(yes), Slice(&no[start..]), missing, output);
+            }
+            (yes, &[no]) => {
+                select(flags, Slice(&yes[start..]), Constant(no), missing, output);
+            }
+            (yes, no) => {
+                let (yes, no) = (Slice(&yes[start..]), Slice(&no[start..]));
+                select(flags, yes, no, missing, output);
+            }
+        }
+        false
+    });
 }
 
 /// The total of integers or logicals in 64 bits, or `None` when one is `NA` and `na_rm` is
@@ -2096,7 +2440,7 @@ fn math_lanes(
         output,
         |value: f64, _| {
             let result = if is_na_real(value) {
-                NA_REAL
+                value
             } else {
                 function(value)
             };
@@ -2142,7 +2486,7 @@ pub fn vector_lanes(
     let mut produced_nan = false;
     let mut scalar = |value: f64| {
         let result = if is_na_real(value) {
-            NA_REAL
+            value
         } else {
             function(value)
         };

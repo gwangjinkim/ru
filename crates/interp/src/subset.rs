@@ -25,12 +25,19 @@ use {
         },
         interp,
         random::Deviates,
+        threads,
         unwind::{R, Unwind, error},
         values::{self, Dims, nil, scalar_integer, symbols, unbound},
     },
     heap::object::{NA_INTEGER, NA_LOGICAL, NA_REAL, Rcomplex, Sexp, SexpType},
     smallvec::{SmallVec, smallvec},
-    std::mem::MaybeUninit,
+    std::{
+        mem::MaybeUninit,
+        sync::{
+            Mutex,
+            atomic::{AtomicUsize, Ordering},
+        },
+    },
 };
 
 pub const BUILTINS: &[BuiltinDef] = &[
@@ -522,6 +529,102 @@ trait Gather: Vector + Sized {
         source: Local<'s, Self>,
         positions: impl Iterator<Item = usize>,
     ) -> Fresh<'s, Self>;
+
+    /// [`Gather::fill`] from 1-based `positions`, each positive or NA.
+    #[inline(always)]
+    fn fill_at<'s>(
+        result: Unfilled<'s, Self>,
+        context: &Cx<'s>,
+        source: Local<'s, Self>,
+        positions: &[i32],
+    ) -> Fresh<'s, Self> {
+        let positions = positions.iter();
+        let positions = positions.map(|&position| (position as u32 as usize).wrapping_sub(1));
+        Self::fill(result, context, source, positions)
+    }
+
+    /// [`Gather::fill`] from the elements whose flag is set, `NA` flags giving missing ones.
+    /// `selected` is the number of flags that are not zero.
+    #[inline(always)]
+    fn fill_flagged<'s>(
+        result: Unfilled<'s, Self>,
+        context: &Cx<'s>,
+        source: Local<'s, Self>,
+        flags: &[i32],
+        _selected: usize,
+    ) -> Fresh<'s, Self> {
+        let positions = flags.iter().enumerate();
+        let positions = positions.filter_map(|(position, &flag)| match flag {
+            0 => None,
+            NA_LOGICAL => Some(NA_POSITION),
+            _ => Some(position),
+        });
+        Self::fill(result, context, source, positions)
+    }
+}
+
+/// `target[slot] = source[positions[slot] - 1]`, or `missing` past the source's end, on every
+/// core for a long target.
+fn gather_numbers_at<T: Copy + Send + Sync>(
+    source: &[T],
+    positions: &[i32],
+    missing: T,
+    target: &mut [MaybeUninit<T>],
+) {
+    threads::split(target, threads::cheap() / 4, |start, target| {
+        for (slot, &position) in target.iter_mut().zip(&positions[start..]) {
+            let position = (position as u32 as usize).wrapping_sub(1);
+            slot.write(source.get(position).copied().unwrap_or(missing));
+        }
+        false
+    });
+}
+
+/// The elements of `source` whose flag is set, in order, `missing` for an NA flag. Whether a
+/// flag is set moves the target's place instead of taking a branch, which a flag that is hard
+/// to predict would make several times slower.
+fn gather_numbers_flagged<T: Copy + Send + Sync>(
+    source: &[T],
+    flags: &[i32],
+    missing: T,
+    target: &mut [MaybeUninit<T>],
+) {
+    let compress = |source: &[T], flags: &[i32], target: &mut [MaybeUninit<T>]| {
+        let mut place = 0;
+        for (&value, &flag) in source.iter().zip(flags) {
+            let Some(slot) = target.get_mut(place) else {
+                break;
+            };
+            slot.write(if flag == NA_LOGICAL { missing } else { value });
+            place += usize::from(flag != 0);
+        }
+    };
+    let threads = threads::available();
+    if flags.len() < threads::cheap() || threads == 1 {
+        return compress(source, flags, target);
+    }
+    // The flags set in each stretch say where the next stretch's elements go.
+    let size = flags.len().div_ceil(threads * 4);
+    let counts: Vec<AtomicUsize> = flags.chunks(size).map(|_| AtomicUsize::new(0)).collect();
+    threads::for_each(counts.len(), |stretch| {
+        let flags = flags.chunks(size).nth(stretch).unwrap_or_default();
+        let count = flags.iter().filter(|&&flag| flag != 0).count();
+        counts[stretch].store(count, Ordering::Relaxed);
+    });
+    let mut parts = Vec::with_capacity(counts.len());
+    let mut left = target;
+    for count in counts {
+        let (part, rest) = left.split_at_mut(count.into_inner());
+        left = rest;
+        parts.push(Mutex::new(part));
+    }
+    threads::for_each(parts.len(), |stretch| {
+        if let Ok(mut part) = parts[stretch].lock() {
+            let source = source.chunks(size).nth(stretch).unwrap_or_default();
+            let flags = flags.chunks(size).nth(stretch).unwrap_or_default();
+            compress(source, flags, &mut part);
+        }
+    });
 }
 
 macro_rules! gather_numbers {
@@ -538,6 +641,37 @@ macro_rules! gather_numbers {
                 result.fill(
                     positions.map(|position| source.get(position).copied().unwrap_or($missing)),
                 )
+            }
+
+            fn fill_at<'s>(
+                result: Unfilled<'s, Self>,
+                context: &Cx<'s>,
+                source: Local<'s, Self>,
+                positions: &[i32],
+            ) -> Fresh<'s, Self> {
+                let source = source.as_slice(context);
+                // SAFETY: the result is as long as `positions`, each of which fills its slot.
+                unsafe {
+                    result.fill_slots(|target| {
+                        gather_numbers_at(source, positions, $missing, target)
+                    })
+                }
+            }
+
+            fn fill_flagged<'s>(
+                result: Unfilled<'s, Self>,
+                context: &Cx<'s>,
+                source: Local<'s, Self>,
+                flags: &[i32],
+                _selected: usize,
+            ) -> Fresh<'s, Self> {
+                let source = source.as_slice(context);
+                // SAFETY: the result has one slot for each flag that is set.
+                unsafe {
+                    result.fill_slots(|target| {
+                        gather_numbers_flagged(source, flags, $missing, target)
+                    })
+                }
             }
         }
     )*};
@@ -776,7 +910,7 @@ fn reads_one_element<'s>(
     Ok(position >= 1.0 && position <= count as f64)
 }
 
-fn gather_plain<'s>(
+pub(crate) fn gather_plain<'s>(
     context: &mut Cx<'s>,
     object: Local<'s>,
     index: Local<'s>,
@@ -838,10 +972,11 @@ fn gather_subscript<'s, T: Gather>(
             return Ok(None);
         }
         let result = context.alloc_unfilled::<T>(index.len())?;
-        let positions = index.as_slice(context).iter();
-        let positions = positions.map(|&position| (position as u32 as usize).wrapping_sub(1));
+        let positions = index.as_slice(context);
         return Ok(Some(
-            T::fill(result, context, object, positions).finish().value(),
+            T::fill_at(result, context, object, positions)
+                .finish()
+                .value(),
         ));
     }
     if let Some(index) = index.standard::<Real>() {
@@ -873,18 +1008,11 @@ fn gather_subscript<'s, T: Gather>(
         }
         let selected = flags.iter().filter(|&&flag| flag != 0).count();
         let result = context.alloc_unfilled::<T>(selected)?;
-        let positions =
-            index
-                .as_slice(context)
-                .iter()
-                .enumerate()
-                .filter_map(|(position, &flag)| match flag {
-                    0 => None,
-                    NA_LOGICAL => Some(NA_POSITION),
-                    _ => Some(position),
-                });
+        let flags = index.as_slice(context);
         return Ok(Some(
-            T::fill(result, context, object, positions).finish().value(),
+            T::fill_flagged(result, context, object, flags, selected)
+                .finish()
+                .value(),
         ));
     }
     Ok(None)

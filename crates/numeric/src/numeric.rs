@@ -33,6 +33,7 @@ pub mod fft;
 pub mod linpack;
 pub mod long_double;
 pub mod rmath;
+pub mod threads;
 pub mod vector_math;
 
 use std::sync::OnceLock;

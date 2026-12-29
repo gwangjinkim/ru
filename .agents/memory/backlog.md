@@ -256,6 +256,15 @@ The rest of the raw code, in order: connections, sorting, `utils.rs`, `arith.rs`
 - The frame fuzzer leaves out files, dates, factors and `NA` keys.
 - Lowering, naming and inference have no invariants of their own, and `ProjectFiles::set_files` is never fuzzed.
 
+## Vector work on several threads
+
+- `crates/interp/src/base_fast_paths.rs` 2 to 4: several threads write parts of one output. A safe splitter over `Unfilled` in `heap` could take it back.
+- `crates/interp/src/kernels.rs` 12 to 13: several threads write parts of one output. A safe splitter over `Unfilled` in `heap` could take it back.
+- `crates/interp/src/sort.rs` 48 to 54: several threads write parts of one output. A safe splitter over `Unfilled` in `heap` could take it back.
+- `crates/interp/src/subset.rs` 43 to 45: several threads write parts of one output. A safe splitter over `Unfilled` in `heap` could take it back.
+- `crates/numeric/src/threads.rs` 0 to 2: several threads write parts of one output. A safe splitter over `Unfilled` in `heap` could take it back.
+- `sum`, `mean`, `cumsum`, `var`, `rowsum`, `tapply`, `match`, `unique` and `pmax` still use one thread.
+
 ## Windows and macOS
 
 - ry's own base R has never run on Windows. The lattice install and base's code images have fixes that nothing has verified there. After a green smoke test, drop the `R_HOME` note for linear algebra in `cli.md`.

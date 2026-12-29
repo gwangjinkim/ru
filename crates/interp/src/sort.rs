@@ -14,6 +14,7 @@ use {
         handles::{Args, Cx, Local, safe, text_vector},
         records, standard_library,
         subset::select_elements,
+        threads,
         unwind::{R, error},
         values::{
             self, alloc, as_logical_scalar, char_str, get_attr, length, na_string, nil, string_at,
@@ -40,7 +41,7 @@ use {
         cmp::Ordering,
         hash::{Hash, Hasher},
         sync::{
-            PoisonError, RwLock, RwLockReadGuard,
+            Mutex, PoisonError, RwLock, RwLockReadGuard,
             atomic::{AtomicU8, Ordering as AtomicOrdering},
         },
     },
@@ -2321,8 +2322,35 @@ struct Keys<K> {
 /// The keys `key` makes of `items`. Each block of keys is scanned for its range while it is still
 /// in cache, as a loop of its own, since folding the range into the loop that makes the keys
 /// keeps either from compiling to vector instructions.
-fn keys<T: Copy, K: RadixKey>(items: &[T], key: impl Fn(T) -> K) -> Keys<K> {
+fn keys<T: Copy + Sync, K: RadixKey + Send + Sync>(
+    items: &[T],
+    key: impl Fn(T) -> K + Sync,
+) -> Keys<K> {
     const BLOCK: usize = 4096;
+    if worth_threads(items.len()) {
+        let mut values = Vec::<K>::with_capacity(items.len());
+        let range = Mutex::new((u64::MAX, 0));
+        let places = Scattered(values.as_mut_ptr());
+        threads::for_each(items.len().div_ceil(16 * BLOCK), |part| {
+            let (mut low, mut high) = (u64::MAX, 0);
+            let first = part * 16 * BLOCK;
+            let end = items.len().min(first + 16 * BLOCK);
+            for (place, &item) in (first..).zip(&items[first..end]) {
+                let value = key(item);
+                low = low.min(value.wide());
+                high = high.max(value.wide());
+                // SAFETY: the place lies in the reserved memory and in this part alone.
+                unsafe { places.write(place, value) };
+            }
+            if let Ok(mut range) = range.lock() {
+                *range = (range.0.min(low), range.1.max(high));
+            }
+        });
+        // SAFETY: the parts wrote every element.
+        unsafe { values.set_len(items.len()) };
+        let (low, high) = range.into_inner().unwrap_or((0, u64::MAX));
+        return Keys { values, low, high };
+    }
     let mut values = Vec::with_capacity(items.len());
     let (mut low, mut high) = (K::narrow(u64::MAX), K::narrow(0));
     for block in items.chunks(BLOCK) {
@@ -2572,7 +2600,7 @@ fn fill_identity(order: &mut [u32]) {
 /// short slice a comparison sort of `(key, row)` pairs, and anything else a most significant
 /// digit radix sort of those pairs. Every pass counts, since these sorts are bound by memory
 /// bandwidth.
-fn sort_by_key<K: RadixKey>(
+fn sort_by_key<K: RadixKey + Sync>(
     keys: &Keys<K>,
     order: &mut [u32],
     identity: bool,
@@ -2613,7 +2641,7 @@ fn sort_by_key<K: RadixKey>(
     } else {
         4 * count as u64
     };
-    if span < counting_limit {
+    if span < counting_limit && !(identity && worth_threads(count)) {
         // Positions fit `u32` like the rows do, and the narrower buckets halve the memory the
         // counting pass touches at random.
         let mut starts = vec![0u32; span as usize + 2];
@@ -2647,6 +2675,9 @@ fn sort_by_key<K: RadixKey>(
                 }
             }
         }
+        return runs;
+    }
+    if identity && let Some(runs) = sort_rows_on_threads(key, low, span, order, want_runs) {
         return runs;
     }
     let row = |position: usize| rows.as_ref().map_or(position as u32, |rows| rows[position]);
@@ -2694,6 +2725,166 @@ fn sort_by_key<K: RadixKey>(
         sort_bucket(key, low, &mut sink, start, size, shift, &mut buffers);
     }
     runs
+}
+
+/// Whether a sort of `count` rows gains from more than one thread.
+fn worth_threads(count: usize) -> bool {
+    count >= threads::cheap() / 2 && threads::available() > 1
+}
+
+/// Memory that threads write at places no two of them share.
+struct Scattered<T>(*mut T);
+
+// SAFETY: every caller hands each thread places of its own.
+unsafe impl<T: Send> Sync for Scattered<T> {}
+
+impl<T> Scattered<T> {
+    /// # Safety
+    ///
+    /// `place` lies in the memory and no other thread writes it.
+    unsafe fn write(&self, place: usize, value: T) {
+        unsafe { self.0.add(place).write(value) }
+    }
+}
+
+/// [`sort_by_key`] for every row of a long column, on every core. Each thread counts and then
+/// scatters one stretch of rows by the first digit, into places the counts of the stretches
+/// before it leave free, so rows of one bucket keep their order. The buckets then sort on their
+/// own. The order is the one the single thread finds, since both are stable.
+fn sort_rows_on_threads<K: RadixKey + Sync>(
+    key: &[K],
+    low: u64,
+    span: u64,
+    order: &mut [u32],
+    want_runs: bool,
+) -> Option<Vec<(usize, usize)>> {
+    let count = order.len();
+    if !worth_threads(count) {
+        return None;
+    }
+    // A key with few values needs no more than the first digit.
+    let bits = u64::BITS - span.leading_zeros();
+    let width = if bits <= 16 { bits } else { DIGIT };
+    let buckets = 1usize << width;
+    let stretches = threads::available() * 2;
+    let size = count.div_ceil(stretches);
+    let mut shift = bits;
+    let counts: Vec<Vec<u32>> = loop {
+        shift = shift.saturating_sub(width);
+        let counted: Vec<Mutex<Vec<u32>>> =
+            (0..stretches).map(|_| Mutex::new(Vec::new())).collect();
+        threads::for_each(stretches, |stretch| {
+            let mut counts = vec![0u32; buckets];
+            for value in key.chunks(size).nth(stretch).unwrap_or_default() {
+                counts[((value.wide() - low) >> shift) as usize & (buckets - 1)] += 1;
+            }
+            if let Ok(mut slot) = counted[stretch].lock() {
+                *slot = counts;
+            }
+        });
+        let counted: Vec<Vec<u32>> = counted
+            .into_iter()
+            .map(|counts| counts.into_inner().unwrap_or_default())
+            .collect();
+        let whole = |bucket: usize| {
+            counted
+                .iter()
+                .map(|counts| counts[bucket] as usize)
+                .sum::<usize>()
+                == count
+        };
+        if shift == 0 || !(0..buckets).any(whole) {
+            break counted;
+        }
+    };
+    let mut starts = vec![0usize; buckets + 1];
+    let mut cursors: Vec<Vec<u32>> = vec![vec![0; buckets]; stretches];
+    let mut place = 0;
+    for bucket in 0..buckets {
+        starts[bucket] = place;
+        for (cursors, counts) in cursors.iter_mut().zip(&counts) {
+            cursors[bucket] = place as u32;
+            place += counts[bucket] as usize;
+        }
+    }
+    starts[buckets] = place;
+    let cursors: Vec<Mutex<Vec<u32>>> = cursors.into_iter().map(Mutex::new).collect();
+    let rows = Scattered(order.as_mut_ptr());
+    threads::for_each(stretches, |stretch| {
+        let Ok(mut cursors) = cursors[stretch].lock() else {
+            return;
+        };
+        let first = stretch * size;
+        for (row, value) in (first..).zip(key.chunks(size).nth(stretch).unwrap_or_default()) {
+            let cursor = &mut cursors[((value.wide() - low) >> shift) as usize & (buckets - 1)];
+            // SAFETY: the counts gave this stretch the place, which is below `count`.
+            unsafe { rows.write(*cursor as usize, row as u32) };
+            *cursor += 1;
+        }
+    });
+    if shift == 0 {
+        return Some(match want_runs {
+            true => starts
+                .windows(2)
+                .filter(|pair| pair[1] - pair[0] > 1)
+                .map(|pair| (pair[0], pair[1]))
+                .collect(),
+            false => Vec::new(),
+        });
+    }
+    // Largest first, so that no thread starts a long bucket when the others are done.
+    let mut parts: Vec<(usize, &mut [u32])> = Vec::new();
+    let mut left = order;
+    for pair in starts.windows(2) {
+        let (part, rest) = left.split_at_mut(pair[1] - pair[0]);
+        left = rest;
+        if !part.is_empty() {
+            parts.push((pair[0], part));
+        }
+    }
+    parts.sort_by_key(|(_, part)| std::cmp::Reverse(part.len()));
+    let queue = Mutex::new(parts.into_iter());
+    let found = Mutex::new(Vec::new());
+    threads::on_each(threads::available(), || {
+        let mut buffers = RowBuffers {
+            pairs: Vec::new(),
+            scratch: Vec::new(),
+            rows: Vec::new(),
+        };
+        let mut own_runs = Vec::new();
+        loop {
+            // Small buckets come many at a time, which spares the lock.
+            let mut taken: SmallVec<[(usize, &mut [u32]); 8]> = SmallVec::new();
+            if let Ok(mut queue) = queue.lock() {
+                let mut rows = 0;
+                while rows < 1 << 14
+                    && let Some(part) = queue.next()
+                {
+                    rows += part.1.len();
+                    taken.push(part);
+                }
+            }
+            if taken.is_empty() {
+                break;
+            }
+            for (start, part) in taken {
+                let size = part.len();
+                let mut runs = Vec::new();
+                let mut sink = Sink {
+                    order: part,
+                    runs: want_runs.then_some(&mut runs),
+                };
+                sort_bucket(key, low, &mut sink, 0, size, shift, &mut buffers);
+                own_runs.extend(runs.iter().map(|(from, to)| (start + from, start + to)));
+            }
+        }
+        if let Ok(mut found) = found.lock() {
+            found.append(&mut own_runs);
+        }
+    });
+    let mut runs = found.into_inner().unwrap_or_default();
+    runs.sort_unstable();
+    Some(runs)
 }
 
 /// Above this many rows a bucket scatters its rows by the next digit instead of gathering

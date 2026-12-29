@@ -33,6 +33,7 @@ use {
         long_double::{self, LongDouble, modulus_loses_accuracy, real_integer_divide, real_modulo},
         rmath,
         system::r_at_least,
+        threads,
         unwind::{ArgumentReader, R, Unwind, error, missing_argument},
         values::{
             self, alloc, get_attr, length, nil, scalar_bool, scalar_integer, scalar_real, symbols,
@@ -2870,11 +2871,18 @@ unsafe fn do_log(call: &Call<'_>) -> R<Sexp> {
             let count = length(operand);
             let result = alloc(SexpType::Real, count)?;
             if operand.kind() == SexpType::Real {
-                let source = Reals::Doubles(values::reals(operand));
+                let source = values::reals(operand);
                 let output = values::reals_mut(result);
-                if let Some(produced_nan) =
+                let unsupported = std::sync::atomic::AtomicBool::new(false);
+                let produced_nan = threads::split(output, threads::costly(), |start, output| {
+                    let source = Reals::Doubles(&source[start..start + output.len()]);
                     kernels::vector_lanes(vector_math::log, Some(source), output, f64::ln)
-                {
+                        .unwrap_or_else(|| {
+                            unsupported.store(true, std::sync::atomic::Ordering::Relaxed);
+                            false
+                        })
+                });
+                if !unsupported.into_inner() {
                     values::copy_most_attributes(operand, result, true)?;
                     if produced_nan {
                         conditions::warning_call(call.call, "NaNs produced")?;
@@ -2885,7 +2893,7 @@ unsafe fn do_log(call: &Call<'_>) -> R<Sexp> {
             let mut produced_nan = false;
             for index in 0..count {
                 let x = real_at(operand, index);
-                let value = if is_na_real(x) { NA_REAL } else { x.ln() };
+                let value = if is_na_real(x) { x } else { x.ln() };
                 if value.is_nan() && !x.is_nan() {
                     produced_nan = true;
                 }

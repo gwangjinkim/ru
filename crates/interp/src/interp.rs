@@ -122,7 +122,7 @@ pub mod values;
 
 pub use {
     crate::unwind::{Jump, RError},
-    numeric::{linpack, long_double, rmath, vector_math},
+    numeric::{linpack, long_double, rmath, threads, vector_math},
 };
 use {
     crate::{

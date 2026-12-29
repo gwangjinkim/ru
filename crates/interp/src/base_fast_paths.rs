@@ -19,7 +19,7 @@ use {
         eval::{self, Reify, Site},
         fast_paths::Definition,
         handles::{self, Args, Tagged, safe},
-        interp, sort,
+        interp, kernels, sort,
         system::{DateFromText, date_from_text},
         unwind::{R, Unwind, error},
         values::{self, nil},
@@ -79,6 +79,7 @@ pub const BUILTINS: &[BuiltinDef] = &[
     internal("ryOrder", 0, safe!(do_order_prologue)).prologue(),
     internal("rySortInt", 0, safe!(do_sort_int)).prologue(),
     internal("rySortDefault", 0, safe!(do_sort_default)).prologue(),
+    internal("ryDataFrameRows", 0, safe!(do_data_frame_rows)).prologue(),
 ];
 
 /// The base functions that get a fast path, with the internal their prologue calls and the
@@ -120,6 +121,7 @@ const FAST_PATHS: &[(&str, &str, u64)] = &[
     ("order", "ryOrder", 0xb50da83a644da97f),
     ("sort.int", "rySortInt", 0xa29f914f84517bb8),
     ("sort.default", "rySortDefault", 0xfec0937a6bad0205),
+    ("[.data.frame", "ryDataFrameRows", 0x8470d3dbb6001618),
     ("isTRUE", "ryIsTrue", 0x092932cb0d38b378),
     ("isFALSE", "ryIsFalse", 0x02a0aba295284434),
     ("unname", "ryUnname", 0x25d7de9ce594cb9f),
@@ -2602,6 +2604,9 @@ fn do_ifelse<'s>(context: &mut Cx<'s>, args: &Args<'_, 's>) -> R<Local<'s>> {
     let Some(test) = argument(context, frame, handles::symbol(|symbols| symbols.test))? else {
         return decline();
     };
+    if let Some(value) = ifelse_numbers(context, frame, test)? {
+        return finish(context, frame, value, true);
+    }
     if !test.r_type().is_atomic()
         || handles::has_attributes(test)
         || handles::is_altrep(test)
@@ -2641,6 +2646,77 @@ fn do_ifelse<'s>(context: &mut Cx<'s>, args: &Args<'_, 's>) -> R<Local<'s>> {
         return decline();
     }
     finish(context, frame, value, true)
+}
+
+/// `ifelse(test, yes, no)` for a logical `test` of several elements without attributes, and
+/// branches of integers or doubles without a class that have one element or as many as `test`.
+/// The R body forces `yes` only where some element is true and `no` only where one is false, and
+/// the result's type starts as logical and widens to each branch it reads; NA stays NA.
+fn ifelse_numbers<'s>(
+    context: &mut Cx<'s>,
+    frame: ClosureFrame,
+    test: Local<'s>,
+) -> R<Option<Local<'s>>> {
+    let Some(flags) = test.standard::<Logical>() else {
+        return Ok(None);
+    };
+    if handles::has_attributes(test) || flags.len() < 2 {
+        return Ok(None);
+    }
+    let count = flags.len();
+    let (mut some, mut none) = (false, false);
+    for chunk in flags.as_slice(context).chunks(1024) {
+        for &flag in chunk {
+            some |= flag != 0 && flag != NA_LOGICAL;
+            none |= flag == 0;
+        }
+        if some && none {
+            break;
+        }
+    }
+    if !some || !none {
+        return Ok(None);
+    }
+    let numbers = |context: &mut Cx<'s>, value: Local<'s>| {
+        !handles::is_object(value)
+            && !handles::is_altrep(value)
+            && matches!(value.r_type(), SexpType::Integer | SexpType::Real)
+            && matches!(handles::length(context, value), length if length == 1 || length == count)
+    };
+    let Some(yes) = argument(context, frame, handles::symbol(|symbols| symbols.yes))? else {
+        return Ok(None);
+    };
+    if !numbers(context, yes) {
+        return Ok(None);
+    }
+    let Some(no) = argument(context, frame, handles::symbol(|symbols| symbols.no))? else {
+        return Ok(None);
+    };
+    if !numbers(context, no) {
+        return Ok(None);
+    }
+    if let (Some(yes), Some(no)) = (yes.standard::<Integer>(), no.standard::<Integer>()) {
+        let result = context.alloc_unfilled::<Integer>(count)?;
+        let (yes, no) = (yes.as_slice(context), no.as_slice(context));
+        // SAFETY: `choose` writes every slot.
+        let result = unsafe {
+            result.fill_slots(|target| {
+                kernels::choose(flags.as_slice(context), yes, no, NA_INTEGER, target)
+            })
+        };
+        return Ok(Some(result.finish().value()));
+    }
+    let (Some(yes), Some(no)) = (yes.standard::<Real>(), no.standard::<Real>()) else {
+        return Ok(None);
+    };
+    let result = context.alloc_unfilled::<Real>(count)?;
+    let (yes, no) = (yes.as_slice(context), no.as_slice(context));
+    // SAFETY: `choose` writes every slot.
+    let result = unsafe {
+        result
+            .fill_slots(|target| kernels::choose(flags.as_slice(context), yes, no, NA_REAL, target))
+    };
+    Ok(Some(result.finish().value()))
 }
 
 /// `isTRUE(x)`: `is.logical(x) && length(x) == 1L && !is.na(x) && x`.
@@ -5021,6 +5097,199 @@ fn do_sort_default<'s>(context: &mut Cx<'s>, args: &Args<'_, 's>) -> R<Local<'s>
         Some(value) => finish(context, frame, value, true),
         None => decline(),
     }
+}
+
+/// `x[i, ]` for a data frame `x` of two or more plain columns and no attribute of its own beside
+/// `names`, `row.names` and `class`, where `i` picks each row at most once by whole numbers or by
+/// one `TRUE` or `FALSE` per row. The R body then selects from every column, gives the result the
+/// row names picked, which need no repair, and never drops to a vector. Anything else, a column
+/// with a class or dimensions among it, is left to the body.
+fn do_data_frame_rows<'s>(context: &mut Cx<'s>, args: &Args<'_, 's>) -> R<Local<'s>> {
+    if !fast_paths_enabled() || args.frame_argument_count(context) != 3 {
+        return decline();
+    }
+    let frame = args.closure_frame();
+    let (j, drop) = (
+        handles::install_bytes(context, b"j")?,
+        handles::install_bytes(context, b"drop")?,
+    );
+    if is_supplied(context, frame, j)? || !is_default(context, frame, drop) {
+        return decline();
+    }
+    // An argument with a name gets a warning.
+    let named = {
+        let call = args.closure_call(context);
+        let mut cell = match call.downcast::<Language>() {
+            Some(call) => call.read(context).rest(),
+            None => return decline(),
+        };
+        let mut named = false;
+        while let Some(argument) = cell.downcast::<Pairlist>() {
+            named |= argument.tag().r_type() != SexpType::Nil;
+            cell = argument.rest();
+        }
+        named
+    };
+    if named {
+        return decline();
+    }
+    let Some(x) = argument(context, frame, handles::symbol(|symbols| symbols.x))? else {
+        return decline();
+    };
+    let Some(columns) = x.standard::<List>() else {
+        return decline();
+    };
+    let width = columns.len();
+    if width < 2 || handles::is_s4(x) {
+        return decline();
+    }
+    let row_names_symbol = handles::symbol(|symbols| symbols.row_names);
+    let (names, class, rows) = {
+        let (mut names, mut class, mut rows) = (None, None, None);
+        for (tag, value) in handles::attribute_cells(context, x) {
+            if tag.is(handles::symbol(|symbols| symbols.names)) {
+                names = Some(value);
+            } else if tag.is(handles::symbol(|symbols| symbols.class)) {
+                class = Some(value);
+            } else if tag.is(row_names_symbol) {
+                rows = Some(value);
+            } else {
+                return decline();
+            }
+        }
+        let (Some(names), Some(class), Some(rows)) = (names, class, rows) else {
+            return decline();
+        };
+        (context.root(names), context.root(class), context.root(rows))
+    };
+    if handles::length(context, class) != 1
+        || string_scalar(class.read(context)).as_deref() != Some("data.frame")
+    {
+        return decline();
+    }
+    // Row names that are integers are automatic (`c(NA, -n)`) or those of rows picked before.
+    let Some(stored) = rows.standard::<Integer>() else {
+        return decline();
+    };
+    let automatic = match stored.as_slice(context) {
+        &[NA_INTEGER, count] => Some(count.unsigned_abs() as usize),
+        _ => None,
+    };
+    let height = automatic.unwrap_or(stored.len());
+    for column in 0..width {
+        let column = context.root(columns.get(context, column));
+        if !matches!(
+            column.r_type(),
+            SexpType::Logical | SexpType::Integer | SexpType::Real | SexpType::String
+        ) || handles::has_attributes(column)
+            || handles::length(context, column) != height
+        {
+            return decline();
+        }
+    }
+    let Some(i) = argument(context, frame, handles::symbol(|symbols| symbols.i))? else {
+        return decline();
+    };
+    let Some(picked) = distinct_rows(context, i, height)? else {
+        return decline();
+    };
+    let row_names = if automatic.is_some() {
+        picked
+    } else {
+        // Picked in their old order, distinct row names stay distinct.
+        let ascending = |values: &[i32]| values.windows(2).all(|pair| pair[0] < pair[1]);
+        if !ascending(stored.as_slice(context)) {
+            return decline();
+        }
+        match crate::subset::gather_plain(context, rows, picked)? {
+            Some(rows) => rows,
+            None => return decline(),
+        }
+    };
+    let mut result = context.alloc::<List>(width)?;
+    for column in 0..width {
+        let mut values = context.root(columns.get(context, column));
+        // A short sequence is cheaper to write out than to leave to the body.
+        if handles::is_altrep(values)
+            && (height <= 1024 || height / 8 <= handles::length(context, picked))
+        {
+            values = handles::materialize(context, values)?;
+        }
+        let Some(values) = crate::subset::gather_plain(context, values, picked)? else {
+            return decline();
+        };
+        result.set(context, column, values);
+    }
+    let mut result = result.owned().value();
+    handles::set_attribute(
+        context,
+        &mut result,
+        handles::symbol(|symbols| symbols.names),
+        names,
+    )?;
+    crate::subset::assign_row_names(context, &mut result, row_names)?;
+    handles::set_class(context, &mut result, class)?;
+    finish(context, frame, result.finish(), true)
+}
+
+/// The 1-based rows `i` picks out of `height`, as integers without attributes, when it is a
+/// plain vector that picks no row twice, no missing one and none out of range.
+fn distinct_rows<'s>(context: &mut Cx<'s>, i: Local<'s>, height: usize) -> R<Option<Local<'s>>> {
+    if handles::has_attributes(i) {
+        return Ok(None);
+    }
+    if let Some(flags) = i.standard::<Logical>() {
+        let flags = flags.as_slice(context);
+        if flags.len() != height || flags.contains(&NA_LOGICAL) {
+            return Ok(None);
+        }
+        let count = flags.iter().filter(|&&flag| flag != 0).count();
+        let mut rows = context.alloc::<Integer>(count)?;
+        let Some(flags) = i.standard::<Logical>() else {
+            return Ok(None);
+        };
+        let flags = flags.as_slice(context);
+        let target = rows.as_mut_slice();
+        let mut place = 0;
+        for (row, &flag) in (1..).zip(flags) {
+            if let Some(slot) = target.get_mut(place) {
+                *slot = row;
+            }
+            place += usize::from(flag != 0);
+        }
+        return Ok(Some(rows.finish().value()));
+    }
+    let i = match i.r_type() {
+        SexpType::Integer => i,
+        SexpType::Real => {
+            let whole = i.standard::<Real>().is_some_and(|values| {
+                let row = |&value: &f64| value >= 1.0 && value <= height as f64;
+                values.as_slice(context).iter().all(row)
+            });
+            if !whole {
+                return Ok(None);
+            }
+            handles::coerce(context, i, SexpType::Integer)?
+        }
+        _ => return Ok(None),
+    };
+    let Some(rows) = handles::elements_of::<Integer>(context, i)? else {
+        return Ok(None);
+    };
+    let picked = rows.as_slice(context);
+    if !picked.windows(2).all(|pair| pair[0] < pair[1]) {
+        let mut seen = vec![0u64; height / 64 + 1];
+        for &row in picked {
+            let place = row as u32 as usize;
+            let bit = 1 << (place % 64);
+            match seen.get_mut(place / 64) {
+                Some(word) if *word & bit == 0 => *word |= bit,
+                _ => return Ok(None),
+            }
+        }
+    }
+    let inside = |&row: &i32| row >= 1 && row as usize <= height;
+    Ok(picked.iter().all(inside).then(|| rows.value()))
 }
 
 /// What `sort.int` returns for a plain vector `x` (see [`is_sortable_vector`]) with `partial`
