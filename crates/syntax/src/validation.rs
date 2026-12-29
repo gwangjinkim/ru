@@ -33,9 +33,6 @@ pub(crate) fn validate(tree: &Tree, errors: &mut Vec<SyntaxError>) {
                 | STRING
                 | RAW_STRING
                 | SUFFIXED_NUMBER
-                | EQ
-                | COLON2
-                | COLON3
                 | IF_KW
         )
     }) {
@@ -72,24 +69,6 @@ pub(crate) fn validate(tree: &Tree, errors: &mut Vec<SyntaxError>) {
             (FUNCTION_KW | BACKSLASH, FUNCTION_DEF) => repeated_parameters(parent, errors),
             (PIPE_GREATER, BINARY_EXPR) => pipes.push(parent),
             (UNDERSCORE, NAME) => placeholders.push(parent),
-            (EQ, BINARY_EXPR) if !takes_assignment(parent) => errors.push(refused(
-                token,
-                "`=` cannot assign here: write `<-`, or put the assignment in parentheses",
-            )),
-            (COLON2 | COLON3, NAMESPACE_EXPR)
-                if parent.child_nodes().next().is_none_or(|package| {
-                    package.kind() != NAME
-                        && !(package.kind() == LITERAL
-                            && package
-                                .first_token()
-                                .is_some_and(|token| matches!(token.kind(), STRING | RAW_STRING)))
-                }) =>
-            {
-                errors.push(refused(
-                    token,
-                    "a package is named by a name or a string: nothing else can stand before `::`",
-                ));
-            }
             (IF_KW, IF_EXPR) => broken_branch(parent, errors),
             _ => {}
         }
@@ -499,48 +478,6 @@ fn inexact_integer(token: TokenRef<'_>, literal: NodeRef<'_>, errors: &mut Vec<S
     let mut error = SyntaxError::new(message, range);
     error.unexpected = Unexpected::Nothing;
     errors.push(error);
-}
-
-/// The error for R's grammar stopping on `token`, in text ry's parser reads on from.
-fn refused(token: TokenRef<'_>, message: &str) -> SyntaxError {
-    let mut error = SyntaxError::new(message, token.range());
-    error.unexpected = Unexpected::Token(token.range());
-    error
-}
-
-/// Whether R's grammar has a statement where the `=` assignment `node` stands: at the top level,
-/// in braces and parentheses, as a body, and as an operand of `=` or `?` there. An argument, a
-/// condition, an index and a default hold an expression, which `=` is not.
-fn takes_assignment(node: NodeRef<'_>) -> bool {
-    let mut position = node;
-    loop {
-        let Some(parent) = position.parent() else {
-            return true;
-        };
-        match parent.kind() {
-            BINARY_EXPR | UNARY_EXPR
-                if parent
-                    .child_tokens()
-                    .find(|token| !token.kind().is_trivia())
-                    .is_some_and(|token| matches!(token.kind(), EQ | QUESTION)) =>
-            {
-                position = parent;
-            }
-            // A body follows the head's closing parenthesis.
-            FUNCTION_DEF | IF_EXPR | WHILE_EXPR | FOR_EXPR => {
-                let after_head = parent.child_tokens().any(|token| {
-                    matches!(token.kind(), R_PAREN | ELSE_KW)
-                        && token.range().end() <= position.range().start()
-                }) || parent.child_nodes().any(|child| {
-                    child.kind() == PARAMETER_LIST
-                        && child.range().end() <= position.range().start()
-                });
-                return after_head;
-            }
-            ARGUMENT | PARAMETER | BINARY_EXPR | UNARY_EXPR => return false,
-            _ => return true,
-        }
-    }
 }
 
 /// R's lexer skips line breaks inside parentheses and brackets, except after an operand of an

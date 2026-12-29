@@ -170,7 +170,6 @@ The rest of the raw code, in order: connections, sorting, `utils.rs`, `arith.rs`
 
 - `crates/interp/src/handles.rs` 107 to 346: safe wrappers over raw helpers live here.
 - `crates/interp/src/bytecode.rs` 409 to 426: call and return handlers; whether GNU R compiles a closure, and the frames of promise code.
-- `crates/interp/src/connections.rs` 175 to 180: callbacks of package connections.
 - `crates/interp/src/deparse.rs` 44 to 47: raw entries for the evaluator; raw entry for an unused argument.
 - `crates/interp/src/arith.rs` 176 to 179: extremes of numbers and strings; the length checks of `rep`.
 - `crates/interp/src/builtins.rs` 17 to 19: the type `typeof` reports; `is_language_primitive` reads the builtin table.
