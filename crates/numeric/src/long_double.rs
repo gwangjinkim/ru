@@ -10,6 +10,13 @@ use std::{
     ops::{Add, AddAssign, Div, Mul, Sub},
 };
 
+mod blocks;
+
+pub use blocks::add_all_on_threads;
+
+/// Whether the loops below run on an x87 unit rather than on the software model.
+const HAS_X87: bool = cfg!(all(target_arch = "x86_64", not(windows)));
+
 /// A value with a 64-bit significand and an unbounded exponent, rounded to nearest even after
 /// every operation the way x87 extended precision is. Infinities and NaN keep their double.
 #[derive(Clone, Copy, Debug)]
@@ -36,6 +43,23 @@ const LN_2_REST: f64 = -1.145_835_272_679_873_3e-20;
 /// The exponential and logarithms, which C's `expl`, `logl` and `log1pl` round to within about a
 /// unit of the 64th bit. So do these, which leaves the double they are rounded to the same.
 impl LongDouble {
+    /// A double that acts as this value does in an operation with an infinity, a NaN or a zero
+    /// divisor. The value itself may be past a double's range, where it would act as another
+    /// infinity or zero.
+    fn stand_in(self) -> f64 {
+        match self.0 {
+            Repr::Special(value) => value,
+            Repr::Finite {
+                negative,
+                significand,
+                ..
+            } => {
+                let size = if significand == 0 { 0.0 } else { 1.0 };
+                if negative { -size } else { size }
+            }
+        }
+    }
+
     fn times_two_to(self, power: i32) -> LongDouble {
         match self.0 {
             Repr::Finite {
@@ -394,7 +418,7 @@ impl Add for LongDouble {
             },
         ) = (self.0, other.0)
         else {
-            return LongDouble(Repr::Special(self.to_f64() + other.to_f64()));
+            return LongDouble(Repr::Special(self.stand_in() + other.stand_in()));
         };
         if right == 0 {
             if left == 0 {
@@ -473,7 +497,7 @@ impl Mul for LongDouble {
             },
         ) = (self.0, other.0)
         else {
-            return LongDouble(Repr::Special(self.to_f64() * other.to_f64()));
+            return LongDouble(Repr::Special(self.stand_in() * other.stand_in()));
         };
         let negative = left_negative != right_negative;
         if left == 0 || right == 0 {
@@ -514,10 +538,10 @@ impl Div for LongDouble {
             },
         ) = (self.0, other.0)
         else {
-            return LongDouble(Repr::Special(self.to_f64() / other.to_f64()));
+            return LongDouble(Repr::Special(self.stand_in() / other.stand_in()));
         };
         if right == 0 {
-            return LongDouble(Repr::Special(self.to_f64() / other.to_f64()));
+            return LongDouble(Repr::Special(self.stand_in() / other.stand_in()));
         }
         let negative = left_negative != right_negative;
         if left == 0 {
@@ -576,8 +600,14 @@ pub fn add_all(total: LongDouble, values: &[f64]) -> LongDouble {
     if let Some(start) = to_x87(total) {
         return from_x87(x87::add_all(start, values));
     }
+    blocks::add_in_blocks::<false>(total, values)
+}
+
+/// The software model's sum of every value in order, or of every one but NaNs with `SKIP_NAN`.
+fn add_each<const SKIP_NAN: bool>(total: LongDouble, values: &[f64]) -> LongDouble {
     values
         .iter()
+        .filter(|value| !(SKIP_NAN && value.is_nan()))
         .fold(total, |total, &value| total + LongDouble::from(value))
 }
 
@@ -588,10 +618,7 @@ pub fn add_all_numbers(total: LongDouble, values: &[f64]) -> LongDouble {
     if let Some(start) = to_x87(total) {
         return from_x87(x87::add_all_numbers(start, values));
     }
-    values
-        .iter()
-        .filter(|value| !value.is_nan())
-        .fold(total, |total, &value| total + LongDouble::from(value))
+    blocks::add_in_blocks::<true>(total, values)
 }
 
 /// `total` times every value in order, rounding after each multiplication, as GNU R's `prod`
@@ -2217,12 +2244,13 @@ mod tests {
 
     #[test]
     fn slice_sums_match_the_model() {
-        let cases: [&[f64]; 6] = [
+        let cases: [&[f64]; 7] = [
             &[],
             &[1.0, 2.0, 3.0],
             &[1e300, 1e300, -1e300, 0.1, 5e-324],
             &[f64::MAX, f64::MAX, -f64::MAX],
             &[1.0, f64::INFINITY, -f64::INFINITY],
+            &[f64::MAX, f64::MAX, -f64::INFINITY],
             &[-0.0, -0.0],
         ];
         for values in cases {

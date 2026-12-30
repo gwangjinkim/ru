@@ -3653,7 +3653,12 @@ unsafe fn summary(call: &Call<'_>, function: Summary) -> R<Sexp> {
                     // assist of about 150 cycles.
                     let item_sum = if item.kind() == SexpType::Real {
                         let reals = values::reals(values::materialize(item)?);
-                        if na_rm {
+                        if let Some(total) =
+                            long_double::add_all_on_threads(LongDouble::ZERO, reals, na_rm)
+                                .and_then(LongDouble::finite)
+                        {
+                            total.to_f64()
+                        } else if na_rm {
                             long_double::add_all_numbers(LongDouble::ZERO, reals).to_f64()
                         } else {
                             // The first NaN the running sum meets is the answer, whether an
@@ -4185,7 +4190,9 @@ unsafe fn do_mean(call: &Call<'_>) -> R<Sexp> {
         }
         SexpType::Real => {
             let data = values::reals(operand);
-            if let Some(total) = long_double::add_all(LongDouble::ZERO, data).finite() {
+            let total = long_double::add_all_on_threads(LongDouble::ZERO, data, false)
+                .unwrap_or_else(|| long_double::add_all(LongDouble::ZERO, data));
+            if let Some(total) = total.finite() {
                 return scalar_real(long_double_mean_from_total(data, total).to_f64());
             }
             // GNU R sums in x87 long double, where NA's payload outranks a plain NaN's.
@@ -5799,11 +5806,7 @@ unsafe fn do_tabulate(call: &Call<'_>) -> R<Sexp> {
     let bins = values::materialize(call.arg(0))?;
     let count = values::as_integer_scalar_warning(call.arg(1))?.max(0) as usize;
     let result = alloc(SexpType::Integer, count)?;
-    for &value in values::ints(bins) {
-        if value != NA_INTEGER && value >= 1 && (value as usize) <= count {
-            values::ints_mut(result)[value as usize - 1] += 1;
-        }
-    }
+    kernels::tabulate(values::ints(bins), values::ints_mut(result));
     Ok(result)
 }
 

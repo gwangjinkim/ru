@@ -42,7 +42,10 @@ use {
         hash::{Hash, Hasher},
         sync::{
             Mutex, PoisonError, RwLock, RwLockReadGuard,
-            atomic::{AtomicU8, Ordering as AtomicOrdering},
+            atomic::{
+                AtomicU8, AtomicU32,
+                Ordering::{self as AtomicOrdering, Relaxed},
+            },
         },
     },
 };
@@ -1773,7 +1776,14 @@ fn for_each_member(
 
 /// Moves each element of `source` into the piece of its level, for elements stored inline.
 /// Each target is exactly as long as the count of its level's codes over `source`, recycled.
-fn scatter<T: Copy>(source: &[T], codes: &[i32], targets: &mut [&mut [T]]) {
+fn scatter<T: Copy + Send + Sync>(source: &[T], codes: &[i32], targets: &mut [&mut [T]]) {
+    let stretches = threads::available() * 2;
+    if worth_threads(source.len() / 2)
+        && codes.len() == source.len()
+        && targets.len() * stretches <= source.len() / 8
+    {
+        return scatter_on_threads(source, codes, targets, stretches);
+    }
     let mut cursors: SmallVec<[std::slice::IterMut<'_, T>; 16]> =
         targets.iter_mut().map(|target| target.iter_mut()).collect();
     for chunk in source.chunks(codes.len().max(1)) {
@@ -1783,6 +1793,61 @@ fn scatter<T: Copy>(source: &[T], codes: &[i32], targets: &mut [&mut [T]]) {
             }
         }
     }
+}
+
+/// [`scatter`] on every core. The counts of the stretches before it tell each stretch of
+/// `source` where its elements go in every piece.
+fn scatter_on_threads<T: Copy + Send + Sync>(
+    source: &[T],
+    codes: &[i32],
+    targets: &mut [&mut [T]],
+    stretches: usize,
+) {
+    let size = source.len().div_ceil(stretches);
+    let levels = targets.len();
+    let mut cursors: Vec<Vec<usize>> = vec![Vec::new(); stretches];
+    threads::split(&mut cursors, 1, |start, cursors| {
+        for (cursors, codes) in cursors.iter_mut().zip(codes.chunks(size).skip(start)) {
+            cursors.resize(levels, 0);
+            for &code in codes {
+                if let Some(count) = cursors.get_mut(level_of(code)) {
+                    *count += 1;
+                }
+            }
+        }
+        false
+    });
+    let mut starts = vec![0usize; levels];
+    for cursors in &mut cursors {
+        for (start, cursor) in starts.iter_mut().zip(cursors) {
+            *start += std::mem::replace(cursor, *start);
+        }
+    }
+    debug_assert!(
+        starts
+            .iter()
+            .zip(&*targets)
+            .all(|(&end, target)| end == target.len())
+    );
+    let pieces: Vec<Scattered<T>> = targets
+        .iter_mut()
+        .map(|target| Scattered(target.as_mut_ptr()))
+        .collect();
+    threads::split(&mut cursors, 1, |start, cursors| {
+        let chunks = source.chunks(size).zip(codes.chunks(size)).skip(start);
+        for (cursors, (source, codes)) in cursors.iter_mut().zip(chunks) {
+            for (&value, &code) in source.iter().zip(codes) {
+                let level = level_of(code);
+                if let Some(cursor) = cursors.get_mut(level) {
+                    // SAFETY: the counts gave this stretch the place, which is in the piece,
+                    // as its length is the count of its level's codes.
+                    unsafe { pieces[level].write(*cursor, value) };
+                    *cursor += 1;
+                }
+            }
+        }
+        false
+    });
 }
 
 /// The 0-based level of a factor code, with `NA` mapped past every level.
@@ -3600,6 +3665,10 @@ unsafe fn match_positions(table: PlainKeys<'_>, x: PlainKeys<'_>, positions: &mu
     match (table, x) {
         (PlainKeys::Integer(table), PlainKeys::Integer(x)) => {
             if let Some(range) = DenseRange::of(table, table.len().max(x.len())) {
+                if worth_threads(x.len()) {
+                    dense_matches_on_threads(range, table, x, positions);
+                    return true;
+                }
                 let mut first: SmallVec<[i32; 32]> = smallvec![0; range.slots()];
                 for (index, &value) in table.iter().enumerate().rev() {
                     first[range.slot(value)] = index as i32 + 1;
@@ -3644,6 +3713,10 @@ unsafe fn duplicate_flags(keys: PlainKeys<'_>, from_last: bool, first_only: bool
     match keys {
         PlainKeys::Integer(values) => {
             if let Some(range) = DenseRange::of(values, values.len()) {
+                // Bits for many distinct values fit the cache that one position each would not.
+                if range.slots() <= 1 << 16 && worth_threads(values.len()) {
+                    return Some(dense_duplicates_on_threads(range, values, from_last));
+                }
                 let mut seen = Bits::new(range.slots());
                 return Some(visit_in_order(values.len(), from_last, |index| {
                     !seen.insert(range.slot(values[index]))
@@ -3685,14 +3758,33 @@ struct DenseRange {
 
 impl DenseRange {
     fn of(values: &[i32], count: usize) -> Option<Self> {
-        let (mut min, mut max) = (i32::MAX, i32::MIN);
-        for &value in values {
-            if value != NA_INTEGER {
-                min = min.min(value);
+        let ends = |values: &[i32]| {
+            let (mut min, mut max) = (i32::MAX, i32::MIN);
+            for &value in values {
+                // `NA` is the lowest integer, so it raises no maximum.
+                min = min.min(if value == NA_INTEGER { i32::MAX } else { value });
                 max = max.max(value);
             }
-        }
-        if min > max {
+            (min, max)
+        };
+        let (min, max) = if worth_threads(values.len()) {
+            let size = values.len().div_ceil(threads::available() * 4);
+            let mut parts = vec![(i32::MAX, i32::MIN); values.len().div_ceil(size)];
+            threads::split(&mut parts, 1, |start, parts| {
+                for (part, values) in parts.iter_mut().zip(values.chunks(size).skip(start)) {
+                    *part = ends(values);
+                }
+                false
+            });
+            parts
+                .into_iter()
+                .fold((i32::MAX, i32::MIN), |(min, max), part| {
+                    (min.min(part.0), max.max(part.1))
+                })
+        } else {
+            ends(values)
+        };
+        if max == i32::MIN {
             return Some(Self { min: 0, span: 0 });
         }
         let span = (i64::from(max) - i64::from(min) + 1) as usize;
@@ -3730,6 +3822,9 @@ fn hashed_matches<K: TableKey + Eq>(
     x_key: impl Fn(usize) -> K,
     out: &mut [i32],
 ) -> bool {
+    if worth_threads(out.len()) {
+        return hashed_matches_on_threads(table_count, Shared(table_key), Shared(x_key), out);
+    }
     let mut table = PositionTable::new(table_count, false);
     for index in 0..table_count {
         let key = table_key(index);
@@ -3757,6 +3852,9 @@ fn hashed_duplicates<K: TableKey + Eq>(
     first_only: bool,
     key_at: impl Fn(usize) -> K,
 ) -> Option<Bits> {
+    if !first_only && worth_threads(count) {
+        return hashed_duplicates_on_threads(count, from_last, Shared(key_at));
+    }
     let mut table = PositionTable::new(count, first_only);
     let mut duplicated = Bits::new(count);
     let words = duplicated.words.len();
@@ -3780,6 +3878,281 @@ fn hashed_duplicates<K: TableKey + Eq>(
         }
     }
     Some(duplicated)
+}
+
+/// A function that reads vectors no one writes meanwhile, which any thread may call.
+struct Shared<F>(F);
+
+// SAFETY: every caller's function only reads elements of rooted vectors and flags of the strings
+// in them, while the thread that could change either waits for the call to end.
+unsafe impl<F> Sync for Shared<F> {}
+
+impl<F> Shared<F> {
+    fn read<K>(&self, index: usize) -> K
+    where
+        F: Fn(usize) -> K,
+    {
+        (self.0)(index)
+    }
+}
+
+/// Which of `parts` a key belongs to. Its slot in a table comes from other bits of the hash.
+fn part_of<K: TableKey>(key: K, parts: usize) -> usize {
+    ((key.table_hash() & 0xffff_ffff) * parts as u64 >> 32) as usize
+}
+
+/// How many keys are looked up together: their slots are fetched from memory at once.
+const BATCH: usize = 32;
+
+/// Calls `visit` for each index below `count` whose key belongs to `part`, first to last or, with
+/// `backwards`, last to first, until it returns false. Collecting the indices first spares the
+/// processor a branch that it could not predict.
+fn visit_part<K: TableKey>(
+    count: usize,
+    backwards: bool,
+    (part, parts): (usize, usize),
+    key_at: impl Fn(usize) -> K,
+    mut visit: impl FnMut(&[u32]) -> bool,
+) -> bool {
+    const STRETCH: usize = 512;
+    let mut found = [0u32; STRETCH];
+    for step in 0..count.div_ceil(STRETCH) {
+        let first = step * STRETCH;
+        let mut kept = 0;
+        for offset in first..count.min(first + STRETCH) {
+            let index = if backwards {
+                count - 1 - offset
+            } else {
+                offset
+            };
+            found[kept] = index as u32;
+            kept += usize::from(part_of(key_at(index), parts) == part);
+        }
+        if !found[..kept].chunks(BATCH).all(&mut visit) {
+            return false;
+        }
+    }
+    true
+}
+
+/// [`hashed_matches`] with every core looking up its stretch of `x`. A long table is one table
+/// per core, each holding the keys of one part, so that the cores fill them side by side.
+fn hashed_matches_on_threads<K: TableKey + Eq, T: Fn(usize) -> K, X: Fn(usize) -> K>(
+    table_count: usize,
+    table_key: Shared<T>,
+    x_key: Shared<X>,
+    out: &mut [i32],
+) -> bool {
+    let (table_key, x_key) = (&table_key, &x_key);
+    let at = |index: usize| table_key.read(index);
+    let parts = if worth_threads(table_count) {
+        threads::available()
+    } else {
+        1
+    };
+    let mut tables: Vec<Option<PositionTable>> = (0..parts).map(|_| None).collect();
+    let inexact = threads::split(&mut tables, 1, |start, tables| {
+        tables.iter_mut().enumerate().any(|(offset, slot)| {
+            let mut table = PositionTable::new(table_count / parts, false);
+            let exact = visit_part(table_count, false, (start + offset, parts), at, |indices| {
+                for &index in indices {
+                    table.fetch(at(index as usize));
+                }
+                indices.iter().all(|&index| {
+                    let key = at(index as usize);
+                    table.find_or_insert(key, index as usize, at).is_some() || key.exact()
+                })
+            });
+            *slot = Some(table);
+            !exact
+        })
+    });
+    let Some(tables) = tables.into_iter().collect::<Option<Vec<_>>>() else {
+        return false;
+    };
+    if inexact {
+        return false;
+    }
+    !threads::split(out, 1, |start, out| {
+        for (batch, out) in out.chunks_mut(BATCH).enumerate() {
+            let first = start + batch * BATCH;
+            for index in first..first + out.len() {
+                let key = x_key.read(index);
+                tables[part_of(key, parts)].fetch(key);
+            }
+            for (index, position) in (first..).zip(out) {
+                let key = x_key.read(index);
+                *position = match tables[part_of(key, parts)].find(key, at) {
+                    Some(found) => found as i32 + 1,
+                    None if key.exact() => 0,
+                    None => return true,
+                };
+            }
+        }
+        false
+    })
+}
+
+/// [`hashed_duplicates`] for few distinct keys: each core flags what repeats a key within its
+/// stretch, and then this thread flags what repeats one of an earlier stretch. The outer `None`
+/// says that there are too many distinct keys for that.
+fn repeated_duplicates_on_threads<K: TableKey + Eq, F: Fn(usize) -> K>(
+    count: usize,
+    from_last: bool,
+    key_at: &Shared<F>,
+) -> Option<Option<Bits>> {
+    let at = |index: usize| key_at.read(index);
+    let mut flags = Bits::new(count);
+    let words = flags.words.len().div_ceil(threads::available());
+    let many = words * 64 / 16;
+    // Each stretch's words and the places of its distinct keys, in visiting order.
+    let mut stretches: Vec<(&mut [u64], Vec<u32>)> = flags
+        .words
+        .chunks_mut(words)
+        .map(|words| (words, Vec::new()))
+        .collect();
+    let too_many = threads::split(&mut stretches, 1, |start, stretches| {
+        stretches.iter_mut().enumerate().any(|(offset, stretch)| {
+            let (flags, distinct) = stretch;
+            let first = (start + offset) * words * 64;
+            let size = (flags.len() * 64).min(count - first);
+            let mut table = PositionTable::new(many, false);
+            for step in 0..size {
+                let place = if from_last { size - 1 - step } else { step };
+                let index = first + place;
+                if table.find_or_insert(at(index), index, at).is_some() {
+                    flags[place / 64] |= 1 << (place % 64);
+                } else if distinct.len() == many {
+                    return true;
+                } else {
+                    distinct.push(index as u32);
+                }
+            }
+            false
+        })
+    });
+    if too_many {
+        return None;
+    }
+    let mut distinct: Vec<Vec<u32>> = stretches.into_iter().map(|(_, places)| places).collect();
+    if from_last {
+        distinct.reverse();
+    }
+    let mut table = PositionTable::new(distinct.iter().map(Vec::len).sum(), false);
+    for index in distinct.into_iter().flatten() {
+        let index = index as usize;
+        let key = at(index);
+        if table.find_or_insert(key, index, at).is_some() {
+            flags.insert(index);
+        } else if !key.exact() {
+            return Some(None);
+        }
+    }
+    Some(Some(flags))
+}
+
+/// [`hashed_duplicates`] with each core flagging the elements whose keys belong to its part.
+fn hashed_duplicates_on_threads<K: TableKey + Eq, F: Fn(usize) -> K>(
+    count: usize,
+    from_last: bool,
+    key_at: Shared<F>,
+) -> Option<Bits> {
+    let key_at = &key_at;
+    if let Some(flags) = repeated_duplicates_on_threads(count, from_last, key_at) {
+        return flags;
+    }
+    let at = |index: usize| key_at.read(index);
+    let parts = threads::available();
+    let mut flags: Vec<Option<Bits>> = (0..parts).map(|_| None).collect();
+    let inexact = threads::split(&mut flags, 1, |start, flags| {
+        flags.iter_mut().enumerate().any(|(offset, slot)| {
+            let mut table = PositionTable::new(count / parts, false);
+            let mut duplicated = Bits::new(count);
+            threads::claim_zeroed(&mut duplicated.words);
+            let part = (start + offset, parts);
+            let exact = visit_part(count, from_last, part, at, |indices| {
+                for &index in indices {
+                    table.fetch(at(index as usize));
+                }
+                indices.iter().all(|&index| {
+                    let index = index as usize;
+                    let key = at(index);
+                    if table.find_or_insert(key, index, at).is_some() {
+                        duplicated.insert(index);
+                        return true;
+                    }
+                    key.exact()
+                })
+            });
+            *slot = Some(duplicated);
+            !exact
+        })
+    });
+    if inexact {
+        return None;
+    }
+    flags.into_iter().flatten().reduce(|mut all, part| {
+        for (word, more) in all.words.iter_mut().zip(part.words) {
+            *word |= more;
+        }
+        all
+    })
+}
+
+/// The place of the first element with each value in `range`, or the last with `last`, as the
+/// higher the sooner visited and 0 for a value that `values` lacks.
+fn dense_places(range: DenseRange, values: &[i32], last: bool) -> Vec<AtomicU32> {
+    let places: Vec<AtomicU32> = (0..range.slots()).map(|_| AtomicU32::new(0)).collect();
+    let size = values.len().div_ceil(threads::available() * 16).max(1);
+    threads::for_each(values.len().div_ceil(size), |stretch| {
+        let first = stretch * size;
+        for (index, &value) in (first..).zip(&values[first..values.len().min(first + size)]) {
+            let place = place_of(index, last);
+            let slot = &places[range.slot(value)];
+            // Most values come again, which this read finds out without claiming the slot.
+            if slot.load(Relaxed) < place {
+                slot.fetch_max(place, Relaxed);
+            }
+        }
+    });
+    places
+}
+
+fn place_of(index: usize, last: bool) -> u32 {
+    if last {
+        index as u32 + 1
+    } else {
+        !(index as u32)
+    }
+}
+
+fn dense_matches_on_threads(range: DenseRange, table: &[i32], x: &[i32], positions: &mut [i32]) {
+    let places = dense_places(range, table, false);
+    threads::split(positions, 1, |start, positions| {
+        for (position, &value) in positions.iter_mut().zip(&x[start..]) {
+            // A vacant slot's 0 becomes 0 here too.
+            *position = range.find(value).map_or(0, |slot| {
+                (!places[slot].load(Relaxed)).wrapping_add(1) as i32
+            });
+        }
+        false
+    });
+}
+
+fn dense_duplicates_on_threads(range: DenseRange, values: &[i32], from_last: bool) -> Bits {
+    let places = dense_places(range, values, from_last);
+    let mut flags = Bits::new(values.len());
+    threads::split(&mut flags.words, 1, |start, words| {
+        for (index, word) in (start..).zip(words) {
+            let first = index * 64;
+            for (bit, &value) in values[first..].iter().take(64).enumerate() {
+                let place = places[range.slot(value)].load(Relaxed);
+                *word |= u64::from(place != place_of(first + bit, from_last)) << bit;
+            }
+        }
+        false
+    });
+    flags
 }
 
 /// Element `index`'s bit in the word starting at `base`, set when it repeats a key already in
@@ -4036,6 +4409,13 @@ impl PositionTable {
         None
     }
 
+    /// Starts to read the key's slot from memory, ahead of a lookup.
+    #[inline(always)]
+    fn fetch<K: TableKey>(&self, key: K) {
+        let slot = (key.table_hash() >> 32 >> self.shift) as usize;
+        threads::fetch(&self.slots, slot);
+    }
+
     fn find<K: TableKey + Eq>(&self, key: K, key_at: impl Fn(usize) -> K) -> Option<usize> {
         let slots: &[u64] = &self.slots;
         let mask = slots.len() - 1;
@@ -4077,7 +4457,10 @@ impl PositionTable {
             usize::MAX
         };
         let size = wanted.clamp(2 * self.slots.len(), largest);
-        let bigger = smallvec![0; size];
+        let mut bigger: SmallVec<[u64; 32]> = smallvec![0; size];
+        if !self.stops_early {
+            threads::claim_zeroed(&mut bigger);
+        }
         let old = std::mem::replace(&mut self.slots, bigger);
         self.shift -= size.trailing_zeros() - old.len().trailing_zeros();
         let slots: &mut [u64] = &mut self.slots;

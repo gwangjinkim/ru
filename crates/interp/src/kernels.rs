@@ -1728,14 +1728,66 @@ pub fn choose<T: Copy + Send + Sync>(
 /// The total of integers or logicals in 64 bits, or `None` when one is `NA` and `na_rm` is
 /// false. With `na_rm`, an `NA` counts as nothing.
 pub fn sum_integers(values: &[i32], na_rm: bool) -> Option<i64> {
-    let mut total = 0i64;
-    let mut missing = false;
-    for &value in values {
-        let is_na = value == NA_INTEGER;
-        missing |= is_na;
-        total += if is_na { 0 } else { i64::from(value) };
+    let total = |values: &[i32]| {
+        // Blocks short enough for a count of `NA`s in 32 bits, so that both sums vectorize.
+        let (mut total, mut missing) = (0i64, 0i64);
+        for block in values.chunks(1 << 16) {
+            let mut found = 0i32;
+            for &value in block {
+                let is_na = value == NA_INTEGER;
+                found += i32::from(is_na);
+                total += i64::from(if is_na { 0 } else { value });
+            }
+            missing += i64::from(found);
+        }
+        (total, missing)
+    };
+    let (total, missing) = if values.len() < threads::cheap() {
+        total(values)
+    } else {
+        let block = values.len().div_ceil(threads::available() * 4);
+        let mut parts = vec![(0, 0); values.len().div_ceil(block)];
+        threads::split(&mut parts, 1, |start, parts| {
+            for (part, block) in parts.iter_mut().zip(values.chunks(block).skip(start)) {
+                *part = total(block);
+            }
+            false
+        });
+        parts
+            .into_iter()
+            .fold((0, 0), |all, part| (all.0 + part.0, all.1 + part.1))
+    };
+    (na_rm || missing == 0).then_some(total)
+}
+
+/// Adds to `counts[k - 1]` how often each `k` occurs in `bins`. Others, `NA` too, count nowhere.
+pub fn tabulate(bins: &[i32], counts: &mut [i32]) {
+    let count_into = |bins: &[i32], counts: &mut [i32]| {
+        for &bin in bins {
+            if let Some(count) = counts.get_mut((bin as u32).wrapping_sub(1) as usize) {
+                *count += 1;
+            }
+        }
+    };
+    let threads = threads::available();
+    if threads == 1 || bins.len() < threads::cheap() || counts.len() > bins.len() / (8 * threads) {
+        return count_into(bins, counts);
     }
-    (na_rm || !missing).then_some(total)
+    let all = std::sync::Mutex::new(counts);
+    let size = bins.len().div_ceil(threads);
+    threads::for_each(threads, |part| {
+        let Some(bins) = bins.chunks(size).nth(part) else {
+            return;
+        };
+        let length = all.lock().map_or(0, |all| all.len());
+        let mut counts = vec![0; length];
+        count_into(bins, &mut counts);
+        if let Ok(mut all) = all.lock() {
+            for (all, count) in all.iter_mut().zip(counts) {
+                *all += count;
+            }
+        }
+    });
 }
 
 /// The position of the first largest (`is_max`) or smallest value that is not NaN or NA, as

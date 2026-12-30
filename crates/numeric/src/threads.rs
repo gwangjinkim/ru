@@ -128,6 +128,31 @@ pub fn split<T: Send>(
     found.into_inner()
 }
 
+/// Writes a zero into every page of zeroed memory that is about to be read and written in no
+/// order. The system maps a page that is read first to a shared page of zeros, and replacing
+/// that one at the first write interrupts every core that runs a thread of the process.
+pub fn claim_zeroed(items: &mut [u64]) {
+    for item in items.iter_mut().step_by(4096 / size_of::<u64>()) {
+        // SAFETY: a plain write to a borrowed item, volatile so that it is not optimized out.
+        unsafe { std::ptr::write_volatile(item, 0) };
+    }
+}
+
+/// Asks the processor to bring `items[index]` into its cache.
+#[inline(always)]
+pub fn fetch<T>(items: &[T], index: usize) {
+    #[cfg(target_arch = "x86_64")]
+    if index < items.len() {
+        // SAFETY: the place is in the slice, and SSE is part of the architecture.
+        unsafe {
+            use std::arch::x86_64::{_MM_HINT_T0, _mm_prefetch};
+            _mm_prefetch::<_MM_HINT_T0>(items.as_ptr().add(index).cast());
+        }
+    }
+    #[cfg(not(target_arch = "x86_64"))]
+    let _ = (items, index);
+}
+
 /// Blocks every signal of this thread until dropped; threads started meanwhile inherit that.
 struct SignalsBlocked {
     #[cfg(unix)]
