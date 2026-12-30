@@ -32,8 +32,6 @@ use {
     crate::routines::{integer_values, real_values},
     heap::object::{NA_REAL, Sexp, SexpType},
     interp::{builtin_libraries::NativeCall, eval, random, unwind::R, values},
-    rustc_hash::FxHashMap,
-    std::mem,
 };
 
 /// Calls the stats function `name` (as the calling R code sees it) on numeric arguments and
@@ -346,71 +344,75 @@ pub unsafe fn psmirnov_exact(call: &NativeCall<'_>) -> R<Sexp> {
     let (md, nd) = (m as f64, n as f64);
     let mut result = Vec::with_capacity(q.len());
     for &statistic in &q {
-        // The statistic is a multiple of 1 / lcm(m, n); compare on the integer scale with a
-        // little slack so that rounding in `statistic` does not move a path across the band.
-        let bound = statistic * md * nd - 1e-7;
-        let check = |i: usize, j: usize| {
-            checks
-                .as_ref()
-                .is_none_or(|flags| flags.get(i + j).copied().unwrap_or(true))
-        };
+        // Half a step below the statistic, so that rounding does not turn an equality into an
+        // inequality.
+        let bound = (0.5 + (statistic * md * nd - 1e-7).floor()) / (md * nd);
         let outside = |i: usize, j: usize| -> bool {
-            let difference = i as f64 * nd - j as f64 * md;
+            let difference = i as f64 / md - j as f64 / nd;
             let difference = if two_sided {
                 difference.abs()
             } else {
                 difference
             };
-            check(i, j) && difference >= bound
+            difference >= bound
+                && checks
+                    .as_ref()
+                    .is_none_or(|flags| flags.get(i + j).copied().unwrap_or(true))
         };
-        if !lower_tail {
-            // `left[j]` is the probability that a random path to (i, j) has left the band.
-            let mut left = vec![0.0; n + 1];
-            for i in 0..=m {
-                for j in 0..=n {
-                    left[j] = if outside(i, j) {
-                        1.0
-                    } else if i == 0 && j == 0 {
-                        0.0
-                    } else {
-                        let total = (i + j) as f64;
-                        let from_above = if i > 0 {
-                            i as f64 / total * left[j]
-                        } else {
-                            0.0
-                        };
-                        let from_left = if j > 0 {
-                            j as f64 / total * left[j - 1]
-                        } else {
-                            0.0
-                        };
-                        from_above + from_left
-                    };
-                }
-            }
-            result.push(left[n]);
-            continue;
-        }
-        // `u[j]` is the probability that a random path reaches (i, j) inside the band.
-        let mut u = vec![0.0; n + 1];
-        u[0] = 1.0;
-        for j in 1..=n {
-            u[j] = if outside(0, j) { 0.0 } else { u[j - 1] };
-        }
-        for i in 1..=m {
-            let w = i as f64 / (i + n) as f64;
-            u[0] = if outside(i, 0) { 0.0 } else { w * u[0] };
-            for j in 1..=n {
-                u[j] = if outside(i, j) {
-                    0.0
-                } else {
-                    w * u[j] + u[j - 1]
-                };
-            }
-        }
-        result.push(u[n]);
+        let probability = if lower_tail {
+            path_stays_inside(m, n, outside)
+        } else {
+            path_leaves(m, n, outside)
+        };
+        result.push(probability);
     }
     values::real_vector(&result)
+}
+
+/// The probability that a random path to (m, n) stays inside the band.
+#[contraction::contract]
+fn path_stays_inside(m: usize, n: usize, outside: impl Fn(usize, usize) -> bool) -> f64 {
+    let mut u = vec![0.0; n + 1];
+    u[0] = 1.0;
+    for j in 1..=n {
+        u[j] = if outside(0, j) { 0.0 } else { u[j - 1] };
+    }
+    for i in 1..=m {
+        let w = i as f64 / (i + n) as f64;
+        u[0] = if outside(i, 0) { 0.0 } else { w * u[0] };
+        for j in 1..=n {
+            u[j] = if outside(i, j) {
+                0.0
+            } else {
+                w * u[j] + u[j - 1]
+            };
+        }
+    }
+    u[n]
+}
+
+/// The probability that a random path to (m, n) leaves the band, by Viehmann's recursion.
+#[contraction::contract]
+fn path_leaves(m: usize, n: usize, outside: impl Fn(usize, usize) -> bool) -> f64 {
+    let mut u = vec![0.0; n + 1];
+    for j in 1..=n {
+        u[j] = if outside(0, j) { 1.0 } else { u[j - 1] };
+    }
+    for i in 1..=m {
+        if outside(i, 0) {
+            u[0] = 1.0;
+        }
+        for j in 1..=n {
+            u[j] = if outside(i, j) {
+                1.0
+            } else {
+                let v = i as f64 / (i + j) as f64;
+                let w = j as f64 / (i + j) as f64;
+                v * u[j] + w * u[j - 1]
+            };
+        }
+    }
+    u[n]
 }
 
 /// The number of arrangements of `m` and `n` with Ansari-Bradley statistic `k`, memoized.
@@ -763,253 +765,6 @@ pub unsafe fn smirnov_sim(call: &NativeCall<'_>) -> R<Sexp> {
     }
     random::put_rng_state()?;
     values::real_vector(&statistics)
-}
-
-/// `Fexact(x, pars, workspace, mult)`: the p-value of Fisher's exact test for an r x c table, the
-/// total probability of the tables with the observed margins that are at most `1 + 1e-7` times as
-/// likely as the observed one. It is always exact; `pars`'s hybrid approximation does not apply.
-/// The workspace bounds the steps and the memory of the search, and a table that needs more is an
-/// error as in GNU R, because callers catch that error to simulate the p-value instead.
-///
-/// A table's probability is a constant times the product of `1 / x!` over its cells, so the search
-/// works with `-sum(log(x!))`, the table's value. Tables are built column by column as paths
-/// through a network whose nodes are the sorted remaining row sums, since a node's completions
-/// depend only on that multiset, and paths reaching a node with the same value merge. Bounds on
-/// what a node's completions can add (each remaining column maximized or minimized alone) settle
-/// most paths at once: one whose every completion is below the threshold counts their closed-form
-/// total, and one whose every completion is above it is dropped.
-#[contraction::contract]
-pub unsafe fn fexact(call: &NativeCall<'_>) -> R<Sexp> {
-    let x = call.arg(0);
-    let Some([rows, columns]) =
-        values::dims(x).and_then(|dims| <[usize; 2]>::try_from(&dims[..]).ok())
-    else {
-        return Err(call.error("'x' must be a matrix"));
-    };
-    let counts = integer_values(x)?;
-    if counts.len() != rows * columns || counts.iter().any(|&count| count < 0) {
-        return Err(call.error("all entries of 'x' must be nonnegative and finite"));
-    }
-    let cell = |row: usize, column: usize| counts[row + column * rows] as usize;
-    let mut row_sums: Vec<usize> = (0..rows)
-        .map(|row| (0..columns).map(|column| cell(row, column)).sum())
-        .collect();
-    let mut column_sums: Vec<usize> = (0..columns)
-        .map(|column| (0..rows).map(|row| cell(row, column)).sum())
-        .collect();
-    let total: usize = row_sums.iter().sum();
-    let factorial = log_factorials(total);
-    let observed: f64 = -counts
-        .iter()
-        .map(|&count| factorial[count as usize])
-        .sum::<f64>();
-    row_sums.retain(|&sum| sum > 0);
-    column_sums.retain(|&sum| sum > 0);
-    if row_sums.len() < 2 || column_sums.len() < 2 {
-        return values::real_vector(&[1.0]);
-    }
-    // A node is one remaining sum per row, so the shorter side makes far fewer nodes.
-    if row_sums.len() > column_sums.len() {
-        mem::swap(&mut row_sums, &mut column_sums);
-    }
-    row_sums.sort_unstable();
-    // GNU R numbers its nodes with an `int`, and refuses tables whose largest number overflows it.
-    let mut multiplier = 1;
-    for (index, sum) in row_sums.iter().enumerate() {
-        if sum + 1 > i32::MAX as usize / multiplier {
-            let code = if index + 1 == row_sums.len() { 501 } else { 5 };
-            return Err(call.error(format!(
-                "FEXACT error {code}.\nThe hash table key cannot be computed because the largest key\nis larger than the largest representable int.\nThe algorithm cannot proceed.\nReduce the workspace, consider using 'simulate.p.value=TRUE' or another algorithm."
-            )));
-        }
-        multiplier *= sum + 1;
-    }
-    // Wide columns early make the bounds bite sooner.
-    column_sums.sort_unstable_by(|left, right| right.cmp(left));
-    let constant = row_sums.iter().map(|&sum| factorial[sum]).sum::<f64>()
-        + column_sums.iter().map(|&sum| factorial[sum]).sum::<f64>()
-        - factorial[total];
-    let threshold = observed + 1e-7f64.ln_1p();
-    let workspace = values::as_integer_scalar(call.arg(2)).max(0) as usize;
-    // At the default workspace, the hardest tables GNU R solves take a third of the steps and 60%
-    // of the stored paths.
-    let mut steps = workspace.saturating_mul(5_000);
-    let most_paths = workspace.saturating_mul(25);
-    let mut p_value = Neumaier::default();
-    // `FxHashMap` iterates in the same order in every process, and the order decides how the
-    // probabilities round as they add up and which of two nearly equal paths' values is kept.
-    let mut stage: FxHashMap<Vec<usize>, PastPaths> = FxHashMap::default();
-    stage.insert(row_sums, PastPaths::start());
-    for (index, &column_sum) in column_sums.iter().enumerate() {
-        let remaining = &column_sums[index..];
-        let mut next: FxHashMap<Vec<usize>, PastPaths> = FxHashMap::default();
-        let mut stored = 0;
-        for (node, paths) in stage {
-            if index + 1 == column_sums.len() {
-                let last = -node.iter().map(|&sum| factorial[sum]).sum::<f64>();
-                for &(value, multiplicity) in paths.values.values() {
-                    if value + last <= threshold {
-                        p_value.add(multiplicity * (constant + value + last).exp());
-                    }
-                }
-                continue;
-            }
-            let (mut upper, mut lower) = (0.0, 0.0);
-            for &sum in remaining {
-                upper += most_even_column(sum, &node, &factorial);
-                lower += most_concentrated_column(sum, &node, &factorial);
-            }
-            let left: usize = node.iter().sum();
-            let completions = factorial[left]
-                - node.iter().map(|&sum| factorial[sum]).sum::<f64>()
-                - remaining.iter().map(|&sum| factorial[sum]).sum::<f64>();
-            let mut open = Vec::new();
-            for &(value, multiplicity) in paths.values.values() {
-                if value + upper <= threshold {
-                    p_value.add(multiplicity * (constant + value + completions).exp());
-                } else if value + lower <= threshold {
-                    open.push((value, multiplicity));
-                }
-            }
-            if open.is_empty() {
-                continue;
-            }
-            let mut cells = vec![0; node.len()];
-            let searched = column_choices(&node, column_sum, 0, &mut cells, &mut |cells| {
-                steps = steps.checked_sub(NODE_COST + open.len())?;
-                let mut child: Vec<usize> = node
-                    .iter()
-                    .zip(cells)
-                    .map(|(&sum, &count)| sum - count)
-                    .collect();
-                child.sort_unstable();
-                let step = -cells.iter().map(|&count| factorial[count]).sum::<f64>();
-                let entry = next.entry(child).or_default();
-                let known = entry.values.len();
-                for &(value, multiplicity) in &open {
-                    entry.add(value + step, multiplicity);
-                }
-                stored += entry.values.len() - known;
-                (stored <= most_paths).then_some(())
-            });
-            if searched.is_none() {
-                return Err(call.error(format!(
-                    "FEXACT error 7: a workspace of {workspace} is too small for this problem.\nIncrease workspace or consider using 'simulate.p.value=TRUE'"
-                )));
-            }
-        }
-        stage = next;
-    }
-    values::real_vector(&[p_value.total()])
-}
-
-/// The steps that building and finding a node cost; extending a path costs one.
-const NODE_COST: usize = 16;
-
-/// The paths that reach one node, by value: equal values, up to rounding, merge into one
-/// entry with the number of paths behind it.
-#[derive(Default)]
-struct PastPaths {
-    values: FxHashMap<i64, (f64, f64)>,
-}
-
-impl PastPaths {
-    fn start() -> PastPaths {
-        let mut paths = PastPaths::default();
-        paths.add(0.0, 1.0);
-        paths
-    }
-
-    #[contraction::contract]
-    fn add(&mut self, value: f64, multiplicity: f64) {
-        // Values that agree to 1e-9 are the same table value computed in a different order.
-        let key = (value * 1e9).round() as i64;
-        self.values.entry(key).or_insert((value, 0.0)).1 += multiplicity;
-    }
-}
-
-/// Calls `visit` with every column of cells summing to `left` from row `row` on, each cell
-/// capped by its remaining row sum in `node`, until `visit` returns `None`.
-fn column_choices(
-    node: &[usize],
-    left: usize,
-    row: usize,
-    cells: &mut [usize],
-    visit: &mut impl FnMut(&[usize]) -> Option<()>,
-) -> Option<()> {
-    if row + 1 == node.len() {
-        if left <= node[row] {
-            cells[row] = left;
-            visit(cells)?;
-        }
-        return Some(());
-    }
-    let capacity_after: usize = node[row + 1..].iter().sum();
-    for count in left.saturating_sub(capacity_after)..=left.min(node[row]) {
-        cells[row] = count;
-        column_choices(node, left - count, row + 1, cells, visit)?;
-    }
-    Some(())
-}
-
-/// Compensated summation, so thousands of small probabilities add up without drift.
-#[derive(Default)]
-struct Neumaier {
-    sum: f64,
-    compensation: f64,
-}
-
-impl Neumaier {
-    fn add(&mut self, value: f64) {
-        let sum = self.sum + value;
-        self.compensation += if self.sum.abs() >= value.abs() {
-            (self.sum - sum) + value
-        } else {
-            (value - sum) + self.sum
-        };
-        self.sum = sum;
-    }
-
-    fn total(&self) -> f64 {
-        self.sum + self.compensation
-    }
-}
-
-/// The largest `-sum(log(x!))` of a column with sum `sum` and cells capped by `rows`: the
-/// cells spread as evenly as the caps allow.
-fn most_even_column(sum: usize, rows: &[usize], log_factorials: &[f64]) -> f64 {
-    let mut order: Vec<usize> = rows.to_vec();
-    order.sort_unstable();
-    let mut left = sum;
-    let mut value = 0.0;
-    for (position, &cap) in order.iter().enumerate() {
-        // With caps ascending, a row below its share saturates and the rows after it, whose
-        // caps are at least as large, share the rest.
-        let rows_left = order.len() - position;
-        let count = if cap < left.div_ceil(rows_left) {
-            cap
-        } else {
-            left / rows_left
-        };
-        value -= log_factorials[count];
-        left -= count;
-    }
-    value
-}
-
-/// The smallest `-sum(log(x!))` of a column with sum `sum` and cells capped by `rows`: the
-/// largest caps fill first.
-fn most_concentrated_column(sum: usize, rows: &[usize], log_factorials: &[f64]) -> f64 {
-    let mut order: Vec<usize> = rows.to_vec();
-    order.sort_unstable_by(|left, right| right.cmp(left));
-    let mut left = sum;
-    let mut value = 0.0;
-    for &cap in &order {
-        let count = cap.min(left);
-        value -= log_factorials[count];
-        left -= count;
-    }
-    value
 }
 
 /// `chisq_sim(sr, sc, B, E)`: for `B` random tables with row sums `sr` and column sums `sc`,

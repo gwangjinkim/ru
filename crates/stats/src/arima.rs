@@ -4,18 +4,22 @@
 //! transition `T`, state noise covariance `V`, observation `y = Z'a` plus noise of variance
 //! `h`. The filter is the textbook one (Harvey, "Forecasting, Structural Time Series Models and
 //! the Kalman Filter", 1989; Durbin and Koopman, "Time Series Analysis by State Space Methods",
-//! 2001), and the initial covariance of the ARMA part solves the stationary Lyapunov equation
-//! `P = T P T' + R R'` directly.
+//! 2001), with the sums in GNU R's order so that the last digits are its own.
 
 use {
-    crate::routines::{real_matrix, real_values},
+    crate::{
+        arma0,
+        routines::{real_matrix, real_values},
+    },
     heap::object::{NA_REAL, Sexp, SexpType},
     interp::{
         arith,
         builtin_libraries::NativeCall,
+        eval,
         unwind::R,
         values::{self, symbols},
     },
+    numeric::contraction::{blocks, blocks_from},
 };
 
 /// The ARMA orders `arima` passes as `arma`: AR, MA, seasonal AR, seasonal MA, period,
@@ -226,10 +230,10 @@ pub unsafe fn css(call: &NativeCall<'_>) -> R<Sexp> {
     let mut count = 0usize;
     for l in condition..n {
         let mut value = w[l];
-        for (j, coefficient) in phi.iter().enumerate() {
+        for (j, coefficient) in blocks_from(12, phi.iter().enumerate()) {
             value -= *coefficient * w[l - j - 1];
         }
-        for j in 0..(l - condition).min(theta.len()) {
+        for j in blocks_from(12, 0..(l - condition).min(theta.len())) {
             value -= theta[j] * residuals[l - j - 1];
         }
         residuals[l] = value;
@@ -246,115 +250,161 @@ pub unsafe fn css(call: &NativeCall<'_>) -> R<Sexp> {
     }
 }
 
-/// `getQ0(phi, theta)`: the stationary covariance of the ARMA state, the solution of
-/// `P = T P T' + R R'` for the companion transition `T` and `R = (1, theta)`. The solution is
-/// exact, so it serves `getQ0bis(phi, theta, tol)` too.
+/// `getQ0(phi, theta)`: the stationary covariance of the ARMA state by Gardner's AS 154, the
+/// solution of `P = T P T' + R R'` for the companion transition `T` and `R = (1, theta)`.
+#[contraction::contract]
 pub unsafe fn get_q0(call: &NativeCall<'_>) -> R<Sexp> {
-    let phi = real_values(call.arg(0))?;
+    let mut phi = real_values(call.arg(0))?;
     let theta = real_values(call.arg(1))?;
-    let r = phi.len().max(theta.len() + 1);
-    let covariance = stationary_covariance(&phi, &theta, r)
-        .ok_or_else(|| call.error("the stationary covariance is singular"))?;
+    let (p, q) = (phi.len(), theta.len());
+    let r = p.max(q + 1);
+    if r > 350 {
+        return Err(call.error("maximum supported lag is 350"));
+    }
+    if r == 1 {
+        let variance = if p == 0 {
+            1.0
+        } else {
+            1.0 / (1.0 - phi[0] * phi[0])
+        };
+        return real_matrix(&[variance], 1, 1);
+    }
+    let np = r * (r + 1) / 2;
+    let noise = |i: usize| match i {
+        0 => 1.0,
+        i => theta.get(i - 1).copied().unwrap_or(0.0),
+    };
+    let mut v = Vec::with_capacity(np);
+    for j in 0..r {
+        for i in j..r {
+            v.push(noise(i) * noise(j));
+        }
+    }
+    phi.resize(r, 0.0);
+    let mut packed = vec![0.0; np];
+    let (mut thetab, mut xnext, mut xrow) = (vec![0.0; np], vec![0.0; np], vec![0.0; np]);
+    let mut rbar = vec![0.0; if p > 0 { np * (np - 1) / 2 } else { 0 }];
+    arma0::initial_covariance(
+        &phi,
+        &v,
+        p,
+        r,
+        &mut packed,
+        &mut thetab,
+        &mut xnext,
+        &mut xrow,
+        &mut rbar,
+    );
+    let mut covariance = vec![0.0; r * r];
+    let mut packed = packed.iter();
+    for i in 0..r {
+        for j in i..r {
+            let &value = packed.next().expect("a value for every pair");
+            covariance[r * i + j] = value;
+            covariance[i + r * j] = value;
+        }
+    }
     real_matrix(&covariance, r, r)
 }
 
-/// Solves the Lyapunov equation for the symmetric `r` by `r` covariance, with its upper
-/// triangle as unknowns.
+/// `getQ0bis(phi, theta, tol)`: the same covariance by Rossignol's method, the block product
+/// `A1 SX A1' + A1 SXZ A2' + (A1 SXZ A2')' + A2 A2'` with `A1[i, j] = phi[i + j]` and
+/// `A2[i, j] = theta[i + j]`, where `theta` starts with 1. `SX` holds the autocovariances of the
+/// process, and `SXZ` those between it and its noise.
 #[contraction::contract]
-fn stationary_covariance(phi: &[f64], theta: &[f64], r: usize) -> Option<Vec<f64>> {
-    let transition = |i: usize, j: usize| -> f64 {
-        let mut value = 0.0;
-        if j == 0 && i < phi.len() {
-            value += phi[i];
-        }
-        if j == i + 1 {
-            value += 1.0;
-        }
-        value
-    };
-    let noise: Vec<f64> = (0..r)
-        .map(|i| {
-            if i == 0 {
-                1.0
-            } else {
-                theta.get(i - 1).copied().unwrap_or(0.0)
-            }
-        })
-        .collect();
-    let index = |i: usize, j: usize| -> usize {
-        let (low, high) = if i <= j { (i, j) } else { (j, i) };
-        low * r - low * (low + 1) / 2 + high
-    };
-    let unknowns = r * (r + 1) / 2;
-    let mut system = vec![0.0; unknowns * unknowns];
-    let mut rhs = vec![0.0; unknowns];
-    for i in 0..r {
-        for j in i..r {
-            let row = index(i, j);
-            system[row * unknowns + row] += 1.0;
-            for k in 0..r {
-                let tik = transition(i, k);
-                if tik == 0.0 {
-                    continue;
-                }
-                for l in 0..r {
-                    let tjl = transition(j, l);
-                    if tjl != 0.0 {
-                        system[row * unknowns + index(k, l)] -= tik * tjl;
+pub unsafe fn get_q0_bis(call: &NativeCall<'_>) -> R<Sexp> {
+    let phi = real_values(call.arg(0))?;
+    let mut theta = vec![1.0];
+    theta.extend(real_values(call.arg(1))?);
+    let (p, q) = (phi.len(), theta.len() - 1);
+    let r = p.max(q + 1);
+    let mut covariance = vec![0.0; r * r];
+    if p > 0 {
+        let size = (p + q).max(p + 1);
+        let lag: Vec<f64> = std::iter::once(1.0)
+            .chain(phi.iter().map(|value| -value))
+            .collect();
+        let u = autocovariances(call, &lag, size)?;
+        for i in 0..r {
+            for j in i..r {
+                let sum = &mut covariance[r * i + j];
+                for k in 0..p.saturating_sub(i) {
+                    for l in k..=k + q {
+                        for m in 0..p.saturating_sub(j) {
+                            for n in m..=m + q {
+                                *sum += phi[i + k]
+                                    * phi[j + m]
+                                    * theta[l - k]
+                                    * theta[n - m]
+                                    * u[l.abs_diff(n)];
+                            }
+                        }
                     }
                 }
             }
-            rhs[row] = noise[i] * noise[j];
+        }
+        let mut cross = vec![0.0; q];
+        for i in 0..q {
+            let mut value = theta[i];
+            for j in blocks(i.saturating_sub(p)..i) {
+                value -= cross[j] * lag[i - j];
+            }
+            cross[i] = value;
+        }
+        for i in 0..r {
+            for j in i..r {
+                let sum = &mut covariance[r * i + j];
+                for k in 0..p.saturating_sub(i) {
+                    for l in blocks(k + 1..(q + 1).saturating_sub(j).max(k + 1)) {
+                        *sum += phi[i + k] * theta[j + l] * cross[l - k - 1];
+                    }
+                }
+                for k in 0..p.saturating_sub(j) {
+                    for l in blocks(k + 1..(q + 1).saturating_sub(i).max(k + 1)) {
+                        *sum += phi[j + k] * theta[i + l] * cross[l - k - 1];
+                    }
+                }
+            }
         }
     }
-    let solution = solve(&mut system, &mut rhs, unknowns)?;
-    let mut covariance = vec![0.0; r * r];
     for i in 0..r {
-        for j in 0..r {
-            covariance[i + j * r] = solution[index(i, j)];
+        for j in i..r {
+            let sum = &mut covariance[r * i + j];
+            for k in blocks(0..(q + 1).saturating_sub(j)) {
+                *sum += theta[i + k] * theta[j + k];
+            }
+            covariance[r * j + i] = covariance[r * i + j];
         }
     }
-    Some(covariance)
+    real_matrix(&covariance, r, r)
 }
 
-/// Gaussian elimination with partial pivoting of the row-major `n` by `n` system.
-#[contraction::contract]
-fn solve(matrix: &mut [f64], rhs: &mut [f64], n: usize) -> Option<Vec<f64>> {
-    for column in 0..n {
-        let pivot = (column..n).max_by(|&a, &b| {
-            matrix[a * n + column]
-                .abs()
-                .total_cmp(&matrix[b * n + column].abs())
-        })?;
-        if matrix[pivot * n + column] == 0.0 {
-            return None;
-        }
-        if pivot != column {
-            for k in 0..n {
-                matrix.swap(pivot * n + k, column * n + k);
-            }
-            rhs.swap(pivot, column);
-        }
-        for row in column + 1..n {
-            let factor = matrix[row * n + column] / matrix[column * n + column];
-            if factor == 0.0 {
-                continue;
-            }
-            for k in column..n {
-                matrix[row * n + k] -= factor * matrix[column * n + k];
-            }
-            rhs[row] -= factor * rhs[column];
+/// The first `size` autocovariances of the autoregressive process whose lag polynomial is `lag`,
+/// from `solve.default`, which also reports a singular system.
+unsafe fn autocovariances(call: &NativeCall<'_>, lag: &[f64], size: usize) -> R<Vec<f64>> {
+    let mut system = vec![0.0; size * size];
+    for j in 0..size {
+        for i in j..size.min(j + lag.len()) {
+            system[j * size + i] += lag[i - j];
         }
     }
-    let mut solution = vec![0.0; n];
-    for row in (0..n).rev() {
-        let mut value = rhs[row];
-        for k in row + 1..n {
-            value -= matrix[row * n + k] * solution[k];
+    for i in 0..size {
+        for j in 1..size.min(lag.len().saturating_sub(i)) {
+            system[j * size + i] += lag[i + j];
         }
-        solution[row] = value / matrix[row * n + row];
     }
-    Some(solution)
+    let mut unit = vec![0.0; size];
+    unit[0] = 1.0;
+    let solution = interp::scope(|| {
+        let system = real_matrix(&system, size, size)?;
+        let unit = values::real_vector(&unit)?;
+        let solve = values::call(
+            values::install("solve.default")?,
+            &[system, unit, call.arg(2)],
+        )?;
+        eval::eval(solve, values::base_env())
+    })?;
+    real_values(solution)
 }
 
 /// A state space model read from the list `makeARIMA` (or `StructTS`) builds.
@@ -437,19 +487,20 @@ impl Model {
     }
 
     /// The update step for observation `y`, from the predicted `a` and `Pn`: returns the
-    /// innovation and its variance.
+    /// innovation and its variance, and sets `gain_vector` to the covariance `Pn Z` between them
+    /// and the state.
     #[contraction::contract]
-    fn update(&mut self, y: f64) -> (f64, f64) {
+    fn update(&mut self, y: f64, gain_vector: &mut [f64]) -> (f64, f64) {
         let n = self.size;
         // The innovation and its variance accumulate onto `y` and `h` term by term, the order
         // that reproduces GNU R's last digits.
         let mut innovation = y;
-        for i in 0..n {
+        for i in blocks(0..n) {
             innovation -= self.z[i] * self.a[i];
         }
-        let gain_vector: Vec<f64> = (0..n)
-            .map(|i| (0..n).map(|k| self.pn[i + n * k] * self.z[k]).sum())
-            .collect();
+        for i in 0..n {
+            gain_vector[i] = (0..n).map(|k| self.pn[i + n * k] * self.z[k]).sum();
+        }
         let mut variance = self.h;
         for i in 0..n {
             variance += self.z[i] * gain_vector[i];
@@ -515,7 +566,7 @@ pub unsafe fn arima_like(call: &NativeCall<'_>) -> R<Sexp> {
         if d > 0 {
             anew[r + 1..rd].copy_from_slice(&a[r..rd - 1]);
             let mut value = a[0];
-            for i in 0..d {
+            for i in blocks(0..d) {
                 value += delta[i] * a[r + i];
             }
             anew[r] = value;
@@ -568,7 +619,7 @@ pub unsafe fn arima_like(call: &NativeCall<'_>) -> R<Sexp> {
                 }
                 for j in 0..rd {
                     let mut value = big_p[rd * j];
-                    for k in 0..d {
+                    for k in blocks(0..d) {
                         value += delta[k] * big_p[r + k + rd * j];
                     }
                     mm[r + rd * j] = value;
@@ -616,12 +667,8 @@ pub unsafe fn arima_like(call: &NativeCall<'_>) -> R<Sexp> {
             continue;
         }
         let mut innovation = observation - anew[0];
-        for i in 0..d {
+        for i in blocks(0..d) {
             innovation -= delta[i] * anew[r + i];
-        }
-        let mut variance = pnew[0];
-        for i in 0..d {
-            variance += delta[i] * pnew[r + i];
         }
         for i in 0..rd {
             let mut value = pnew[i];
@@ -630,7 +677,8 @@ pub unsafe fn arima_like(call: &NativeCall<'_>) -> R<Sexp> {
             }
             m[i] = value;
         }
-        for i in 0..d {
+        let mut variance = m[0];
+        for i in blocks(0..d) {
             variance += delta[i] * m[r + i];
         }
         if variance < 1e4 {
@@ -675,12 +723,13 @@ pub unsafe fn kalman_like(call: &NativeCall<'_>) -> R<Sexp> {
     let (mut squares, mut log_sum, mut count) = (0.0, 0.0, 0usize);
     let mut residuals = vec![NA_REAL; n];
     let mut states = vec![0.0; n * size];
+    let mut gain_vector = vec![0.0; size];
     for (l, &observation) in y.iter().enumerate() {
         model.predict(l as i64 <= use_prior_until as i64);
         if observation.is_nan() {
             model.p.copy_from_slice(&model.pn);
         } else {
-            let (innovation, variance) = model.update(observation);
+            let (innovation, variance) = model.update(observation, &mut gain_vector);
             count += 1;
             squares += innovation * innovation / variance;
             log_sum += variance.ln();
@@ -761,102 +810,111 @@ pub unsafe fn kalman_smooth(call: &NativeCall<'_>) -> R<Sexp> {
     let n = y.len();
     let size = model.size;
     let square = size * size;
-    let mut predicted_states = vec![0.0; n * size];
-    let mut predicted_variances = vec![0.0; n * square];
+    // One element, or one matrix by columns, for each time.
+    let mut smooth = vec![0.0; n * size];
+    let mut predicted = vec![0.0; n * square];
+    let mut gains = vec![NA_REAL; n];
     let mut innovations = vec![NA_REAL; n];
-    let mut variances = vec![NA_REAL; n];
+    let mut m = vec![0.0; n * size];
     for (l, &observation) in y.iter().enumerate() {
         model.predict(l as i64 <= use_prior_until as i64);
-        predicted_states[l * size..(l + 1) * size].copy_from_slice(&model.a);
-        predicted_variances[l * square..(l + 1) * square].copy_from_slice(&model.pn);
+        smooth[l * size..(l + 1) * size].copy_from_slice(&model.a);
+        predicted[l * square..(l + 1) * square].copy_from_slice(&model.pn);
         if observation.is_nan() {
             model.p.copy_from_slice(&model.pn);
         } else {
-            let (innovation, variance) = model.update(observation);
-            innovations[l] = innovation;
-            variances[l] = variance;
+            let gain_vector = &mut m[l * size..(l + 1) * size];
+            (innovations[l], gains[l]) = model.update(observation, gain_vector);
         }
     }
-    let t = &model.t;
-    let z = &model.z;
-    let mut r = vec![0.0; size];
-    let mut big_n = vec![0.0; square];
-    let mut smooth = vec![0.0; n * size];
-    let mut smooth_variance = vec![0.0; n * square];
+    let (t, z) = (&model.t, &model.z);
+    // de Jong's r(t-1) and N(t-1) at `t`.
+    let mut rt = vec![0.0; n * size];
+    let mut nt = vec![0.0; n * square];
+    let mut mm = vec![0.0; square];
+    let mut big_l = vec![0.0; square];
     for l in (0..n).rev() {
-        let a = &predicted_states[l * size..(l + 1) * size];
-        let p = &predicted_variances[l * square..(l + 1) * square];
-        // L = T - T K Z' with K = P Z / F, applied as r_{t-1} = Z v / F + L' r_t.
-        let (next_r, next_n) = if innovations[l].is_nan() {
-            let mut next_r = vec![0.0; size];
+        let mut gn = 0.0;
+        let (now, next) = rt.split_at_mut((l + 1) * size);
+        let r = &mut now[l * size..];
+        if !gains[l].is_nan() {
+            gn = 1.0 / gains[l];
             for i in 0..size {
-                next_r[i] = (0..size).map(|k| t[k + size * i] * r[k]).sum();
+                r[i] = z[i] * innovations[l] * gn;
             }
-            let mut next_n = vec![0.0; square];
-            for i in 0..size {
-                for j in 0..size {
-                    let mut value = 0.0;
-                    for k in 0..size {
-                        for m in 0..size {
-                            value += t[k + size * i] * big_n[k + size * m] * t[m + size * j];
-                        }
-                    }
-                    next_n[i + size * j] = value;
-                }
-            }
-            (next_r, next_n)
-        } else {
-            let variance = variances[l];
-            let gain: Vec<f64> = (0..size)
-                .map(|i| (0..size).map(|k| p[i + size * k] * z[k]).sum::<f64>() / variance)
-                .collect();
-            let mut l_matrix = vec![0.0; square];
-            for i in 0..size {
-                for j in 0..size {
-                    let tk: f64 = (0..size).map(|k| t[i + size * k] * gain[k]).sum();
-                    l_matrix[i + size * j] = t[i + size * j] - tk * z[j];
-                }
-            }
-            let mut next_r = vec![0.0; size];
-            for i in 0..size {
-                next_r[i] = z[i] * innovations[l] / variance
-                    + (0..size)
-                        .map(|k| l_matrix[k + size * i] * r[k])
-                        .sum::<f64>();
-            }
-            let mut next_n = vec![0.0; square];
-            for i in 0..size {
-                for j in 0..size {
-                    let mut value = z[i] * z[j] / variance;
-                    for k in 0..size {
-                        for m in 0..size {
-                            value += l_matrix[k + size * i]
-                                * big_n[k + size * m]
-                                * l_matrix[m + size * j];
-                        }
-                    }
-                    next_n[i + size * j] = value;
-                }
-            }
-            (next_r, next_n)
-        };
-        r = next_r;
-        big_n = next_n;
+        }
+        let (now, next_n) = nt.split_at_mut((l + 1) * square);
+        let big_n = &mut now[l * square..];
         for i in 0..size {
-            smooth[l + n * i] = a[i] + (0..size).map(|k| p[i + size * k] * r[k]).sum::<f64>();
+            for j in 0..size {
+                big_n[i + size * j] = z[i] * z[j] * gn;
+            }
+        }
+        if l + 1 < n {
+            let gain_vector = &m[l * size..(l + 1) * size];
+            for i in 0..size {
+                for j in 0..size {
+                    let unit = if i == j { 1.0 } else { 0.0 };
+                    mm[i + size * j] = unit - gain_vector[i] * z[j] * gn;
+                }
+            }
+            for i in 0..size {
+                for j in 0..size {
+                    big_l[i + size * j] =
+                        (0..size).map(|k| t[i + size * k] * mm[k + size * j]).sum();
+                }
+            }
+            for i in 0..size {
+                let sum: f64 = (0..size).map(|j| big_l[j + size * i] * next[j]).sum();
+                r[i] += sum;
+            }
+            for i in 0..size {
+                for j in 0..size {
+                    mm[i + size * j] = (0..size)
+                        .map(|k| big_l[k + size * i] * next_n[k + size * j])
+                        .sum();
+                }
+            }
+            for i in 0..size {
+                for j in 0..size {
+                    let sum: f64 = (0..size)
+                        .map(|k| mm[i + size * k] * big_l[k + size * j])
+                        .sum();
+                    big_n[i + size * j] += sum;
+                }
+            }
+        }
+        for i in 0..size {
+            let sum: f64 = (0..size)
+                .map(|j| predicted[l * square + i + size * j] * r[j])
+                .sum();
+            smooth[l * size + i] += sum;
+        }
+    }
+    let mut smooth_variance = vec![0.0; n * square];
+    for l in 0..n {
+        let p = &predicted[l * square..(l + 1) * square];
+        let big_n = &nt[l * square..(l + 1) * square];
+        for i in 0..size {
+            for j in 0..size {
+                mm[i + size * j] = (0..size)
+                    .map(|k| p[i + size * k] * big_n[k + size * j])
+                    .sum();
+            }
         }
         for i in 0..size {
             for j in 0..size {
                 let mut value = p[i + size * j];
                 for k in 0..size {
-                    for m in 0..size {
-                        value -= p[i + size * k] * big_n[k + size * m] * p[m + size * j];
-                    }
+                    value -= mm[i + size * k] * p[k + size * j];
                 }
                 smooth_variance[l + n * (i + size * j)] = value;
             }
         }
     }
+    let smooth: Vec<f64> = (0..n * size)
+        .map(|index| smooth[index % n * size + index / n])
+        .collect();
     let variance = values::real_vector(&smooth_variance)?;
     let dim = values::integer_vector(&[n as i32, square as i32])?;
     values::set_attr(variance, symbols().dim, dim)?;

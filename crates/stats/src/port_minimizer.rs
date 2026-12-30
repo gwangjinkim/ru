@@ -730,6 +730,7 @@ impl Minimizer {
     }
 
     /// The trial step (`DRMNG`'s statement 150).
+    #[contraction::contract(fortran)]
     fn compute_step(&mut self) {
         let n = self.n;
         match (self.bounded, self.derivatives == Derivatives::Hessian) {
@@ -1453,7 +1454,9 @@ fn dd7dog(dig: &[f64], n: usize, nwtstp: &[f64], step: &mut [f64], v: &mut Scala
     }
     let ctrnwt = cfact * relax * ghinvg / gnorm;
     let mut t1 = ctrnwt - gnorm * cfact.powi(2);
-    let mut t2 = v.radius * (v.radius / gnorm) - gnorm * cfact.powi(2);
+    // GCC computes the common `gnorm * cfact^2` with the first difference and fuses it in both.
+    let mut t2 = v.radius * (v.radius / gnorm);
+    t2 = t2 - gnorm * cfact.powi(2);
     let mut t = relax * nwtnrm;
     let femnsq = (t / gnorm) * t - ctrnwt - t1;
     t = t2 / (t1 + (t1.powi(2) + femnsq * t2).sqrt());
@@ -2131,6 +2134,7 @@ fn dg7qts(
 /// `DG7QSB`: the More-Hebden step under bounds, which alternates `DG7QTS` in the free
 /// variables with `DS7BQN`'s search along the step until the step reaches no new bound.
 #[allow(clippy::too_many_arguments)]
+#[contraction::contract(fortran)]
 fn dg7qsb(
     lower: &[f64],
     upper: &[f64],
@@ -2440,7 +2444,9 @@ fn ds7grd(
         let afxeta = afx * eta;
         let aai = alphai.abs();
         let mut hh;
-        if gi.powi(2) <= afxeta * aai {
+        // Compared here and added below, so GCC fuses the other product of that sum.
+        let square = gi.powi(2);
+        if square <= afxeta * aai {
             hh = 2.0 * (afxeta * agi).powf(1.0 / 3.0) * aai.powf(-2.0 / 3.0);
             hh = hh * (1.0 - 2.0 * agi / (3.0 * aai * hh + 4.0 * agi));
         } else {
@@ -2457,7 +2463,7 @@ fn ds7grd(
             }
         } else {
             let discon = 2000.0 * afxeta;
-            hh = discon / (agi + (gi.powi(2) + aai * discon).sqrt());
+            hh = discon / (agi + (square + aai * discon).sqrt());
             hh = dmax1(hh, hmin * axibar);
             if hh >= 0.02 * axibar {
                 hh = axibar * h0.powf(2.0 / 3.0);
@@ -2583,7 +2589,9 @@ fn ds3grd(
                 } else {
                     let afxeta = afx * eta;
                     let aai = alphai.abs();
-                    if gi.powi(2) <= afxeta * aai {
+                    // Compared here and added below, so GCC fuses the other product of that sum.
+                    let square = gi.powi(2);
+                    if square <= afxeta * aai {
                         h = 2.0 * (afxeta * agi).powf(1.0 / 3.0) * aai.powf(-2.0 / 3.0);
                         h = h * (1.0 - 2.0 * agi / (3.0 * aai * h + 4.0 * agi));
                     } else {
@@ -2601,7 +2609,7 @@ fn ds3grd(
                         At::L150
                     } else {
                         let discon = 2000.0 * afxeta;
-                        h = discon / (agi + (gi.powi(2) + aai * discon).sqrt());
+                        h = discon / (agi + (square + aai * discon).sqrt());
                         h = dmax1(h, hmin * axibar);
                         if h >= 0.02 * axibar {
                             h = axibar * h0.powf(2.0 / 3.0);

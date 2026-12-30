@@ -1,0 +1,624 @@
+[stdout]
+| 0x1.5555555555556p-2 
+| 0x1.5555555555556p-2 
+| 0x1.5555555555556p-2 
+| 0x1.5555555555556p-2 
+| 0x1.d41d41d41d416p-3 
+| 0x1.d41d41d41d416p-3 
+| 0x1.d41d41d41d416p-3 
+| 0x1.d41d41d41d416p-3 
+| 0x1p+0 
+| 0x1p+0 
+| 0x1p+0 
+| 0x1p+0 
+| 0x1p+0 
+| 0x1p+0 
+| 0x1.999999999999bp-3 
+| 0x1.999999999999bp-3 
+| 0x1.999999999999bp-3 
+| 0x1.999999999999bp-3 
+| 0x1.ffffffffffff4p-1 
+| 0x1.ffffffffffff4p-1 
+| 0x1.ffffffffffff4p-1 
+| 0x1.ffffffffffff4p-1 
+| 0x1.30d8df024d3dap-1 
+| 0x1.30d8df024d3dap-1 
+| 0x1.30d8df024d3dap-1 
+| 0x1.30d8df024d3dap-1 
+| 0x1p+0 
+| 0x1p+0 
+| 0x1p+0 
+| 0x1p+0 
+| 0x1.3171b40905e6p-1 
+| 0x1.3171b40905e6p-1 
+| 0x1.3171b40905e5fp-1 
+| 0x1.262fae86e5d2ap-1 
+| 0x1.04370ec66b404p-1 
+| 0x1.d16eb0a882d15p-2 
+| 0x1.04370ec66b404p-1 
+| 0x1.d16eb0a882d15p-2 
+| 0x1.524811db32742p-1 
+| 0x1.524811db32742p-1 
+| 0x1.524811db32744p-1 
+| 0x1.431f0cfbacd8ep-1 
+| 0x1.999999999999bp-3 
+| 0x1.999999999999bp-3 
+| 0x1.999999999999bp-3 
+| 0x1.999999999999bp-3 
+| 0x1.9999999999999p-2 
+| 0x1.f15f15f15f159p-2 
+| 0x1p+0 
+| 0x1p+0 
+| 0x1p+0 
+| 0x1p+0 
+| 0x1p+0 
+| 0x1p+0 
+| 0x1p+0 
+| 0x1p+0 
+| 0x1p+0 
+| 0x1.ffffffffffff4p-1 
+| 0x1.ffffffffffff4p-1 
+| 0x1.ffffffffffff4p-1 
+| 0x1.ffffffffffff4p-1 
+| 0x1.5b6db6db6db68p-1 
+| 0x1.5b6db6db6db68p-1 
+| 0x1.5b6db6db6db68p-1 
+| 0x1.5b6db6db6db68p-1 
+| 0x1.3c7055f58e33p-5 
+| 0x1.3c7055f58e33p-5 
+| 0x1.3c7055f58e331p-5 
+| 0x1.0c27a8e6bf947p-5 
+| 0x1.fffffffffff7ap-1 
+| 0x1.fffffffffff7ap-1 
+| 0x1.fffffffffff7ap-1 
+| 0x1.fffffffffff7ap-1 
+| 0x1.423cddfc6b6a4p-2 
+| 0x1.224cbe9aec7e4p-1 
+| 0x1.224cbe9aec7e4p-1 
+| 0x1.224cbe9aec7e4p-1 
+| 0x1.0e4a6b77e437cp-1 
+| 0x1.fffffffffffe5p-1 
+| 0x1.fffffffffffe5p-1 
+| 0x1.fffffffffffe5p-1 
+| 0x1.fffffffffffe5p-1 
+| 0x1.9999999999995p-1 
+| 0x1.9999999999995p-1 
+| 0x1.9999999999995p-1 
+| 0x1.9999999999995p-1 
+| 0x1.64d9364d9363ap-2 
+| 0x1.64d9364d9363ap-2 
+| 0x1.64d9364d9363cp-2 
+| 0x1.64d9364d9363ap-2 
+| 0x1.61449fece7886p-5 
+| 0x1.61449fece7886p-5 
+| 0x1.61449fece7886p-5 
+| 0x1.61449fece7886p-5 
+| 0x1.a781c162e9dcbp-2 
+| 0x1.a781c162e9dcbp-2 
+| 0x1.a781c162e9dcap-2 
+| 0x1.96c7cf8a61a9ep-2 
+| 0x1.c0d0ed92454a4p-1 
+| 0x1.c0d0ed92454a4p-1 
+| 0x1.c0d0ed92454a4p-1 
+| 0x1.9a4aa6498ae07p-1 
+| 0x1.de275a794e1f4p-3 
+| 0x1.de275a794e1f4p-3 
+| 0x1.de275a794e1f4p-3 
+| 0x1.af6f77c0a974cp-3 
+| 0x1.c6b699f5423e8p-1 
+| 0x1.c6b699f5423e8p-1 
+| 0x1.c6b699f5423e8p-1 
+| 0x1.c6b699f5423e8p-1 
+| 0x1.74a819c6b32d7p-2 
+| 0x1.74a819c6b32d7p-2 
+| 0x1.74a819c6b32dbp-2 
+| 0x1.66e7a89fc8da8p-2 
+| 0x1.6bc4270564768p-2 
+| 0x1.6bc4270564768p-2 
+| error: FEXACT error 6.  LDKEY=15 is too small for this problem,
+|   (ii := key2[itp=23] = 1281, ldstp=450)
+| Try increasing the size of the workspace and possibly 'mult' 
+| 0x1.5d842362be044p-2 
+| 0x1.a913774c7528p-2 
+| 0x1.a913774c7528p-2 
+| error: FEXACT error 6.  LDKEY=15 is too small for this problem,
+|   (ii := key2[itp=16] = 1214, ldstp=450)
+| Try increasing the size of the workspace and possibly 'mult' 
+| 0x1.a56e1ebf1b2d3p-2 
+| 0x1.a6f73d27dbec2p-5 
+| 0x1.a6f73d27dbec2p-5 
+| error: FEXACT error 6 (f5xact).  LDKEY=15 is too small for this problem: kval=1581.
+| Try increasing the size of the workspace. 
+| 0x1.bd0a6c31c20f3p-5 
+| 0x1.861861861860dp-6 
+| 0x1.861861861860dp-6 
+| 0x1.861861861860dp-6 
+| 0x1.861861861860dp-6 
+| 0x1p+0 
+| 0x1.8f78f78f78f8dp-1 
+| 0x1.8f78f78f78f8dp-1 
+| 0x1.8f78f78f78f8cp-1 
+| 0x1.8f78f78f78f8dp-1 
+| 0x1.d130463796abap-1 
+| 0x1.d130463796abap-1 
+| 0x1.d130463796abap-1 
+| 0x1.d130463796abap-1 
+| 0x1.0fa83c0ce0e76p-1 
+| 0x1.0fa83c0ce0e76p-1 
+| 0x1.0fa83c0ce0e7cp-1 
+| 0x1.e58d8e2d4cd1p-2 
+| 0x1.5eec8310880d6p-1 
+| 0x1.5eec8310880d6p-1 
+| 0x1.5eec8310880dbp-1 
+| 0x1.4d1ace1fce753p-1 
+| 0x1.0eb84ed775bafp-3 
+| 0x1.0eb84ed775bafp-3 
+| 0x1.0eb84ed775bbdp-3 
+| 0x1.16f5ce8086996p-3 
+| 0x1.719a025a54302p-1 
+| 0x1.719a025a54302p-1 
+| 0x1.719a025a54302p-1 
+| 0x1.719a025a54302p-1 
+| 0x1.194852438928cp-1 
+| 0x1.194852438928cp-1 
+| error: FEXACT error 6.  LDKEY=15 is too small for this problem,
+|   (ii := key2[itp=22] = 3410, ldstp=450)
+| Try increasing the size of the workspace and possibly 'mult' 
+| 0x1.0bc602c5ebc8cp-1 
+| 0x1.14db7a0875aedp-1 
+| 0x1.14db7a0875aedp-1 
+| error: FEXACT error 6 (f5xact).  LDKEY=15 is too small for this problem: kval=5503.
+| Try increasing the size of the workspace. 
+| 0x1.0b58bea7cdccp-1 
+| 0x1.7f2467fdf94dbp-1 
+| 0x1.7f2467fdf94dbp-1 
+| 0x1.7f2467fdf94d7p-1 
+| 0x1.725881c32905ep-1 
+| 0x1.c838cfb33421cp-1 
+| 0x1.c121629578256p-1 
+| error: FEXACT error 6.  LDKEY=15 is too small for this problem,
+|   (ii := key2[itp=12] = 10990, ldstp=450)
+| Try increasing the size of the workspace and possibly 'mult' 
+| 0x1.bc1c37bada80bp-1 
+| 0x1.85a6e61149cd9p-1 
+| 0x1p+0 
+| 0x1p+0 
+| 0x1p+0 
+| 0x1p+0 
+| 0x1.e5cfd15a2ce97p-1 
+| 0x1.e5cfd15a2ce97p-1 
+| 0x1.e5cfd15a2ce97p-1 
+| 0x1.e5cfd15a2ce97p-1 
+| 0x1.1f407faae3681p-3 
+| 0x1.85d115e4a5976p-3 
+| 0x1.85d115e4a5976p-3 
+| 0x1.85d115e4a598bp-3 
+| 0x1.da7651fb93ed9p-3 
+| 0x1.80292d99c0e9bp-1 
+| 0x1.80292d99c0e9bp-1 
+| error: FEXACT error 6.  LDKEY=15 is too small for this problem,
+|   (ii := key2[itp=19] = 2415, ldstp=450)
+| Try increasing the size of the workspace and possibly 'mult' 
+| 0x1.6468b9da10596p-1 
+| 0x1.606fb5f858facp-3 
+| 0x1.606fb5f858facp-3 
+| error: FEXACT error 6 (f5xact).  LDKEY=15 is too small for this problem: kval=1163.
+| Try increasing the size of the workspace. 
+| 0x1.6dece68dbf6b6p-3 
+| 0x1.c03abb1d5201ep-1 
+| 0x1.c03abb1d5201ep-1 
+| 0x1.c03abb1d5201cp-1 
+| 0x1.c03abb1d5201ep-1 
+| 0x1.9ef0189f653f4p-1 
+| 0x1.9edd6cd51488cp-1 
+| error: FEXACT error 6.  LDKEY=15 is too small for this problem,
+|   (ii := key2[itp=19] = 5117, ldstp=450)
+| Try increasing the size of the workspace and possibly 'mult' 
+| 0x1.912345bcb8ce8p-1 
+| 0x1.96649b5588fd3p-1 
+| 0x1.96649b5588fd3p-1 
+| error: FEXACT error 6.  LDKEY=15 is too small for this problem,
+|   (ii := key2[itp=18] = 5354, ldstp=450)
+| Try increasing the size of the workspace and possibly 'mult' 
+| 0x1.88e6600392a8fp-1 
+| 0x1.bf6571ea16769p-1 
+| 0x1.bdc9a1792e288p-1 
+| error: FEXACT error 6.  LDKEY=15 is too small for this problem,
+|   (ii := key2[itp=10] = 12634, ldstp=450)
+| Try increasing the size of the workspace and possibly 'mult' 
+| 0x1.b4342bef84115p-1 
+| 0x1.90c90a5ff38f1p-2 
+| 0x1.90c90a5ff38f1p-2 
+| error: FEXACT error 6 (f5xact).  LDKEY=15 is too small for this problem: kval=11966.
+| Try increasing the size of the workspace. 
+| 0x1.89322e3ab849ep-2 
+| 0x1.238c6752180a6p-2 
+| 0x1.238c6752180a6p-2 
+| 0x1.238c6752180a6p-2 
+| 0x1.229a7d7d2e68bp-2 
+| 0x1.793ea38cd7b99p-1 
+| 0x1.793ea38cd7b99p-1 
+| 0x1.793ea38cd7b99p-1 
+| 0x1.72a906f0c569p-1 
+| 0x1.0ecd1b5d58be5p-1 
+| 0x1.0ecd1b5d58be5p-1 
+| 0x1.0ecd1b5d58be7p-1 
+| 0x1.0ecd1b5d58be5p-1 
+| 0x1.6bc2333d368fcp-2 
+| 0x1.6bc2333d368fcp-2 
+| 0x1.6bc2333d368f4p-2 
+| 0x1.6bc2333d368fcp-2 
+| 0x1.d7bf8c919c417p-2 
+| 0x1.d7bf8c919c417p-2 
+| 0x1.d7bf8c919c40ep-2 
+| 0x1.cc9b6d1b20a31p-2 
+| 0x1.0e2300c2e1de2p-1 
+| 0x1.0e2300c2e1de2p-1 
+| 0x1.0e2300c2e1de6p-1 
+| 0x1.009bfce50872ep-1 
+| 0x1.08b0e0d37a0dcp-1 
+| 0x1.08b0e0d37a0dcp-1 
+| 0x1.08b0e0d37a0dap-1 
+| 0x1.e63d0e2dfbc5dp-2 
+| 0x1.6d60c77e86bcep-2 
+| 0x1.6d60c77e86bcep-2 
+| 0x1.6d60c77e86bccp-2 
+| 0x1.6b2b5891180f2p-2 
+| 0x1.b58a7b62cb989p-4 
+| 0x1.b66adc85c0251p-4 
+| error: FEXACT error 6 (f5xact).  LDKEY=15 is too small for this problem: kval=11974.
+| Try increasing the size of the workspace. 
+| 0x1.ca30c6ae91e5fp-4 
+| 0x1.8332e6979a0cbp-2 
+| 0x1.8211a74410c23p-2 
+| error: FEXACT error 6 (f5xact).  LDKEY=15 is too small for this problem: kval=6242.
+| Try increasing the size of the workspace. 
+| 0x1.7f43f280b86ddp-2 
+| 0x1.164c2cbcc239fp-1 
+| 0x1.164c2cbcc239fp-1 
+| error: FEXACT error 6.  LDKEY=15 is too small for this problem,
+|   (ii := key2[itp=6] = 10414, ldstp=450)
+| Try increasing the size of the workspace and possibly 'mult' 
+| 0x1.10b9e25a2a8f7p-1 
+| 0x1.7cd5e8e48434p-2 
+| 0x1.7cd5e8e48434p-2 
+| error: FEXACT error 6 (f5xact).  LDKEY=15 is too small for this problem: kval=10033.
+| Try increasing the size of the workspace. 
+| 0x1.7a4c1e5c7a4f6p-2 
+| 0x1.7a04eda7ec4a8p-1 
+| 0x1.7a04eda7ec4a8p-1 
+| error: FEXACT error 6 (f5xact).  LDKEY=15 is too small for this problem: kval=5415.
+| Try increasing the size of the workspace. 
+| 0x1.704a0c86acfadp-1 
+| 0x1.3f63569fcdba5p-1 
+| 0x1.3f63569fcdba5p-1 
+| 0x1.3f63569fcdbabp-1 
+| 0x1.3f63569fcdba5p-1 
+| 0x1.ffffffffffffcp-1 
+| 0x1.ffffffffffffcp-1 
+| 0x1.ffffffffffffcp-1 
+| 0x1.ffffffffffffcp-1 
+| 0x1.5e8a45bba189ep-5 
+| 0x1.5e8a45bba189ep-5 
+| 0x1.5e8a45bba189cp-5 
+| 0x1.5ca67211ce466p-5 
+| 0x1.0dba11f5a682cp-1 
+| 0x1.0dba11f5a682cp-1 
+| error: FEXACT error 6.  LDKEY=15 is too small for this problem,
+|   (ii := key2[itp=21] = 3437, ldstp=450)
+| Try increasing the size of the workspace and possibly 'mult' 
+| 0x1.f43e794ae9888p-2 
+| 0x1.743774398ee1fp-3 
+| 0x1.743774398ee1fp-3 
+| error: FEXACT error 6 (f5xact).  LDKEY=15 is too small for this problem: kval=8628.
+| Try increasing the size of the workspace. 
+| 0x1.949ec1e6cbc9dp-3 
+| 0x1.f842d549a8ef3p-3 
+| 0x1.f842d549a8ef3p-3 
+| error: FEXACT error 6 (f5xact).  LDKEY=15 is too small for this problem: kval=1265.
+| Try increasing the size of the workspace. 
+| 0x1.f785beedecd58p-3 
+| 0x1.8d51cfc5a44ddp-1 
+| 0x1.8d51cfc5a44ddp-1 
+| error: FEXACT error 6 (f5xact).  LDKEY=15 is too small for this problem: kval=16686.
+| Try increasing the size of the workspace. 
+| 0x1.756c1a3e3fe5dp-1 
+| 0x1.4de9c80262c42p-1 
+| 0x1.4de9c80262c42p-1 
+| error: FEXACT error 6.  LDKEY=15 is too small for this problem,
+|   (ii := key2[itp=23] = 105501, ldstp=450)
+| Try increasing the size of the workspace and possibly 'mult' 
+| 0x1.44f0f022f16c6p-1 
+| 0x1.8a6aa47c5c9e2p-1 
+| 0x1.8a6aa47c5c9e2p-1 
+| error: FEXACT error 6.  LDKEY=15 is too small for this problem,
+|   (ii := key2[itp=11] = 73626, ldstp=450)
+| Try increasing the size of the workspace and possibly 'mult' 
+| 0x1.7c9c616831b9p-1 
+| 0x1.e0bba030d04edp-3 
+| 0x1.e08ee7721fe43p-3 
+| error: FEXACT error 6 (f5xact).  LDKEY=15 is too small for this problem: kval=80876.
+| Try increasing the size of the workspace. 
+| 0x1.e439a65f4dbdfp-3 
+| 0x1.cdbeba57c5725p-4 
+| 0x1.cdbeb2d1627c5p-4 
+| error: FEXACT error 6 (f5xact).  LDKEY=15 is too small for this problem: kval=40466.
+| Try increasing the size of the workspace. 
+| 0x1.f396f2b8edb2ap-4 
+| 0x1.db2c3e66cf288p-1 
+| 0x1.db2c3e66cf288p-1 
+| 0x1.db2c3e66cf288p-1 
+| 0x1.db2c3e66cf288p-1 
+| 0x1.d75d75d75d741p-2 
+| 0x1.b941b23941b12p-1 
+| 0x1.c322039496615p-2 
+| 0x1.10787dc6a0709p-3 
+| 0x1.d6206070d4996p-1 
+| 0x1.d6206070d4996p-1 
+| 0x1.d6206070d4996p-1 
+| 0x1.c30919f7e1d03p-1 
+| 0x1.153f942501b6p-2 
+| 0x1.153f942501b6p-2 
+| 0x1.153f942501b6p-2 
+| 0x1.11d756ca720aap-2 
+| 0x1.41a99eb23c925p-1 
+| 0x1.41a99eb23c925p-1 
+| 0x1.41a99eb23c924p-1 
+| 0x1.243d77cc86686p-1 
+| 0x1.2973cebdcab86p-1 
+| 0x1.2865876a111eap-1 
+| 0x1.2973cebdcab8ap-1 
+| 0x1.1f09a587cb8f8p-1 
+| 0x1.f3a140cd24af4p-3 
+| 0x1.f244b6abcbe16p-3 
+| error: FEXACT error 7(location). LDSTP=450 is too small for this problem,
+|   (pastp=15.2304, ipn_0:=ipoin[itp=0]=243, stp[ipn_0]=12.7737).
+| Increase workspace or consider using 'simulate.p.value=TRUE' 
+| 0x1.f32a039bf56acp-3 
+| 0x1.7c8087bb70fb9p-2 
+| 0x1.72ae4324a3daap-2 
+| 0x1.7c8087bb70fb3p-2 
+| 0x1.7412d0f0abd14p-2 
+| 0x1.4d3747d1fcbd1p-1 
+| 0x1.4d3747d1fcbd1p-1 
+| 0x1.4d3747d1fcbd2p-1 
+| 0x1.3d0d0a38922efp-1 
+| 0x1.4ba62ec003465p-2 
+| 0x1p+0 
+| 0x1.2516d92c7040ep-1 
+| 0x1.2516d92c7040ep-1 
+| 0x1.2516d92c7040ep-1 
+| 0x1.2516d92c7040ep-1 
+| 0x1.048736a76fef8p-1 
+| 0x1.048736a76fef8p-1 
+| 0x1.048736a76fef7p-1 
+| 0x1.048736a76fef8p-1 
+| 0x1.5c1eb0e447738p-1 
+| 0x1.17d06ee8daa4p-4 
+| 0x1.17d06ee8daa4p-4 
+| 0x1.17d06ee8daa4p-4 
+| 0x1.66bc07d7ed7ap-4 
+| 0x1.d691d37f1251bp-2 
+| 0x1.d691d37f1251bp-2 
+| 0x1.d691d37f1252p-2 
+| 0x1.b67ab89607e02p-2 
+| 0x1.13b73e45af229p-1 
+| 0x1.3c2560609da62p-2 
+| 0x1.368cd4f3312b6p-2 
+| error: FEXACT error 7(location). LDSTP=450 is too small for this problem,
+|   (pastp=27.3192, ipn_0:=ipoin[itp=13]=76, stp[ipn_0]=25.8841).
+| Increase workspace or consider using 'simulate.p.value=TRUE' 
+| 0x1.37f3e961e3a1cp-2 
+| 0x1.4d55ec4ce8443p-1 
+| 0x1.4bb68a35fa26p-1 
+| error: FEXACT error 7(location). LDSTP=450 is too small for this problem,
+|   (pastp=26.5124, ipn_0:=ipoin[itp=7]=33, stp[ipn_0]=25.5109).
+| Increase workspace or consider using 'simulate.p.value=TRUE' 
+| 0x1.4007c97e158e2p-1 
+| 0x1.e795cff26463dp-1 
+| 0x1.e795cff26463dp-1 
+| 0x1.e795cff26463dp-1 
+| 0x1.d6e2dbf824015p-1 
+| 0x1.619079432d111p-3 
+| 0x1.622943f65657ap-3 
+| error: FEXACT error 7(location). LDSTP=450 is too small for this problem,
+|   (pastp=11.7928, ipn_0:=ipoin[itp=1]=175, stp[ipn_0]=9.84692).
+| Increase workspace or consider using 'simulate.p.value=TRUE' 
+| 0x1.7a467d0223a18p-3 
+| 0x1.e175a0f892f5p-3 
+| 0x1.e175a0f892f5p-3 
+| error: FEXACT error 6 (f5xact).  LDKEY=15 is too small for this problem: kval=11414.
+| Try increasing the size of the workspace. 
+| 0x1.e04faa9ed7dccp-3 
+| 0x1.b95d141ed0181p-2 
+| 0x1.b95d141ed0181p-2 
+| error: FEXACT error 6 (f5xact).  LDKEY=15 is too small for this problem: kval=30118.
+| Try increasing the size of the workspace. 
+| 0x1.add64b8d5f595p-2 
+| 0x1.0730e3b568518p-2 
+| 0x1.0730e3b568518p-2 
+| error: FEXACT error 6 (f5xact).  LDKEY=15 is too small for this problem: kval=5018.
+| Try increasing the size of the workspace. 
+| 0x1.069ccc6ed1bcdp-2 
+| 0x1.daf954baf3ed6p-1 
+| 0x1.daf954baf3ed6p-1 
+| error: FEXACT error 6.  LDKEY=15 is too small for this problem,
+|   (ii := key2[itp=5] = 5433, ldstp=450)
+| Try increasing the size of the workspace and possibly 'mult' 
+| 0x1.daf6a92ff3607p-1 
+| 0x1.5a927849c6554p-1 
+| 0x1.5a927849c6554p-1 
+| error: FEXACT error 6 (f5xact).  LDKEY=15 is too small for this problem: kval=116628.
+| Try increasing the size of the workspace. 
+| 0x1.49aa63d42bba1p-1 
+| 0x1.d782f73182e47p-4 
+| 0x1.d782f73182e47p-4 
+| error: FEXACT error 6 (f5xact).  LDKEY=15 is too small for this problem: kval=45923.
+| Try increasing the size of the workspace. 
+| 0x1.d8044fc93c887p-4 
+| 0x1.43434b48500f8p-2 
+| 0x1.43434b48500f8p-2 
+| error: FEXACT error 6 (f5xact).  LDKEY=15 is too small for this problem: kval=152440.
+| Try increasing the size of the workspace. 
+| 0x1.5f81e250c9e6ep-2 
+| 0x1.d38b14f562401p-1 
+| 0x1.d38b14f562401p-1 
+| error: FEXACT error 6 (f5xact).  LDKEY=15 is too small for this problem: kval=155150.
+| Try increasing the size of the workspace. 
+| 0x1.bf222ddbff338p-1 
+| error: FEXACT error 6.  LDKEY=622 is too small for this problem,
+|   (ii := key2[itp=566] = 1922544, ldstp=18660)
+| Try increasing the size of the workspace and possibly 'mult' 
+| error: FEXACT error 6.  LDKEY=622 is too small for this problem,
+|   (ii := key2[itp=566] = 1922544, ldstp=18660)
+| Try increasing the size of the workspace and possibly 'mult' 
+| error: FEXACT error 6.  LDKEY=15 is too small for this problem,
+|   (ii := key2[itp=26] = 2046312, ldstp=450)
+| Try increasing the size of the workspace and possibly 'mult' 
+| 0x1.fd20ab57d599p-1 
+| error: FEXACT error 6 (f5xact).  LDKEY=622 is too small for this problem: kval=1580137.
+| Try increasing the size of the workspace. 
+| error: FEXACT error 6 (f5xact).  LDKEY=622 is too small for this problem: kval=1580137.
+| Try increasing the size of the workspace. 
+| error: FEXACT error 6.  LDKEY=15 is too small for this problem,
+|   (ii := key2[itp=10] = 1296488, ldstp=450)
+| Try increasing the size of the workspace and possibly 'mult' 
+| 0x1.688ee81b4a1a8p-1 
+| error: FEXACT error 6.  LDKEY=622 is too small for this problem,
+|   (ii := key2[itp=154] = 1774096, ldstp=18660)
+| Try increasing the size of the workspace and possibly 'mult' 
+| error: FEXACT error 6.  LDKEY=622 is too small for this problem,
+|   (ii := key2[itp=154] = 1774096, ldstp=18660)
+| Try increasing the size of the workspace and possibly 'mult' 
+| error: FEXACT error 6.  LDKEY=15 is too small for this problem,
+|   (ii := key2[itp=5] = 1859639, ldstp=450)
+| Try increasing the size of the workspace and possibly 'mult' 
+| 0x1.d7993dba98c25p-1 
+| error: FEXACT error 6 (f5xact).  LDKEY=621 is too small for this problem: kval=7104378.
+| Try increasing the size of the workspace. 
+| error: FEXACT error 6 (f5xact).  LDKEY=621 is too small for this problem: kval=7104378.
+| Try increasing the size of the workspace. 
+| error: FEXACT error 6.  LDKEY=15 is too small for this problem,
+|   (ii := key2[itp=18] = 6596438, ldstp=450)
+| Try increasing the size of the workspace and possibly 'mult' 
+| error: FEXACT error 6.  LDKEY=621 is too small for this problem,
+|   (ii := key2[itp=1148] = 7095448, ldstp=18630)
+| Try increasing the size of the workspace and possibly 'mult' 
+| 0x1.c1572e8338b51p-2 
+| 0x1.c1572e8338b51p-2 
+| error: FEXACT error 6 (f5xact).  LDKEY=15 is too small for this problem: kval=1070.
+| Try increasing the size of the workspace. 
+| 0x1.c15861055148ep-2 
+| 0x1.c6fe2bd45ae84p-3 
+| 0x1.c6fe2bd45ae84p-3 
+| error: FEXACT error 6 (f5xact).  LDKEY=15 is too small for this problem: kval=698.
+| Try increasing the size of the workspace. 
+| 0x1.c5187b19e9797p-3 
+| 0x1.2151d7ae74dafp-2 
+| 0x1.2151d7ae74dafp-2 
+| error: FEXACT error 6 (f5xact).  LDKEY=15 is too small for this problem: kval=4467.
+| Try increasing the size of the workspace. 
+| 0x1.213b8954e1531p-2 
+| 0x1.0f0895019b848p-3 
+| 0x1.0f0895019b848p-3 
+| error: FEXACT error 6 (f5xact).  LDKEY=15 is too small for this problem: kval=1670.
+| Try increasing the size of the workspace. 
+| 0x1.0ed6fd4034e0bp-3 
+| 0x1.1013798f37741p-1 
+| 0x1.1013798f37741p-1 
+| error: FEXACT error 6 (f5xact).  LDKEY=15 is too small for this problem: kval=22977.
+| Try increasing the size of the workspace. 
+| 0x1.07ae6052eefb8p-1 
+| 0x1.35d64b81c1eb9p-2 
+| 0x1.35d64b81c1eb9p-2 
+| error: FEXACT error 6 (f5xact).  LDKEY=15 is too small for this problem: kval=31325.
+| Try increasing the size of the workspace. 
+| 0x1.5db16e717868ap-2 
+| 0x1.29afc70f799a8p-2 
+| 0x1.29afc70f799a8p-2 
+| error: FEXACT error 6 (f5xact).  LDKEY=15 is too small for this problem: kval=36560.
+| Try increasing the size of the workspace. 
+| 0x1.43d5fbc8be1cp-2 
+| 0x1.8372260313794p-1 
+| 0x1.8372260313794p-1 
+| error: FEXACT error 6 (f5xact).  LDKEY=15 is too small for this problem: kval=24414.
+| Try increasing the size of the workspace. 
+| 0x1.6f4b632371db7p-1 
+| error: FEXACT error 7(location). LDSTP=18660 is too small for this problem,
+|   (pastp=34.541, ipn_0:=ipoin[itp=537]=18651, stp[ipn_0]=31.4556).
+| Increase workspace or consider using 'simulate.p.value=TRUE' 
+| error: FEXACT error 7(location). LDSTP=18660 is too small for this problem,
+|   (pastp=34.541, ipn_0:=ipoin[itp=537]=18651, stp[ipn_0]=31.4556).
+| Increase workspace or consider using 'simulate.p.value=TRUE' 
+| error: FEXACT error 6 (f5xact).  LDKEY=15 is too small for this problem: kval=230976.
+| Try increasing the size of the workspace. 
+| 0x1.d242251e6428dp-3 
+| 0x1.de98ad6b1c89bp-1 
+| 0x1.de98ad6b1c89bp-1 
+| error: FEXACT error 6 (f5xact).  LDKEY=15 is too small for this problem: kval=237948.
+| Try increasing the size of the workspace. 
+| 0x1.d5d9eb4e5dep-1 
+| error: FEXACT error 7(location). LDSTP=18660 is too small for this problem,
+|   (pastp=56.3146, ipn_0:=ipoin[itp=450]=974, stp[ipn_0]=53.7086).
+| Increase workspace or consider using 'simulate.p.value=TRUE' 
+| error: FEXACT error 7(location). LDSTP=18660 is too small for this problem,
+|   (pastp=56.0191, ipn_0:=ipoin[itp=425]=202, stp[ipn_0]=53.8139).
+| Increase workspace or consider using 'simulate.p.value=TRUE' 
+| error: FEXACT error 6 (f5xact).  LDKEY=15 is too small for this problem: kval=399575.
+| Try increasing the size of the workspace. 
+| 0x1.dcbc71918e3f2p-2 
+| error: FEXACT error 7(location). LDSTP=18660 is too small for this problem,
+|   (pastp=51.5513, ipn_0:=ipoin[itp=117]=14, stp[ipn_0]=49.4763).
+| Increase workspace or consider using 'simulate.p.value=TRUE' 
+| error: FEXACT error 7(location). LDSTP=18660 is too small for this problem,
+|   (pastp=51.5513, ipn_0:=ipoin[itp=117]=14, stp[ipn_0]=49.4763).
+| Increase workspace or consider using 'simulate.p.value=TRUE' 
+| error: FEXACT error 6 (f5xact).  LDKEY=15 is too small for this problem: kval=173824.
+| Try increasing the size of the workspace. 
+| 0x1.047b6b2bf106ep-1 
+| 0x1.90bc148fdbbcdp-1 
+| 0x1.41dc5ad246d4ap-5 
+| 0x1.41dc5ad246d4ap-5 
+| 0x1.d29d1d1865be6p-9 
+| 0x1.fb2977f04fcd1p-22 
+| error: FEXACT error 6.  LDKEY=603 is too small for this problem,
+|   (ii := key2[itp=97] = 884662600, ldstp=18090)
+| Try increasing the size of the workspace and possibly 'mult' 
+| 0x1.cbd755e9fedc6p-248 
+| error: FEXACT error 5.
+| The hash table key cannot be computed because the largest key
+| is larger than the largest representable int.
+| The algorithm cannot proceed.
+| Reduce the workspace, consider using 'simulate.p.value=TRUE' or another algorithm. 
+| error: FEXACT error 5.
+| The hash table key cannot be computed because the largest key
+| is larger than the largest representable int.
+| The algorithm cannot proceed.
+| Reduce the workspace, consider using 'simulate.p.value=TRUE' or another algorithm. 
+| error: FEXACT error 501.
+| The hash table key cannot be computed because the largest key
+| is larger than the largest representable int.
+| The algorithm cannot proceed.
+| Reduce the workspace, consider using 'simulate.p.value=TRUE' or another algorithm. 
+| 0x1.b298a7d204dd5p-1 
+| 0x1.fffffffffe459p-1 
+| 0x1.fffffffffffccp-1 
+| 0x1.fffffffffffccp-1 
+| error: FEXACT error 40.
+| Out of workspace. 
+| error: unused argument (mult = 2) 
+| error: FEXACT error 6.  LDKEY=8 is too small for this problem,
+|   (ii := key2[itp=8] = 3291398, ldstp=240)
+| Try increasing the size of the workspace and possibly 'mult' 
+| error: unused argument (mult = 5) 
+| 0x1.386f08fe407c9p-2 
+| 0x1.7923351c0bef6p-3 
+| 0x1.bb4a4046ed284p-4 
+| 0x1.5a700597e9793p-14 
+| error: integer overflow in exact computation 
+[messages]
+[warnings]
+[errors]
+[value]
+NULL
+| NULL

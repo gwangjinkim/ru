@@ -31,6 +31,7 @@ pub mod arima;
 pub mod arma0;
 pub mod cluster;
 pub mod deriv;
+pub mod fisher;
 pub mod hypothesis_tests;
 pub mod lbfgsb;
 pub mod loess;

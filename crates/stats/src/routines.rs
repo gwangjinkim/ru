@@ -25,8 +25,8 @@
 
 use {
     crate::{
-        arima, arma0, cluster, deriv, hypothesis_tests, loess, models, multivariate, nlm, optimize,
-        port, ppr, spline,
+        arima, arma0, cluster, deriv, fisher, hypothesis_tests, loess, models, multivariate, nlm,
+        optimize, port, ppr, spline,
     },
     heap::object::{NA_INTEGER, NA_REAL, Sexp, SexpType},
     interp::{
@@ -42,6 +42,7 @@ use {
         values::{self, length, scalar_bool, scalar_integer, symbols},
     },
     numeric::{
+        contraction::{blocks, blocks_from, fours},
         fft::{fft_array, fft_columns, fft_vector},
         long_double::{self, LongDouble},
     },
@@ -153,7 +154,7 @@ pub const ROUTINES: &[(&str, NativeFn)] = &[
     ("d2x2xk", hypothesis_tests::d2x2xk),
     ("Fisher_sim", hypothesis_tests::fisher_sim),
     ("Smirnov_sim", hypothesis_tests::smirnov_sim),
-    ("Fexact", hypothesis_tests::fexact),
+    ("Fexact", fisher::fexact),
     ("chisq_sim", hypothesis_tests::chisq_sim),
     ("r2dtable", hypothesis_tests::r2dtable),
     ("ARIMA_transPars", arima::transpars),
@@ -163,7 +164,7 @@ pub const ROUTINES: &[(&str, NativeFn)] = &[
     ("ARIMA_Like", arima::arima_like),
     ("ARIMA_CSS", arima::css),
     ("getQ0", arima::get_q0),
-    ("getQ0bis", arima::get_q0),
+    ("getQ0bis", arima::get_q0_bis),
     ("KalmanLike", arima::kalman_like),
     ("KalmanFore", arima::kalman_fore),
     ("KalmanSmooth", arima::kalman_smooth),
@@ -615,9 +616,9 @@ unsafe fn correlation(call: &NativeCall<'_>, correlate: bool) -> R<Sexp> {
                     kendall,
                     &mut zero_deviation,
                 );
-                // A column correlates with itself exactly, unless it has no spread at all.
-                result[i + j * x_columns] = if !has_y && i == j && correlate && !statistic.is_nan()
-                {
+                // In long double a column correlates with itself exactly, unless it has no spread.
+                let exact = !has_y && i == j && !long_double::IS_DOUBLE;
+                result[i + j * x_columns] = if exact && correlate && !statistic.is_nan() {
                     1.0
                 } else {
                     statistic
@@ -692,6 +693,7 @@ unsafe fn correlation(call: &NativeCall<'_>, correlate: bool) -> R<Sexp> {
                     .zip(y_double_means.as_deref())
                     .map(|(data, means)| (data, means, &missing_y[..])),
                 used_count,
+                policy == MissingPolicy::Everything,
                 &mut result,
             );
         }
@@ -836,7 +838,7 @@ fn complete_covariance(
         let mean = mean.unwrap_or_else(|| arith::long_double_mean(data));
         LongDouble::from(mean.to_f64())
     });
-    long_double::add_products(LongDouble::ZERO, &x, &y, x_mean, y_mean) / (count - 1)
+    long_double::add_products(LongDouble::ZERO, &x, &y, x_mean, y_mean, false) / (count - 1)
 }
 
 /// Columns of a covariance argument: the used rows of each column, one column after another,
@@ -847,12 +849,14 @@ type CovarianceColumns<'a> = (&'a [f64], &'a [f64], &'a [bool]);
 /// the column-major `result`, over `rows` used rows. Without `y` the matrix is symmetric and
 /// only one triangle is computed. Four pairs share each pass over the rows, which keeps four
 /// independent long double sums in flight; each sum adds its products in row order, as GNU R
-/// does, so the result is the same to the last bit.
+/// does, so the result is the same to the last bit. `in_blocks` says that these are the loops
+/// which look at every row, see [`long_double::add_products`].
 #[contraction::contract]
 fn complete_covariances(
     x: CovarianceColumns<'_>,
     y: Option<CovarianceColumns<'_>>,
     rows: usize,
+    in_blocks: bool,
     result: &mut [f64],
 ) {
     if rows < 2 {
@@ -883,6 +887,7 @@ fn complete_covariances(
                 group.map(|j| column(y_data, j, rows)),
                 group.map(|j| y_means[j]),
                 divisor,
+                in_blocks,
             );
             for (j, value) in group.into_iter().zip(values) {
                 result[i + j * x_columns] = value;
@@ -898,6 +903,7 @@ fn complete_covariances(
                 column(y_data, j, rows),
                 y_means[j],
                 divisor,
+                in_blocks,
             );
             result[i + j * x_columns] = value;
             if symmetric {
@@ -2150,9 +2156,9 @@ fn local_fit(
         *weight /= total;
     }
     if h > 0.0 {
-        let mean: f64 = (left..end).map(|k| weights[k] * x[k]).sum();
+        let mean: f64 = blocks(left..end).map(|k| weights[k] * x[k]).sum();
         let mut slope = xs - mean;
-        let spread: f64 = (left..end)
+        let spread: f64 = blocks(left..end)
             .map(|k| weights[k] * ((x[k] - mean) * (x[k] - mean)))
             .sum();
         if spread.sqrt() > 0.001 * range {
@@ -2162,7 +2168,7 @@ fn local_fit(
             }
         }
     }
-    Some((left..end).map(|k| weights[k] * y[k]).sum())
+    Some(blocks(left..end).map(|k| weights[k] * y[k]).sum())
 }
 
 /// `ksmooth(x, y, x.points, kernel, bandwidth)`: the Nadaraya-Watson kernel regression with a
@@ -2750,7 +2756,7 @@ unsafe fn pp_sum(call: &NativeCall<'_>) -> R<Sexp> {
     let mut total = 0.0;
     for i in 1..=lags {
         let mut sum = 0.0;
-        for j in i..n {
+        for j in blocks(i..n) {
             sum += u[j] * u[j - i];
         }
         sum *= 1.0 - i as f64 / (lags as f64 + 1.0);
@@ -3547,12 +3553,12 @@ unsafe fn burg(call: &NativeCall<'_>) -> R<Sexp> {
     let mut variance2 = vec![0.0; order + 1];
     let mut forward: Vec<f64> = x.iter().rev().copied().collect();
     let mut backward = forward.clone();
-    let sum: f64 = x.iter().map(|&value| value * value).sum();
+    let sum: f64 = blocks(x.iter()).map(|&value| value * value).sum();
     variance1[0] = sum / n as f64;
     variance2[0] = sum / n as f64;
     for p in 1..=order {
         let (mut numerator, mut denominator) = (0.0, 0.0);
-        for t in p..n {
+        for t in blocks(p..n) {
             numerator += backward[t] * forward[t - 1];
             denominator += backward[t] * backward[t] + forward[t - 1] * forward[t - 1];
         }
@@ -4008,9 +4014,9 @@ fn loess_estimate(
         *weight /= total;
     }
     if h > 0.0 && degree > 0 {
-        let mean: f64 = (left..=right).map(|j| weights[j] * j as f64).sum();
+        let mean: f64 = fours(left..right + 1).map(|j| weights[j] * j as f64).sum();
         let mut slope = xs - mean;
-        let spread: f64 = (left..=right)
+        let spread: f64 = blocks(left..right + 1)
             .map(|j| weights[j] * (j as f64 - mean).powi(2))
             .sum();
         if spread.sqrt() > 0.001 * range {
@@ -4020,7 +4026,11 @@ fn loess_estimate(
             }
         }
     }
-    Some((left..=right).map(|j| weights[j] * y[j - 1]).sum())
+    Some(
+        blocks_from(18, left..right + 1)
+            .map(|j| weights[j] * y[j - 1])
+            .sum(),
+    )
 }
 
 /// Bisquare weights of the residuals, scaled by six times their median absolute value.

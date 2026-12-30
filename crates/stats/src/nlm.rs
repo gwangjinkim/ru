@@ -45,6 +45,7 @@ use {
         unwind::R,
         values::{self, length},
     },
+    numeric::contraction::blocks,
 };
 
 /// `nlm(f, p, hessian, typsize, fscale, msg, ndigit, gradtol, stepmax, steptol, iterlim)`,
@@ -294,9 +295,7 @@ pub unsafe fn minimize(
     }
     let mut stepmx = settings.max_step;
     if stepmx <= 0.0 {
-        let length: f64 = start
-            .iter()
-            .zip(&sx)
+        let length: f64 = blocks(start.iter().zip(&sx))
             .map(|(&value, &scale)| value * value * scale * scale)
             .sum();
         stepmx = 1000.0 * length.sqrt().max(1.0);
@@ -1045,8 +1044,7 @@ struct Step<'a> {
 
 #[contraction::contract]
 fn scaled_length(sx: &[f64], p: &[f64]) -> f64 {
-    sx.iter()
-        .zip(p)
+    blocks(sx.iter().zip(p))
         .map(|(&scale, &value)| scale * scale * value * value)
         .sum::<f64>()
         .sqrt()
@@ -1217,7 +1215,7 @@ unsafe fn trust_region_update(
     if method == 2 {
         for i in 0..n {
             let mut term = 0.0;
-            for j in i..n {
+            for j in blocks(i..n) {
                 term += a.get(j, i) * sc[j];
             }
             predicted += term * term;
@@ -1674,9 +1672,14 @@ fn secant_unfactored(
     // t = H s, with H symmetric in the lower triangle.
     let mut t: Vec<f64> = (0..n)
         .map(|i| {
-            (0..n)
-                .map(|j| if j <= i { a.get(i, j) } else { a.get(j, i) } * s[j])
-                .sum()
+            let mut sum = 0.0;
+            for j in 0..=i {
+                sum += a.get(i, j) * s[j];
+            }
+            for j in blocks(i + 1..n) {
+                sum += a.get(j, i) * s[j];
+            }
+            sum
         })
         .collect();
     let mut den2 = dot(&s, &t);

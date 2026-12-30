@@ -36,6 +36,7 @@ use {
         handles::{self, Cx, Integer, List, Local, NativeArgs, Real},
         unwind::{R, Unwind},
     },
+    numeric::contraction::{blocks, blocks_from},
     std::cell::RefCell,
 };
 
@@ -460,10 +461,14 @@ fn likelihood(arguments: &NativeArgs<'_, '_>, g: &mut Starma, inparams: &[f64]) 
         for i in ncond..g.n {
             let mut tmp = w[i];
             let lags = i - ncond;
-            for (coefficient, value) in phi[..lags.min(p)].iter().zip(w[..i].iter().rev()) {
+            for (coefficient, value) in
+                blocks_from(12, phi[..lags.min(p)].iter().zip(w[..i].iter().rev()))
+            {
                 tmp -= *coefficient * *value;
             }
-            for (coefficient, value) in theta[..lags.min(q)].iter().zip(resid[..i].iter().rev()) {
+            for (coefficient, value) in
+                blocks_from(12, theta[..lags.min(q)].iter().zip(resid[..i].iter().rev()))
+            {
                 tmp -= *coefficient * *value;
             }
             resid[i] = tmp;
@@ -677,6 +682,28 @@ fn starma(g: &mut Starma) -> i32 {
         }
     }
 
+    initial_covariance(phi, v, p, r, pm, thetab, xnext, xrow, rbar);
+    0
+}
+
+/// AS 154's solution of `P(0) = T P(0) T' + R R'`, packed by rows. `v` holds `R R'`, `phi` has
+/// `r` elements of which those from `p` on are zero, and the other vectors are work space.
+#[contraction::contract]
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn initial_covariance(
+    phi: &[f64],
+    v: &[f64],
+    p: usize,
+    r: usize,
+    pm: &mut [f64],
+    thetab: &mut [f64],
+    xnext: &mut [f64],
+    xrow: &mut [f64],
+    rbar: &mut [f64],
+) {
+    let np = r * (r + 1) / 2;
+    let nrbar = np * (np - 1) / 2;
+    let mut ind;
     if p > 0 {
         // The equations s * vec(P(0)) = vec(V) are solved for vec(P(0)), generating s row by
         // row in xnext. The order of the elements of P is changed so as to bring more leading
@@ -734,7 +761,7 @@ fn starma(g: &mut Starma) -> i32 {
             let im = np - 1 - i;
             let mut bi = thetab[im];
             let mut jm = np - 1;
-            for _ in 0..i {
+            for _ in blocks(0..i) {
                 ithisr -= 1;
                 bi -= rbar[ithisr] * pm[jm];
                 jm -= 1;
@@ -768,7 +795,6 @@ fn starma(g: &mut Starma) -> i32 {
             }
         }
     }
-    0
 }
 
 /// Updates `d`, `rbar` and `thetab` by the inclusion of `xnext` and `ynext` (AS 154's
@@ -927,10 +953,17 @@ fn karma(g: &mut Starma, sumlog: &mut f64, ssq: &mut f64, iupd: i32, nit: &mut u
         let mut sum = *ssq;
         for ii in i..n {
             let mut et = w[ii];
-            for (coefficient, value) in phi.iter().zip(w[..ii].iter().rev()) {
+            // Clang's vector code leaves this loop's last pass, which may only find that no
+            // observation is left, to the terms after the whole blocks.
+            let whole = p.saturating_sub(1).min(ii) & !7;
+            let mut terms = phi.iter().zip(w[..ii].iter().rev());
+            for (coefficient, value) in blocks(terms.by_ref().take(whole)) {
                 et -= *coefficient * *value;
             }
-            for (coefficient, value) in theta.iter().zip(resid[..ii].iter().rev()) {
+            for (coefficient, value) in terms {
+                et -= *coefficient * *value;
+            }
+            for (coefficient, value) in blocks(theta.iter().zip(resid[..ii].iter().rev())) {
                 et -= *coefficient * *value;
             }
             resid[ii] = et;
@@ -1005,7 +1038,7 @@ fn forkal(
         }
         for i in 0..nt {
             let mut aa = 0.0;
-            for k in 0..d {
+            for k in blocks(0..d) {
                 aa -= delta[k] * g.w[d + i - k - 1];
             }
             g.w[i] = g.w[i + d] + aa;
@@ -1076,7 +1109,7 @@ fn forkal(
             a[j] += phi[j] * a1;
         }
         if d > 0 {
-            for j in 0..d {
+            for j in blocks(0..d) {
                 a1 += delta[j] * a[r + j];
             }
             for i in ((r + 1)..rd).rev() {
@@ -1134,7 +1167,7 @@ fn forkal(
             for j in 0..r {
                 store[j] = 0.0;
                 let mut kkk = (j + 1) * (i45 - j - 1) / 2 - d;
-                for i in 0..d {
+                for i in blocks(0..d) {
                     store[j] += delta[i] * pm[kkk];
                     kkk += 1;
                 }
@@ -1183,7 +1216,7 @@ fn forkal(
 
         // Predict y.
         y[l] = a[0];
-        for j in 0..d {
+        for j in blocks(0..d) {
             y[l] += a[r + j] * delta[j];
         }
 
@@ -1197,7 +1230,7 @@ fn forkal(
             }
             for j in 0..d - 1 {
                 let mut k = r * (i45 - r) / 2 + 1 + j * (2 * d + 1 - j) / 2;
-                for i in (j + 1)..d {
+                for i in blocks((j + 1)..d) {
                     ams += 2.0 * delta[i] * delta[j] * pm[k];
                     k += 1;
                 }

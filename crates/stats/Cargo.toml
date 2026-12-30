@@ -16,7 +16,6 @@ heap = { path = "../heap" }
 interp = { path = "../interp" }
 numeric = { path = "../numeric" }
 libc = "0.2"
-rustc-hash.workspace = true
 
 # `#[contract]` asks for it, see crates/contraction.
 [lints.rust]

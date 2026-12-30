@@ -44,6 +44,7 @@ use {
         unwind::R,
         values::{self, length, nil, symbols},
     },
+    numeric::contraction::blocks,
 };
 
 /// `do_fmin(f, lower, upper, tol)`: the minimum of `f` on `[lower, upper]` by Brent's method.
@@ -1087,7 +1088,7 @@ unsafe fn variable_metric(
                     let mut product = vec![0.0; n];
                     for i in 0..n {
                         let mut s = 0.0;
-                        for j in 0..=i {
+                        for j in blocks(0..i + 1) {
                             s += inverse[i][j] * previous_gradient[j];
                         }
                         for j in i + 1..n {
@@ -1253,7 +1254,7 @@ unsafe fn conjugate_gradients(
             if g1 > tolerance {
                 let ratio = if g2 > 0.0 { g1 / g2 } else { 1.0 };
                 let mut slope = 0.0;
-                for i in 0..n {
+                for i in blocks(0..n) {
                     direction[i] = direction[i] * ratio - g[i];
                     slope += direction[i] * g[i];
                 }
