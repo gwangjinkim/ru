@@ -153,8 +153,10 @@ unset LLVM_PROFILE_FILE
 "$profdata" merge -o "$work/pgo.profdata" "$work/pgo-raw"
 
 # LLVM reports a function the profile has no record for only with this flag, and check_profile
-# counts those reports.
-flags="-Cprofile-use=$work/pgo.profdata -Cllvm-args=-pgo-warn-missing-function"
+# counts those reports. Without `-pgso=false` LLVM compiles every function the training did not
+# reach for size, without vector instructions, which made the typed log-rank kernel five times
+# slower.
+flags="-Cprofile-use=$work/pgo.profdata -Cllvm-args=-pgo-warn-missing-function -Cllvm-args=-pgso=false"
 # BOLT moves functions only in a binary that keeps its relocations, and needs the symbol table,
 # so stripping waits until after it.
 [ -z "$bolt" ] || flags="$flags -Clink-arg=-Wl,--emit-relocs"

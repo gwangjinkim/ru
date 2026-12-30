@@ -111,7 +111,7 @@ optimized_build() {
 		cp "$plain/libRblas.so" "$plain/libRlapack.so" "$work/$variant/$directory/"
 	done
 	cp "$work/pgo-$variant.profdata" "$work/$variant/pgo.profdata"
-	build "$variant" "-Cprofile-use=$work/$variant/pgo.profdata -Cllvm-args=-pgo-warn-missing-function -Clink-arg=-Wl,--emit-relocs" -p libr -p rcmd
+	build "$variant" "-Cprofile-use=$work/$variant/pgo.profdata -Cllvm-args=-pgo-warn-missing-function -Cllvm-args=-pgso=false -Clink-arg=-Wl,--emit-relocs" -p libr -p rcmd
 	if grep -E 'hash mismatch|profile data may be (out of date|corrupt)|function control flow change' "$work/$variant.log" >&2; then
 		echo "error: the profile does not match the code" >&2
 		exit 1
