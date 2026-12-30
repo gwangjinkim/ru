@@ -293,7 +293,7 @@ pub const BUILTINS: &[BuiltinDef] = &[
     internal("gctorture", 1, do_gctorture).invisible(),
     internal("gctorture2", 3, do_gctorture2).invisible(),
     builtin("gc.time", -1, do_gc_time),
-    internal("mem.maxVSize", 1, |_| unsafe { scalar_real(f64::INFINITY) }),
+    internal("mem.maxVSize", 1, do_max_vsize),
     internal("mem.maxNSize", 1, |_| unsafe { scalar_real(f64::INFINITY) }),
     internal("quit", 3, do_quit),
     internal("system", -1, translated!(do_system)).keep_visibility(),
@@ -4552,7 +4552,28 @@ unsafe fn do_capabilities(_call: &Call<'_>) -> R<Sexp> {
         "long.double",
         "libcurl",
     ];
-    let flags = [1, 1, 1, 0, 0, 0, 1, 1, 0, 1, 0, 1, 0, 0, 0, 1, 1, 1, 1];
+    let long_double = i32::from(!numeric::long_double::IS_DOUBLE);
+    let flags = [
+        1,
+        1,
+        1,
+        0,
+        0,
+        0,
+        1,
+        1,
+        0,
+        1,
+        0,
+        1,
+        0,
+        0,
+        0,
+        1,
+        1,
+        long_double,
+        1,
+    ];
     let result = values::logical_vector(&flags)?;
     let names = string_vector(&names)?;
     values::set_attr(result, symbols().names, names)?;
@@ -4861,13 +4882,39 @@ unsafe fn do_gc(call: &Call<'_>) -> R<Sexp> {
         usage.object_trigger_megabytes,
         usage.vector_trigger_megabytes,
         NA_REAL,
-        NA_REAL,
+        match heap.vector_limit() {
+            usize::MAX => NA_REAL,
+            limit => (limit as f64 / 1_048_576.0 * 10.0).ceil() * 0.1,
+        },
         usage.max_objects as f64,
         usage.max_vector_cells as f64,
         usage.max_object_megabytes,
         usage.max_vector_megabytes,
     ])?;
     Ok(result)
+}
+
+/// `mem.maxVSize(vsize)`: sets the limit on vector memory in megabytes when `vsize` is positive,
+/// and returns the limit.
+unsafe fn do_max_vsize(call: &Call<'_>) -> R<Sexp> {
+    const MEGABYTE: f64 = 1024.0 * 1024.0;
+    let requested = values::as_real_scalar_warning(call.arg(0))?;
+    if requested > 0.0 {
+        let bytes = requested * MEGABYTE;
+        let limit = if bytes >= usize::MAX as f64 {
+            usize::MAX
+        } else {
+            // GNU R keeps the limit in 8-byte cells.
+            (bytes as usize + 1) / 8 * 8
+        };
+        if !crate::heap().set_vector_limit(limit) {
+            crate::conditions::warning("a limit lower than current usage, so ignored")?;
+        }
+    }
+    scalar_real(match crate::heap().vector_limit() {
+        usize::MAX => f64::INFINITY,
+        limit => limit as f64 / MEGABYTE,
+    })
 }
 
 /// `gcinfo(verbose)`: whether each collection prints a report to the console. Returns the
@@ -5945,7 +5992,8 @@ fn crc64(bytes: &[u8]) -> u64 {
 pub unsafe fn machine() -> R<Sexp> {
     let double = |value: f64| scalar_real(value);
     let integer = |value: i32| scalar_integer(value);
-    values::named_list(&[
+    let long_double_is_double = numeric::long_double::IS_DOUBLE;
+    let entries = [
         ("double.eps", double(f64::EPSILON)?),
         ("double.neg.eps", double(f64::EPSILON / 2.0)?),
         ("double.xmin", double(f64::MIN_POSITIVE)?),
@@ -5962,7 +6010,10 @@ pub unsafe fn machine() -> R<Sexp> {
         ("integer.max", integer(i32::MAX)?),
         ("sizeof.long", integer(8)?),
         ("sizeof.longlong", integer(8)?),
-        ("sizeof.longdouble", integer(16)?),
+        (
+            "sizeof.longdouble",
+            integer(if long_double_is_double { 8 } else { 16 })?,
+        ),
         ("sizeof.pointer", integer(8)?),
         ("sizeof.time_t", integer(8)?),
         ("longdouble.eps", double(1.0842021724855044e-19)?),
@@ -5975,7 +6026,13 @@ pub unsafe fn machine() -> R<Sexp> {
         ("longdouble.exponent", integer(15)?),
         ("longdouble.min.exp", integer(-16382)?),
         ("longdouble.max.exp", integer(16384)?),
-    ])
+    ];
+    // The last ten describe a type of its own, which GNU R leaves out where it is a double.
+    values::named_list(if long_double_is_double {
+        &entries[..19]
+    } else {
+        &entries
+    })
 }
 
 /// `.Platform`.

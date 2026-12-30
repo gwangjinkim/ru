@@ -139,6 +139,8 @@ pub struct Heap {
     space: Space,
     /// The largest single allocation the heap attempts (`memory_ceiling`).
     allocation_ceiling: usize,
+    /// See [`Heap::vector_limit`].
+    vector_limit: usize,
     large: FxHashSet<Sexp>,
     /// The section a start-up image's large objects live in (`crate::image`), mapped as a whole:
     /// freeing one of them leaves its memory to the section.
@@ -826,27 +828,57 @@ const MAX_SYMBOL_BYTES: usize = 10_000;
 
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub enum HeapError {
-    CannotAllocate { bytes: usize },
+    CannotAllocate {
+        bytes: usize,
+    },
+    /// The heap's vectors would pass [`Heap::vector_limit`].
+    VectorLimit {
+        bytes: usize,
+    },
     NegativeLength,
     TooLong,
-    InvalidVectorType { kind: SexpType, length: isize },
+    InvalidVectorType {
+        kind: SexpType,
+        length: isize,
+    },
     ProtectOverflow,
-    UnprotectUnderflow { available: usize, requested: usize },
+    UnprotectUnderflow {
+        available: usize,
+        requested: usize,
+    },
     UnprotectPointerNotFound,
-    ReprotectIndex { available: usize, index: usize },
-    EmbeddedNul { bytes: Vec<u8>, encoding: Encoding },
+    ReprotectIndex {
+        available: usize,
+        index: usize,
+    },
+    EmbeddedNul {
+        bytes: Vec<u8>,
+        encoding: Encoding,
+    },
     StringTooLong,
     SymbolTooLong,
     EmptySymbol,
     EmptyEnvironment,
-    LockedBinding { name: String },
+    LockedBinding {
+        name: String,
+    },
     LockedEnvironment,
     LockedEnvironmentRemove,
-    LockedBase { name: String },
-    RemoveFromBase { place: &'static str },
+    LockedBase {
+        name: String,
+    },
+    RemoveFromBase {
+        place: &'static str,
+    },
     NotResizable,
-    ResizeBeyondCapacity { capacity: isize, length: isize },
-    IncompatibleRetype { from: SexpType, to: SexpType },
+    ResizeBeyondCapacity {
+        capacity: isize,
+        length: isize,
+    },
+    IncompatibleRetype {
+        from: SexpType,
+        to: SexpType,
+    },
 }
 
 impl fmt::Display for HeapError {
@@ -864,6 +896,20 @@ impl fmt::Display for HeapError {
                 write!(
                     formatter,
                     "cannot allocate vector of size {amount:.1} {unit}"
+                )
+            }
+            HeapError::VectorLimit { bytes } => {
+                let kilobytes = *bytes as f64 / 1024.0;
+                let (amount, unit) = if kilobytes > 1024.0 * 1024.0 {
+                    (kilobytes / (1024.0 * 1024.0), "Gb")
+                } else if kilobytes > 1024.0 {
+                    (kilobytes / 1024.0, "Mb")
+                } else {
+                    (kilobytes, "Kb")
+                };
+                write!(
+                    formatter,
+                    "vector memory limit of {amount:.1} {unit} reached, see mem.maxVSize()"
                 )
             }
             HeapError::NegativeLength => {
@@ -957,6 +1003,7 @@ impl Heap {
         };
         let mut heap = Heap {
             allocation_ceiling: memory_ceiling(),
+            vector_limit: default_vector_limit(),
             space: Space::new(),
             large: FxHashSet::default(),
             image_large: 0..0,
@@ -1146,6 +1193,26 @@ impl Heap {
     /// with the error for a vector that does not fit, instead of being allocated.
     pub fn set_allocation_ceiling(&mut self, bytes: usize) -> usize {
         std::mem::replace(&mut self.allocation_ceiling, bytes)
+    }
+
+    /// The most bytes the heap's large vectors may take together, `usize::MAX` for no limit.
+    pub fn vector_limit(&self) -> usize {
+        self.vector_limit
+    }
+
+    /// Sets [`Heap::vector_limit`], unless the vectors in use need more already. Returns
+    /// whether it did.
+    pub fn set_vector_limit(&mut self, bytes: usize) -> bool {
+        let used = self.old_large_bytes + self.young_large_bytes;
+        let accepted = bytes >= used.max(SMALLEST_VECTOR_HEAP);
+        if accepted {
+            self.vector_limit = bytes;
+        }
+        accepted
+    }
+
+    fn over_vector_limit(&self, size: usize) -> bool {
+        (self.old_large_bytes + self.young_large_bytes).saturating_add(size) > self.vector_limit
     }
 
     /// Changes the collection policy. The allocation fast path reads a budget derived from it,
@@ -3762,6 +3829,9 @@ impl Heap {
         keep: &[Sexp],
     ) -> HeapResult<Sexp> {
         self.maybe_collect(size, true, keep);
+        if self.over_vector_limit(size) && size <= self.vector_limit {
+            self.collect_keeping(Collection::Major, keep, size);
+        }
         self.allocate_uncollected(kind, size, zeroed)
     }
 
@@ -3813,6 +3883,11 @@ impl Heap {
         size: usize,
         zeroed: usize,
     ) -> HeapResult<Sexp> {
+        if self.over_vector_limit(size) {
+            return Err(HeapError::VectorLimit {
+                bytes: self.vector_limit,
+            });
+        }
         if size > self.allocation_ceiling {
             return Err(HeapError::CannotAllocate { bytes: size });
         }
@@ -5926,6 +6001,58 @@ unsafe fn reclaimable(object: Sexp) -> bool {
 
 const _: () = assert!(VECTOR_DATA_OFFSET.is_multiple_of(16));
 const _: () = assert!(REFCOUNT_MAX == u16::MAX);
+
+/// The vector heap GNU R starts with, below which it sets no limit (`R_VSize`).
+const SMALLEST_VECTOR_HEAP: usize = 64 << 20;
+
+/// `R_MAX_VSIZE`, and on macOS the larger of the machine's memory and 16 Gb by default, as in GNU
+/// R (`R_SizeFromEnv`). macOS hands out memory it does not have, and a process that uses it is
+/// killed or stalls the machine.
+fn default_vector_limit() -> usize {
+    let requested = std::env::var("R_MAX_VSIZE")
+        .ok()
+        .and_then(|text| decode_size(&text))
+        .filter(|&bytes| bytes >= SMALLEST_REQUESTED_HEAP);
+    if let Some(bytes) = requested {
+        return bytes;
+    }
+    #[cfg(target_os = "macos")]
+    {
+        // SAFETY: `sysconf` reads no memory of ours.
+        let (pages, page) = unsafe {
+            (
+                libc::sysconf(libc::_SC_PHYS_PAGES),
+                libc::sysconf(libc::_SC_PAGESIZE),
+            )
+        };
+        let memory = usize::try_from(pages)
+            .unwrap_or(0)
+            .saturating_mul(usize::try_from(page).unwrap_or(0));
+        memory.max(16 << 30)
+    }
+    #[cfg(not(target_os = "macos"))]
+    usize::MAX
+}
+
+/// GNU R's `Min_Vsize`, the least `R_MAX_VSIZE` it takes.
+const SMALLEST_REQUESTED_HEAP: usize = 262_144;
+
+/// GNU R's `R_Decode2Long`: a whole number with an optional `G`, `M`, `K` or `k` (1000) after it.
+fn decode_size(text: &str) -> Option<usize> {
+    let text = text.trim_start();
+    let digits = text
+        .find(|letter: char| !letter.is_ascii_digit())
+        .unwrap_or(text.len());
+    let unit = match text[digits..].chars().next() {
+        None => 1,
+        Some('G') => 1 << 30,
+        Some('M') => 1 << 20,
+        Some('K') => 1 << 10,
+        Some('k') => 1000,
+        Some(_) => return None,
+    };
+    text[..digits].parse::<usize>().ok()?.checked_mul(unit)
+}
 
 /// Physical RAM + swap on Linux unless `vm.overcommit_memory == 1` (matches GNU R's ceiling).
 #[cfg(target_os = "linux")]

@@ -492,7 +492,7 @@ fn link_siblings(
 /// beside the copy) invalidates every copy and marker an earlier version left. Bump it
 /// whenever either changes.
 #[cfg(target_os = "macos")]
-const REBIND_VERSION: u32 = 4;
+const REBIND_VERSION: u32 = 5;
 
 /// FNV-1a, which is stable across builds and runs, unlike the standard library's hasher, so
 /// the cache key survives a rebuild of ry.

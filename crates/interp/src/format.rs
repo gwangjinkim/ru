@@ -10,7 +10,7 @@ pub use numeric::c_format::{
 use {
     crate::{
         builtins::{BuiltinDef, Call, internal},
-        long_double::LongDouble,
+        long_double::{self, LongDouble},
         platform,
         strings::{insert_fill, with_text_buffer},
         unwind::{R, error},
@@ -123,7 +123,15 @@ fn scientific(value: f64, digits: usize) -> Significance {
     }
     let mut kp = magnitude.log10().floor() as i32 - digits + 1;
     let mut scaled = LongDouble::from(magnitude);
-    if kp.unsigned_abs() <= TABLE_POWERS {
+    if long_double::IS_DOUBLE && kp.unsigned_abs() > TABLE_POWERS {
+        // GNU R's lines for a machine whose `long double` is a double.
+        let power = |power: i32| 10f64.powf(f64::from(power));
+        scaled = LongDouble::from(if kp <= -308 {
+            (magnitude * 1e303) / power(kp + 303)
+        } else {
+            magnitude / power(kp)
+        });
+    } else if kp.unsigned_abs() <= TABLE_POWERS {
         if kp > 0 {
             scaled = scaled / table_power_of_ten(kp);
         } else if kp < 0 {
@@ -181,9 +189,9 @@ fn significance_via_text(magnitude: f64, negative: bool, digits: i32) -> Signifi
 /// The largest power GNU R's `tbl` holds. Its entries are written as double literals, so
 /// `1e23` to `1e27`, which a double cannot hold exactly, are the nearest doubles widened to
 /// long double, not the exact powers.
-const TABLE_POWERS: u32 = 27;
+const TABLE_POWERS: u32 = if long_double::IS_DOUBLE { 22 } else { 27 };
 
-const DOUBLE_POWERS_OF_TEN: [f64; TABLE_POWERS as usize + 1] = [
+const DOUBLE_POWERS_OF_TEN: [f64; 28] = [
     1e0, 1e1, 1e2, 1e3, 1e4, 1e5, 1e6, 1e7, 1e8, 1e9, 1e10, 1e11, 1e12, 1e13, 1e14, 1e15, 1e16,
     1e17, 1e18, 1e19, 1e20, 1e21, 1e22, 1e23, 1e24, 1e25, 1e26, 1e27,
 ];

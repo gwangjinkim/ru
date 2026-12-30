@@ -22,6 +22,8 @@ fn hex(text: &str) -> f64 {
     sign * bits as f64 * 2f64.powi(power / 2) * 2f64.powi(power - power / 2)
 }
 
+// The recorded values come from a build with an 80-bit `long double`.
+#[cfg_attr(long_double_is_double, ignore)]
 #[test]
 fn matches_gnu_r_bit_for_bit() {
     let mut wrong = Vec::new();

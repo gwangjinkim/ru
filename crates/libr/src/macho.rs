@@ -9,9 +9,11 @@
 //! already loaded image with the same install name before it searches any path, so the package
 //! binds to the runtime that is already running.
 //!
-//! The rewrite happens in place, inside the bytes the load command already occupies, so no
-//! offset in the file moves. `@rpath/libR.dylib` is shorter than any absolute path that ends in
-//! `/libR.dylib`, which makes it fit. The edit invalidates the binary's code signature, which
+//! The rewrite happens inside the bytes the load command already occupies. `@rpath/libR.dylib` is
+//! shorter than any absolute path that ends in `/libR.dylib`, which makes it fit. A GNU R that was
+//! not installed records the bare name `libR.dylib`, which leaves too little room: there the load
+//! command grows into the padding the linker leaves between the load commands and the first
+//! section. Either way no offset in the file moves. The edit invalidates the binary's code signature, which
 //! arm64 macOS enforces, so the caller re-signs the copy it loads (`dynload::rebound_copy`).
 //!
 //! A load command also records the compatibility version of the library it names, and GNU R
@@ -36,6 +38,9 @@ const MACH_HEADER_64_SIZE: usize = 32;
 const DYLIB_COMMANDS: [u32; 5] = [0xc, 0x8000_0018, 0x8000_001f, 0x20, 0x8000_0023];
 /// The offset of `compatibility_version` in a `dylib_command`.
 const COMPATIBILITY_VERSION_OFFSET: usize = 20;
+const LC_SEGMENT_64: u32 = 0x19;
+const SEGMENT_COMMAND_64_SIZE: usize = 72;
+const SECTION_64_SIZE: usize = 80;
 const LC_RPATH: u32 = 0x8000_001c;
 const LOADER_PATH: &str = "@loader_path/";
 
@@ -104,7 +109,7 @@ fn rebind_thin(image: &mut [u8]) -> Result<Rebound, String> {
         if size < 8 {
             return Err("a load command has an invalid size".into());
         }
-        let end = offset.checked_add(size).ok_or_else(truncated)?;
+        let mut end = offset.checked_add(size).ok_or_else(truncated)?;
         let is_dylib = DYLIB_COMMANDS.contains(&command);
         if is_dylib || command == LC_RPATH {
             // Both commands hold their path as an `lc_str` offset right after `cmdsize`.
@@ -124,10 +129,16 @@ fn rebind_thin(image: &mut [u8]) -> Result<Rebound, String> {
                 let replacement = RY_LIBR_INSTALL_NAME.as_bytes();
                 // The name stays NUL-terminated inside its field.
                 if replacement.len() >= field.len() {
-                    return Err(format!(
-                        "the library reference {name} is too short to rewrite to ry's runtime"
-                    ));
+                    let growth = (replacement.len() + 1 - field.len()).next_multiple_of(8);
+                    if !grow_command(image, offset, end, growth)? {
+                        return Err(
+                            "the library reference to libR has no room for the name of ry's runtime"
+                                .into(),
+                        );
+                    }
+                    end += growth;
                 }
+                let field = image.get_mut(name_start..end).ok_or_else(truncated)?;
                 field.fill(0);
                 field[..replacement.len()].copy_from_slice(replacement);
                 let version = offset + COMPATIBILITY_VERSION_OFFSET;
@@ -141,6 +152,61 @@ fn rebind_thin(image: &mut [u8]) -> Result<Rebound, String> {
         offset = end;
     }
     Ok(rebound)
+}
+
+/// Makes the load command at `offset..end` `growth` bytes longer by moving the commands after it
+/// into the padding before the first section. Returns whether the padding has the room.
+fn grow_command(
+    image: &mut [u8],
+    offset: usize,
+    end: usize,
+    growth: usize,
+) -> Result<bool, String> {
+    let commands_size = read_u32_le(image, 20)? as usize;
+    let commands_end = MACH_HEADER_64_SIZE + commands_size;
+    let Some(contents) = first_section(image)? else {
+        return Ok(false);
+    };
+    if end > commands_end || commands_end + growth > contents {
+        return Ok(false);
+    }
+    let padding = image
+        .get(commands_end..commands_end + growth)
+        .ok_or_else(truncated)?;
+    if padding.iter().any(|&byte| byte != 0) {
+        return Ok(false);
+    }
+    image.copy_within(end..commands_end, end + growth);
+    image[end..end + growth].fill(0);
+    let size = (end - offset + growth) as u32;
+    image[offset + 4..offset + 8].copy_from_slice(&size.to_le_bytes());
+    let commands_size = (commands_size + growth) as u32;
+    image[20..24].copy_from_slice(&commands_size.to_le_bytes());
+    Ok(true)
+}
+
+/// The file offset of the first section with contents, where the load commands' padding ends.
+fn first_section(image: &[u8]) -> Result<Option<usize>, String> {
+    let mut first: Option<usize> = None;
+    let mut offset = MACH_HEADER_64_SIZE;
+    for _ in 0..read_u32_le(image, 16)? {
+        let size = read_u32_le(image, offset + 4)? as usize;
+        if size < 8 {
+            return Err("a load command has an invalid size".into());
+        }
+        if read_u32_le(image, offset)? == LC_SEGMENT_64 {
+            for index in 0..read_u32_le(image, offset + 64)? as usize {
+                let section = offset + SEGMENT_COMMAND_64_SIZE + index * SECTION_64_SIZE;
+                // A section without contents in the file, such as `__bss`, has offset 0.
+                let contents = read_u32_le(image, section + 48)? as usize;
+                if contents > 0 {
+                    first = Some(first.map_or(contents, |first| first.min(contents)));
+                }
+            }
+        }
+        offset = offset.checked_add(size).ok_or_else(truncated)?;
+    }
+    Ok(first)
 }
 
 /// How many directories above its start a relative path reaches at its lowest point:
@@ -290,6 +356,47 @@ mod tests {
             ]
         );
         assert_eq!(rewritten(&mut bytes), Ok(0), "rewriting is idempotent");
+    }
+
+    /// GNU R run from its build directory records libR by its bare name. Its load command grows
+    /// when the padding before the first section has room, and is refused otherwise.
+    #[test]
+    fn a_bare_name_grows_into_the_padding() {
+        let with_section = |padding: usize| {
+            let mut bytes = image(&["libR.dylib", "/usr/lib/libSystem.B.dylib"]);
+            let mut segment = vec![0; SEGMENT_COMMAND_64_SIZE + SECTION_64_SIZE];
+            segment[..4].copy_from_slice(&LC_SEGMENT_64.to_le_bytes());
+            let size = segment.len() as u32;
+            segment[4..8].copy_from_slice(&size.to_le_bytes());
+            segment[64..68].copy_from_slice(&1_u32.to_le_bytes());
+            let contents = bytes.len() + segment.len() + padding;
+            segment[72 + 48..72 + 52].copy_from_slice(&(contents as u32).to_le_bytes());
+            let commands_size = read_u32_le(&bytes, 20).unwrap() + size;
+            bytes.extend(segment);
+            bytes[16..20].copy_from_slice(&3_u32.to_le_bytes());
+            bytes[20..24].copy_from_slice(&commands_size.to_le_bytes());
+            bytes.resize(contents, 0);
+            bytes.extend([0xaa; 64]);
+            bytes
+        };
+        let mut bytes = with_section(64);
+        let original = bytes.clone();
+        assert_eq!(rewritten(&mut bytes), Ok(1));
+        assert_eq!(bytes.len(), original.len());
+        assert_eq!(
+            names(&bytes),
+            [RY_LIBR_INSTALL_NAME, "/usr/lib/libSystem.B.dylib"]
+        );
+        assert_eq!(first_section(&bytes), first_section(&original));
+        let contents = first_section(&bytes).unwrap().unwrap();
+        assert_eq!(bytes[contents..], original[contents..]);
+        assert_eq!(rewritten(&mut bytes), Ok(0));
+
+        assert!(rewritten(&mut with_section(0)).is_err());
+        let mut occupied = with_section(64);
+        let contents = first_section(&occupied).unwrap().unwrap();
+        occupied[contents - 64] = 1;
+        assert!(rewritten(&mut occupied).is_err());
     }
 
     /// A binary that links no libR, and a file that is not Mach-O at all (left for `dlopen` to

@@ -13,7 +13,7 @@
 //! several cores a plain double sum guesses the power of two each block starts with.
 
 use {
-    super::{LongDouble, Repr},
+    super::extended::{LongDouble, Repr},
     crate::threads,
 };
 

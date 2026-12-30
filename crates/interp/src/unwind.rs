@@ -405,7 +405,9 @@ impl From<HeapError> for Unwind {
     fn from(error: HeapError) -> Unwind {
         match error {
             // GNU R names no call for it, since the allocation is not the call's own mistake.
-            HeapError::CannotAllocate { .. } => error_in(crate::values::nil(), error.to_string()),
+            HeapError::CannotAllocate { .. } | HeapError::VectorLimit { .. } => {
+                error_in(crate::values::nil(), error.to_string())
+            }
             HeapError::EmbeddedNul { bytes, encoding } => {
                 let shown = match encoding {
                     Encoding::Latin1 => {

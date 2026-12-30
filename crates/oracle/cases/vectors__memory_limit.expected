@@ -1,0 +1,24 @@
+[stdout]
+| [1] Inf
+| [1] 600
+| vector memory limit of 600.0 Mb reached, see mem.maxVSize() 
+| vector memory limit of 600.0 Mb reached, see mem.maxVSize() 
+| vector memory limit of 600.0 Mb reached, see mem.maxVSize() 
+| vector memory limit of 600.0 Mb reached, see mem.maxVSize() 
+| vector memory limit of 600.0 Mb reached, see mem.maxVSize() 
+| vector memory limit of 600.0 Mb reached, see mem.maxVSize() 
+| no error 
+| vector memory limit of 600.0 Mb reached, see mem.maxVSize() 
+| warning: a limit lower than current usage, so ignored 
+| [1] 600
+| [1] 1000.29999542236
+| [1] "used"       "(Mb)"       "gc trigger" "(Mb)"       "limit (Mb)"
+| [6] "max used"   "(Mb)"      
+| Error : vector memory limit of 1000.3 Mb reached, see mem.maxVSize()
+| [1] Inf
+[messages]
+[warnings]
+[errors]
+[value]
+double
+| Inf

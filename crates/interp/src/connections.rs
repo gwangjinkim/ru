@@ -3832,7 +3832,9 @@ unsafe fn raw_vector(bytes: &[u8]) -> R<Sexp> {
 fn binary_size(kind: BinaryType, size: Option<i32>, reading: bool) -> R<usize> {
     let (natural, allowed): (usize, &[i32]) = match kind {
         BinaryType::Integer | BinaryType::Logical => (4, &[1, 2, 4, 8]),
-        BinaryType::Double if cfg!(target_arch = "x86_64") => (8, &[4, 8, 16]),
+        BinaryType::Double if cfg!(target_arch = "x86_64") && !numeric::long_double::IS_DOUBLE => {
+            (8, &[4, 8, 16])
+        }
         BinaryType::Double => (8, &[4, 8]),
         BinaryType::Complex => (16, &[16]),
         BinaryType::Raw | BinaryType::Character => (1, &[1]),
