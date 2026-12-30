@@ -735,6 +735,43 @@ mod imp {
         }
     }
 
+    /// The names of the encodings the C library's `iconvlist` lists, or `None` without that
+    /// function, which glibc does not have.
+    pub fn encoding_names() -> Option<Vec<String>> {
+        type Visit =
+            unsafe extern "C" fn(libc::c_uint, *const *const c_char, *mut c_void) -> libc::c_int;
+        unsafe extern "C" fn add(
+            count: libc::c_uint,
+            names: *const *const c_char,
+            list: *mut c_void,
+        ) -> libc::c_int {
+            // SAFETY: `iconvlist` passes `count` names and the list given to it below.
+            unsafe {
+                let list = &mut *list.cast::<Vec<String>>();
+                for index in 0..count as usize {
+                    let name = CStr::from_ptr(*names.add(index));
+                    list.push(name.to_string_lossy().into_owned());
+                }
+            }
+            0
+        }
+        // SAFETY: looking a symbol up has no preconditions. Where the C library has the function,
+        // this is its type, and it calls `add` only before it returns.
+        unsafe {
+            let function = libc::dlsym(libc::RTLD_DEFAULT, c"iconvlist".as_ptr());
+            if function.is_null() {
+                return None;
+            }
+            let list_names = std::mem::transmute::<
+                *mut c_void,
+                unsafe extern "C" fn(Visit, *mut c_void),
+            >(function);
+            let mut names = Vec::new();
+            list_names(add, (&raw mut names).cast());
+            Some(names)
+        }
+    }
+
     /// An `iconv(3)` conversion descriptor, closed on drop. `identity` marks UTF-8 to UTF-8,
     /// which copies the input's strictly valid UTF-8 prefix itself instead of letting glibc
     /// decode and re-encode it at about 30 instructions a byte.
@@ -1375,6 +1412,11 @@ mod imp {
                     .into_owned(),
             )
         }
+    }
+
+    /// The C runtime lists no encodings.
+    pub fn encoding_names() -> Option<Vec<String>> {
+        None
     }
 
     /// The system's message for the last failed call, as GNU R words a `LoadLibrary` failure.

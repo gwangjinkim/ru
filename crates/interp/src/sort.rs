@@ -10,15 +10,13 @@ use {
         builtins::{BuiltinDef, Call, internal},
         coerce::{coerce_vector, factor_as_character},
         conditions::warning,
-        eval,
-        handles::{Args, Cx, Local, safe, text_vector},
-        records, standard_library,
+        eval, records, standard_library,
         subset::select_elements,
         threads,
         unwind::{R, error},
         values::{
-            self, alloc, as_logical_scalar, char_str, get_attr, length, na_string, nil, string_at,
-            symbols,
+            self, alloc, as_logical_scalar, char_str, get_attr, length, na_string, nil,
+            scalar_string, string_at, symbols,
         },
     },
     heap::{
@@ -68,7 +66,7 @@ pub const BUILTINS: &[BuiltinDef] = &[
     internal("identical", 9, do_identical),
     internal("sorted_fpass", 3, do_sorted_fpass),
     internal("icuSetCollate", -1, do_icu_set_collate).invisible(),
-    internal("icuGetCollate", 1, safe!(do_icu_get_collate)),
+    internal("icuGetCollate", 1, do_icu_get_collate),
     // The libR host replaces this with a real wrapper for package code.
     internal("wrap_meta", 3, |call| Ok(call.arg(0))),
 ];
@@ -186,7 +184,7 @@ pub enum Collation {
 
 pub struct IcuCollation {
     collator: CollatorBorrowed<'static>,
-    /// The locale `icuGetCollate()` reports: `root`, or the name the collator was opened for.
+    /// The name the collator was opened for, with its codeset.
     locale: String,
     preferences: CollatorPreferences,
     options: CollatorOptions,
@@ -206,11 +204,13 @@ const CODE_POINT: u8 = 0;
 const ROOT_ASCII: u8 = 1;
 const GENERAL: u8 = 2;
 const PENDING: u8 = 3;
+/// [`PENDING`] at startup, where GNU R's own startup code has compared strings already.
+const STARTING: u8 = 4;
 
 /// The collation's mode, choosing the collation first when a locale change left it pending.
 fn settled_mode() -> u8 {
     let mode = MODE.load(AtomicOrdering::Relaxed);
-    if mode != PENDING {
+    if mode < PENDING {
         return mode;
     }
     install(chosen_collation());
@@ -234,6 +234,11 @@ fn install(collation: Collation) {
 /// restores the locale before it unsets `LC_COLLATE`.
 pub fn refresh_collation() {
     MODE.store(PENDING, AtomicOrdering::Relaxed);
+}
+
+/// [`refresh_collation`] for the locale the session starts in.
+pub fn start_collation() {
+    MODE.store(STARTING, AtomicOrdering::Relaxed);
 }
 
 /// Chooses the collation as GNU R's `Scollate` does: no ICU collator when the `LC_ALL`
@@ -267,17 +272,14 @@ fn collation_locale() -> String {
     }
     // SAFETY: a non-null result is a NUL-terminated string the C library owns.
     let name = unsafe { std::ffi::CStr::from_ptr(current) };
-    match name.to_string_lossy() {
-        name if name == "POSIX" => "C".to_owned(),
-        name => name.into_owned(),
-    }
+    name.to_string_lossy().into_owned()
 }
 
 /// The collation without an ICU collator: `strcoll`, which orders by code point in the `C` and
 /// `C.UTF-8` locales.
 fn without_collator() -> Collation {
     let locale = collation_locale();
-    if locale == "C" || locale.starts_with("C.") {
+    if locale == "C" || locale == "POSIX" || locale.starts_with("C.") {
         Collation::CodePoint { ascii: false }
     } else {
         Collation::Strcoll
@@ -349,12 +351,13 @@ fn build_icu_collation(
 }
 
 /// A BCP 47 tag for a POSIX locale name, without its codeset (`.UTF-8`) and with ICU's
-/// `@collation=` keyword as the `-u-co-` extension, and the name `icuGetCollate()` reports.
+/// `@collation=` keyword as the `-u-co-` extension, and the name that decides what
+/// `icuGetCollate()` reports.
 fn icu_locale_tag(name: &str) -> (String, String) {
-    let (base, keywords) = name.split_once('@').unwrap_or((name, ""));
-    let base = base.split_once('.').map_or(base, |(base, _)| base);
+    let (locale, keywords) = name.split_once('@').unwrap_or((name, ""));
+    let base = locale.split_once('.').map_or(locale, |(base, _)| base);
     let mut tag = base.replace('_', "-");
-    let mut label = base.to_owned();
+    let mut label = locale.to_owned();
     let collation = keywords
         .split(';')
         .find_map(|keyword| keyword.strip_prefix("collation="));
@@ -514,6 +517,10 @@ unsafe fn do_icu_set_collate(call: &Call<'_>) -> R<Sexp> {
         let (Some(&(_, attribute)), Some(&(_, setting))) = (attribute, setting) else {
             continue;
         };
+        // GNU R opens no collator here, and ignores the attribute without one.
+        if MODE.load(AtomicOrdering::Relaxed) == PENDING {
+            continue;
+        }
         let current = collator();
         let Collation::Icu(icu) = &*current.0 else {
             continue;
@@ -642,14 +649,87 @@ pub unsafe fn identical(x: Sexp, y: Sexp, flags: &IdenticalFlags) -> bool {
     identical_skipping(x, y, flags, &[])
 }
 
-/// `icuGetCollate(type)`: the locale of the open collator, `"ASCII"`, or `"ICU not in use"`.
-fn do_icu_get_collate<'s>(context: &mut Cx<'s>, _arguments: &Args<'_, 's>) -> R<Local<'s>> {
+/// `icuGetCollate(type)`: the locale whose rules the open collator follows (type 1) or the best
+/// one ICU has for the name it was opened with (type 2), `"ASCII"`, or `"ICU not in use"`, which
+/// holds until the first comparison in a new collation locale.
+unsafe fn do_icu_get_collate(call: &Call<'_>) -> R<Sexp> {
+    if MODE.load(AtomicOrdering::Relaxed) == PENDING {
+        return scalar_string("ICU not in use");
+    }
     let label = match &*collator().0 {
         Collation::CodePoint { ascii: true } => "ASCII".to_owned(),
         Collation::CodePoint { ascii: false } | Collation::Strcoll => "ICU not in use".to_owned(),
-        Collation::Icu(icu) => icu.locale.clone(),
+        Collation::Icu(icu) => match values::as_integer_scalar(call.arg(0)) {
+            1 => actual_locale(&icu.locale),
+            2 => valid_locale(&icu.locale),
+            _ => return Err(error("invalid 'type' value")),
+        },
     };
-    Ok(text_vector(context, &[label])?.value())
+    scalar_string(&label)
+}
+
+/// The locale whose collation rules ICU follows for `name`.
+fn actual_locale(name: &str) -> String {
+    let (name, _) = name.split_once('.').unwrap_or((name, ""));
+    /// The languages that ICU has collation rules for under their own names.
+    const TAILORED: &str = " af am ar as az be bg bn bo br bs ceb chr cs cy da dsb ee el eo es et \
+        fa fi fil fo fy gl gu ha haw he hi hr hsb hu hy ig is ja ka kk kl km kn ko kok ku ky lkt \
+        ln lo lt lv mk ml mn mr mt my ne no om or pa pl ps ro ru se si sk sl smn sq sr sv ta te \
+        th tk to tr ug uk ur uz vi wo yi yo zh ";
+    let language = name.split('_').next().unwrap_or_default();
+    match (name, language) {
+        _ if name.contains('@') => name,
+        ("fr_CA", _) => name,
+        ("sr_Latn", _) | (_, "sh") => "sr_Latn",
+        ("yue_CN", _) => "zh",
+        ("zh_Hant" | "zh_HK" | "zh_MO" | "zh_TW", _) | (_, "yue") => "zh@collation=stroke",
+        (_, "iw") => "he",
+        (_, "mo") => "ro",
+        (_, "nb" | "nn") => "no",
+        _ if TAILORED.contains(&format!(" {language} ")) => language,
+        _ => "root",
+    }
+    .to_owned()
+}
+
+/// The locale nearest to `name` that ICU has any collation data for.
+fn valid_locale(name: &str) -> String {
+    // ICU takes a codeset for a variant of the region, which it has no data for.
+    if let Some((base, _)) = name.split_once('.') {
+        let locale = valid_locale(base);
+        return match locale.rsplit_once('_') {
+            Some((rest, region)) if region.len() == 2 => rest.to_owned(),
+            _ => locale,
+        };
+    }
+    /// The languages of [`actual_locale`]'s list, and those whose rules are the root's.
+    const KNOWN: &str = " af am ar as az be bg bn bo br bs ca ceb chr cs cy da de dsb dz ee el en \
+        eo es et fa ff fi fil fo fr fy ga gl gu ha haw he hi hr hsb hu hy id ig is it ja ka kk \
+        kl km kn ko kok ku ky lb lij lkt ln lo lt lv mk ml mn mr ms mt my nb ne nl nn no om or pa \
+        pl ps pt ro ru sa se si sk sl smn sq sr sv sw ta te th tk to tr ug uk ur uz vi wae wo xh yi \
+        yo zu ";
+    let language = name.split('_').next().unwrap_or_default();
+    match (name, language) {
+        _ if name.contains('@') => name,
+        ("ar_SA" | "de_AT" | "en_US" | "fr_CA" | "he_IL" | "id_ID" | "nb_NO", _) => name,
+        ("pa_IN", _) => "pa_Guru_IN",
+        ("sr_ME", _) => "sr_Cyrl_ME",
+        ("sr_RS", _) => "sr_Cyrl_RS",
+        ("sr_Latn", _) | (_, "sh") => "sr_Latn",
+        ("zh_CN", _) => "zh_Hans_CN",
+        ("zh_SG", _) => "zh_Hans_SG",
+        ("zh_HK", _) => "zh_Hant_HK",
+        ("zh_TW", _) => "zh_Hant_TW",
+        ("zh_Hant", _) => "zh_Hant",
+        ("zh_Hans" | "yue_CN", _) => "zh_Hans",
+        (_, "yue") => "zh_Hant",
+        (_, "in") => "id",
+        (_, "iw") => "he",
+        (_, "mo") => "ro",
+        _ if KNOWN.contains(&format!(" {language} ")) => language,
+        _ => "root",
+    }
+    .to_owned()
 }
 
 pub(crate) unsafe fn do_sort(call: &Call<'_>) -> R<Sexp> {

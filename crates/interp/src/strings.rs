@@ -21,7 +21,7 @@ use {
             self, Args, Chars, Cx, Environment, Fresh, Gc, Integer, List, Local, Logical, Raw,
             Real, Str, StringFill, safe,
         },
-        pcre::{CompileError, PerlRegex},
+        pcre::{self, CompileError, PerlRegex},
         tre::{self, Tnfa},
         unwind::{R, Unwind, error},
         values::{self, length, na_string, string_at},
@@ -37,6 +37,7 @@ use {
         strings::Encoding,
     },
     memchr::{memchr, memmem},
+    numeric::APPLE_LIBRARY,
     regex_automata::{Anchored, Input, MatchKind, meta},
     rustc_hash::FxHashMap,
     smallvec::{SmallVec, smallvec},
@@ -99,6 +100,7 @@ impl NamePattern {
                 ignore_case,
                 perl: false,
                 fixed: false,
+                bytes: false,
             };
             Matcher::compile(&regex::escape(pattern), options, CompileErrors::Wide)
         } else {
@@ -106,6 +108,7 @@ impl NamePattern {
                 ignore_case,
                 perl: false,
                 fixed,
+                bytes: false,
             };
             Matcher::compile(pattern, options, CompileErrors::Wide)
         };
@@ -751,6 +754,10 @@ fn do_strsplit<'s>(context: &mut Cx<'s>, arguments: &Args<'_, 's>) -> R<Local<'s
     let split = handles::dense::<Str>(context, arguments.value(1))?;
     let forced_bytes = has_bytes(context, &[Some(text), split]);
     let use_bytes = use_bytes || forced_bytes;
+    let options = PatternOptions {
+        bytes: use_bytes,
+        ..options
+    };
     // The separators are read for every element, across the allocations that make the pieces,
     // so their text is copied out of the heap once.
     let splits: SmallVec<[Option<String>; 1]> = split.map_or_else(SmallVec::new, |split| {
@@ -1099,9 +1106,7 @@ fn format_call<'s>(
                     // copies the string instead.
                     let written = text.len() - begin;
                     if written > LONGEST_CONVERSION && conversion.text != "%s" {
-                        return Err(error(format!(
-                            "required resulting string length {written} is greater than maximal {LONGEST_CONVERSION}"
-                        )));
+                        return Err(too_long_conversion(written));
                     }
                 }
             }
@@ -1135,6 +1140,12 @@ fn format_call<'s>(
 
 /// The most bytes one conversion of `sprintf` other than `%s` writes, GNU R's `MAXLINE`.
 const LONGEST_CONVERSION: usize = 8192;
+
+fn too_long_conversion(length: usize) -> Unwind {
+    error(format!(
+        "required resulting string length {length} is greater than maximal {LONGEST_CONVERSION}"
+    ))
+}
 
 /// The conversion letters `sprintf` accepts.
 const CONVERSIONS: &[u8] = b"dioxXfeEgGaAs";
@@ -1376,6 +1387,21 @@ fn format_conversion<'s>(
             spec_as_run(conversion.text, star)
         )));
     }
+    // Apple's C library ends the empty precision at the `-` and reads on: a flag and a width.
+    // GNU R removes the precision for a number that is not finite.
+    let finite = value
+        .standard::<Real>()
+        .is_none_or(|numbers| numbers.as_slice(context)[index].is_finite());
+    let (width, left, precision, negative_precision) = match negative_precision {
+        Some(negative) if APPLE_LIBRARY && finite => {
+            (negative.unsigned_abs() as usize, true, Some(0), None)
+        }
+        _ => (width, left, precision, negative_precision),
+    };
+    // Refuses a very long result before it is written.
+    if width > 1 << 20 {
+        return Err(too_long_conversion(width));
+    }
     let begin = out.len();
     if let Some(negative) = negative_precision
         && conversion.kind == 's'
@@ -1397,7 +1423,7 @@ fn format_conversion<'s>(
         let kept = &bytes[..precision.map_or(bytes.len(), |precision| bytes.len().min(precision))];
         let fill = width.saturating_sub(kept.len());
         if !left {
-            out.extend(std::iter::repeat_n(' ', fill));
+            out.extend(std::iter::repeat_n(text_fill(conversion), fill));
         }
         out.push_str(&values::escape_invalid_bytes(kept));
         if left {
@@ -1421,7 +1447,7 @@ fn format_conversion<'s>(
             // GNU R prints an integer NA through `%s` with the same width and precision, so the
             // precision cuts the text.
             out.push_str(&"NA"[..precision.unwrap_or(2).min(2)]);
-            pad_from(out, begin, width, left);
+            pad_text(out, begin, conversion, width, left);
             return Ok(());
         }
         return push_integer(out, integer, conversion, width, left, precision);
@@ -1446,7 +1472,7 @@ fn format_conversion<'s>(
         } else {
             "Inf"
         });
-        pad_from(out, begin, width, left);
+        pad_text(out, begin, conversion, width, left);
         return Ok(());
     }
     if let Some(negative) = negative_precision {
@@ -1560,7 +1586,7 @@ fn push_unparsed(
     out.push(kind);
 }
 
-fn star_value(context: &Cx<'_>, argument: &FormatArgument<'_>, row: usize) -> R<i32> {
+fn star_value(context: &mut Cx<'_>, argument: &FormatArgument<'_>, row: usize) -> R<i32> {
     let value = argument.value;
     let index = row % argument.length;
     let number = match value.r_type() {
@@ -1570,8 +1596,11 @@ fn star_value(context: &Cx<'_>, argument: &FormatArgument<'_>, row: usize) -> R<
                 let number = numbers.as_slice(context)[index];
                 if number.is_nan() {
                     NA_INTEGER
-                } else {
+                } else if number.abs() < 2_147_483_648.0 {
                     number as i32
+                } else {
+                    conditions::warn(context, "NAs introduced by coercion to integer range")?;
+                    NA_INTEGER
                 }
             }
             None => NA_INTEGER,
@@ -1728,6 +1757,26 @@ fn pad_from(out: &mut String, begin: usize, width: usize, left: bool) {
         out.extend(std::iter::repeat_n(' ', width - length));
     } else {
         insert_fill(out, begin, ' ', width - length);
+    }
+}
+
+/// What C fills the width of a `%s` with on the left. The `0` flag has no meaning there, but
+/// Apple's C library follows it.
+fn text_fill(conversion: &Conversion<'_>) -> char {
+    if APPLE_LIBRARY && conversion.zero {
+        '0'
+    } else {
+        ' '
+    }
+}
+
+/// [`pad_from`] for a text that C writes through `%s`.
+fn pad_text(out: &mut String, begin: usize, conversion: &Conversion<'_>, width: usize, left: bool) {
+    let length = out.len() - begin;
+    if left {
+        pad_from(out, begin, width, left);
+    } else if length < width {
+        insert_fill(out, begin, text_fill(conversion), width - length);
     }
 }
 
@@ -2890,6 +2939,10 @@ fn grep<'s>(context: &mut Cx<'s>, arguments: &Args<'_, 's>, logical: bool) -> R<
     let pattern = handles::dense::<Str>(context, arguments.value(0))?;
     let text = handles::dense::<Str>(context, arguments.value(1))?;
     let use_bytes = use_bytes || has_bytes(context, &[pattern, text]);
+    let options = PatternOptions {
+        bytes: use_bytes,
+        ..options
+    };
     let pattern = pattern_argument(context, pattern)?;
     let text = text_argument(context, arguments.value(1), text)?;
     let count = text.len();
@@ -3016,6 +3069,10 @@ fn substitute<'s>(context: &mut Cx<'s>, arguments: &Args<'_, 's>, global: bool) 
     let text = handles::dense::<Str>(context, arguments.value(2))?;
     let forced_bytes = has_bytes(context, &[pattern, replacement, text]);
     let use_bytes = use_bytes || forced_bytes;
+    let options = PatternOptions {
+        bytes: use_bytes,
+        ..options
+    };
     let pattern = pattern_argument(context, pattern)?;
     let replacement = match replacement {
         Some(replacement) if !replacement.is_empty() => replacement,
@@ -3253,6 +3310,10 @@ fn regexpr<'s>(context: &mut Cx<'s>, arguments: &Args<'_, 's>, global: bool) -> 
     let pattern = handles::dense::<Str>(context, arguments.value(0))?;
     let text = handles::dense::<Str>(context, arguments.value(1))?;
     let use_bytes = use_bytes || has_bytes(context, &[pattern, text]);
+    let options = PatternOptions {
+        bytes: use_bytes,
+        ..options
+    };
     if pattern.is_some_and(|text| !text.is_empty() && handles::is_na(text.get(context, 0))) {
         return Err(error("invalid 'pattern' argument"));
     }
@@ -3757,6 +3818,8 @@ struct PatternOptions {
     ignore_case: bool,
     perl: bool,
     fixed: bool,
+    /// Whether the text and the pattern are bytes, with stand-ins for those past ASCII.
+    bytes: bool,
 }
 
 /// Reads the pattern flags, warning as GNU R does about the ones `fixed = TRUE` overrides.
@@ -3791,6 +3854,7 @@ fn effective_options(ignore_case: bool, perl: bool, fixed: bool) -> PatternOptio
         ignore_case: ignore_case && !fixed,
         perl: perl && !fixed,
         fixed,
+        bytes: false,
     }
 }
 
@@ -4354,6 +4418,10 @@ impl Matcher {
         options: PatternOptions,
         errors: CompileErrors,
     ) -> Result<Matcher, CompileFailure> {
+        if options.perl && options.bytes && pcre::high_bytes_have_classes() {
+            // The classes follow the locale, which can change, so the pattern is not kept.
+            return compile_perl(pattern, PerlRegex::for_bytes(pattern, options.ignore_case));
+        }
         let slot = if options.fixed {
             4
         } else {
@@ -4370,7 +4438,7 @@ impl Matcher {
             return Ok(matcher);
         }
         if options.perl {
-            let matcher = compile_perl(pattern, options.ignore_case)?;
+            let matcher = compile_perl(pattern, PerlRegex::new(pattern, options.ignore_case))?;
             remember(key, &matcher);
             return Ok(matcher);
         }
@@ -4693,11 +4761,14 @@ fn remember((pattern, slot): (&str, usize), matcher: &Matcher) {
     });
 }
 
-/// Compiles a `perl = TRUE` pattern as GNU R's `R_pcre2_prepare` does: UTF mode, caseless when
-/// asked, and JIT-compiled when PCRE2 supports it. Text is always valid UTF-8 here, so UTF mode
-/// is right even for ASCII input, where it makes no difference.
-fn compile_perl(pattern: &str, ignore_case: bool) -> Result<Matcher, CompileFailure> {
-    match PerlRegex::new(pattern, ignore_case) {
+/// The matcher for a compiled `perl = TRUE` pattern, or GNU R's messages for one that failed.
+/// Text is always valid UTF-8 here, so UTF mode is right even for ASCII input, where it makes no
+/// difference.
+fn compile_perl(
+    pattern: &str,
+    compiled: Result<PerlRegex, CompileError>,
+) -> Result<Matcher, CompileFailure> {
+    match compiled {
         Ok(regex) => Ok(Matcher::Perl(Rc::new(regex))),
         Err(CompileError { message, offset }) => {
             // GNU R prints the message and the rest of the pattern from the error's byte offset.

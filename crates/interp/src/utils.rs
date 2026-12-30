@@ -2356,7 +2356,11 @@ unsafe fn do_nsl(call: &NativeCall<'_>) -> R<Sexp> {
 
 /// GNU R's profiling timer cannot sample more often than this, so it raises shorter intervals
 /// to it with a warning.
-const MINIMUM_PROFILE_MICROS: u64 = 10_000;
+const MINIMUM_PROFILE_MICROS: u64 = if cfg!(target_os = "linux") {
+    10_000
+} else {
+    1_000
+};
 
 struct Profiler {
     output: BufWriter<File>,
@@ -2381,7 +2385,12 @@ unsafe fn do_rprof(call: &NativeCall<'_>) -> R<Sexp> {
     let interval = if interval.is_nan() { 0.02 } else { interval };
     let micros = if interval * 1e6 < MINIMUM_PROFILE_MICROS as f64 {
         warning(format!(
-            "interval too short for this platform, using '{:.6}'",
+            "interval too short{}, using '{:.6}'",
+            if cfg!(target_os = "linux") {
+                " for this platform"
+            } else {
+                ""
+            },
             MINIMUM_PROFILE_MICROS as f64 / 1e6
         ))?;
         MINIMUM_PROFILE_MICROS

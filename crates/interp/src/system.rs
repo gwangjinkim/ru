@@ -1073,7 +1073,8 @@ pub(crate) unsafe fn do_sys_unsetenv(call: &Call<'_>) -> R<Sexp> {
     let count = length(names);
     let result = alloc(SexpType::Logical, count)?;
     // GNU R translates an `NA` element to the text "NA", and reports whether each variable is
-    // unset afterwards, which `unsetenv()` guarantees for every name it accepts.
+    // unset afterwards, which `unsetenv()` guarantees for every name it accepts. The entry
+    // `A=B=x` defines a variable `A=B` as well, whose name it does not accept.
     let texts: SmallVec<[Cow<'_, str>; 4]> = (0..count)
         .map(|index| values::char_str(names.element(index)))
         .collect();
@@ -1081,11 +1082,12 @@ pub(crate) unsafe fn do_sys_unsetenv(call: &Call<'_>) -> R<Sexp> {
     let mut present: SmallVec<[bool; 4]> = smallvec::smallvec![false; count];
     scan_environment(&keys, |index, _| present[index] = true);
     for (index, name) in texts.iter().enumerate() {
-        if present[index] && valid_variable_name(name) {
+        let valid = valid_variable_name(name);
+        if present[index] && valid {
             // SAFETY: the interpreter is single-threaded.
             std::env::remove_var(name.as_ref());
         }
-        values::ints_mut(result)[index] = 1;
+        values::ints_mut(result)[index] = i32::from(valid || !present[index]);
     }
     Ok(result)
 }
@@ -1093,8 +1095,17 @@ pub(crate) unsafe fn do_sys_unsetenv(call: &Call<'_>) -> R<Sexp> {
 /// Calls `visit(index, value)` for each name in `names` that the process environment defines,
 /// with the value `getenv(names[index])` returns, reading the environment once for all names.
 /// A name repeated in `names` is visited at each of its positions. An empty name, or one
-/// holding a NUL byte, is never defined.
+/// holding a NUL byte, is never defined. Apple's `getenv` reads a name up to a `=` only.
 fn scan_environment(names: &[&[u8]], mut visit: impl FnMut(usize, &[u8])) {
+    let cut: SmallVec<[&[u8]; 4]>;
+    let names = if numeric::APPLE_LIBRARY {
+        cut = (names.iter())
+            .map(|name| name.split(|&byte| byte == b'=').next().unwrap_or_default())
+            .collect();
+        &cut[..]
+    } else {
+        names
+    };
     #[cfg(unix)]
     {
         // Most calls name one variable, which needs none of the bookkeeping below.
@@ -5991,7 +6002,10 @@ unsafe fn do_iconv(call: &Call<'_>) -> R<Sexp> {
     // `iconvlist()` asks for the converter's encoding names with a NULL `x`. glibc cannot list
     // them, so GNU R answers NULL there and `iconvlist()` reads utils' `iconvlist` file instead.
     if input == nil() {
-        return Ok(nil());
+        return match crate::platform::encoding_names() {
+            Some(names) => string_vector(&names),
+            None => Ok(nil()),
+        };
     }
     let single = |index: usize, name: &str| match call.arg(index) {
         value if value.kind() == SexpType::String && length(value) == 1 => Ok(value),
@@ -6664,7 +6678,7 @@ pub unsafe fn init_locale() -> Vec<&'static str> {
             }
         }
     }
-    crate::sort::refresh_collation();
+    crate::sort::start_collation();
     failed
 }
 

@@ -1,0 +1,9 @@
+[stdout]
+| [1] "B=x"
+| [1] NA
+[messages]
+[warnings]
+[errors]
+[value]
+character
+| NA_character_

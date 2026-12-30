@@ -1,0 +1,44 @@
+[stdout]
+| root | root 
+| C.UTF-8 
+| ICU not in use | ICU not in use 
+| [1] "a" "B"
+| root | root 
+| C.UTF-8 
+| ICU not in use | ICU not in use 
+| ICU not in use | ICU not in use 
+| [1] "a" "A"
+| C 
+| ICU not in use | ICU not in use 
+| [1] "B" "a"
+| ICU not in use | ICU not in use 
+| de root | de 
+| de_DE root | de 
+| de_AT root | de_AT 
+| sv sv | sv 
+| en_US root | en_US 
+| en_GB root | en 
+| root root | root 
+| de@collation=phonebook de@collation=phonebook | de@collation=phonebook 
+| zh_TW zh@collation=stroke | zh_Hant_TW 
+| zh_CN zh | zh_Hans_CN 
+| POSIX root | root 
+| fr root | fr 
+| fr_CA fr_CA | fr_CA 
+| no no | no 
+| nb_NO no | nb_NO 
+| nn_NO no | nn 
+| es_ES es | es 
+| tlh root | root 
+| sr_RS sr | sr_Cyrl_RS 
+| iw he | he 
+| ASCII ASCII | ASCII 
+| none ICU not in use | ICU not in use 
+| default root | root 
+| [1] "invalid 'type' value"
+[messages]
+[warnings]
+[errors]
+[value]
+character
+| "invalid 'type' value"

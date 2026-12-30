@@ -13,7 +13,7 @@
 39 crates/interp/src/annotations.rs
 4 crates/interp/src/apply_results.rs
 7 crates/interp/src/approximate.rs
-185 crates/interp/src/arith.rs
+184 crates/interp/src/arith.rs
 37 crates/interp/src/arrays.rs
 1 crates/interp/src/attribute_access.rs
 4 crates/interp/src/base_fast_paths.rs
@@ -58,8 +58,8 @@
 46 crates/interp/src/numbers.rs
 3 crates/interp/src/parallel.rs
 1 crates/interp/src/parse_data.rs
-10 crates/interp/src/pcre.rs
-50 crates/interp/src/platform.rs
+15 crates/interp/src/pcre.rs
+55 crates/interp/src/platform.rs
 26 crates/interp/src/print.rs
 27 crates/interp/src/profile_summary.rs
 36 crates/interp/src/random.rs
@@ -68,7 +68,7 @@
 8 crates/interp/src/replay.rs
 70 crates/interp/src/serialize.rs
 26 crates/interp/src/session.rs
-56 crates/interp/src/sort.rs
+57 crates/interp/src/sort.rs
 213 crates/interp/src/standard_library.rs
 4 crates/interp/src/strings.rs
 45 crates/interp/src/subset.rs
@@ -85,7 +85,7 @@
 13 crates/numeric/src/long_double.rs
 1 crates/numeric/src/long_double/blocks.rs
 1 crates/numeric/src/product.rs
-5 crates/numeric/src/rmath.rs
+6 crates/numeric/src/rmath.rs
 4 crates/numeric/src/threads.rs
 9 crates/numeric/src/vector_math.rs
 2 crates/oracle/src/oracle.rs
@@ -105,10 +105,11 @@
 7 crates/semantics/src/intern.rs
 7 crates/semantics/src/types.rs
 2 crates/services/src/http.rs
-15 crates/stats/src/arima.rs
+17 crates/stats/src/arima.rs
 8 crates/stats/src/cluster.rs
 20 crates/stats/src/deriv.rs
-21 crates/stats/src/hypothesis_tests.rs
+1 crates/stats/src/fisher.rs
+20 crates/stats/src/hypothesis_tests.rs
 5 crates/stats/src/lbfgsb.rs
 18 crates/stats/src/loess.rs
 29 crates/stats/src/models.rs

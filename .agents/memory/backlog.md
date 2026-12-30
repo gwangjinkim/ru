@@ -325,4 +325,10 @@ Column types for `data.frame`, S3 dispatch in the checker, traits, and stubs gen
 - `crates/interp/src/arith.rs` 179 to 185: `atanh`, `acosh` and `asinh` come from the C library, and on a Mac complex division from the system. They take and return numbers only.
 - `crates/interp/src/linalg.rs` 104 to 109: the vector operations of BLAS are GNU R's own on a Mac, through the pointers `numeric::linpack` takes.
 - `crates/stats/src/nlm.rs` 25 to 26: the norm is `numeric::linpack::dnrm2`, which takes a pointer.
+- `crates/interp/src/pcre.rs` 10 to 15: a pattern that matches bytes is compiled with the locale's character tables, which PCRE2 allocates and frees.
+- `crates/interp/src/platform.rs` 50 to 55: a Mac's C library lists its encodings through a callback, found by name because glibc has no such function.
+- `crates/interp/src/sort.rs` 56 to 57: `icuGetCollate` reads its argument. `Args` could take it back.
+- `crates/numeric/src/rmath.rs` 5 to 6: a Mac's C library has its own `cospi`, `sinpi` and `tanpi`. They take and return numbers only.
+- `crates/stats/src/arima.rs` 15 to 17: GNU R's `getQ0` and `KalmanSmooth` are entry points, which get their arguments as `Sexp`s.
+- `crates/stats/src/fisher.rs` 0 to 1: `Fexact` is an entry point, which gets its arguments as `Sexp`s. It moved out of `hypothesis_tests.rs`.
 - `NaN + NA_integer_` and `log(NaN, NA_real_)` of single numbers depend in GNU R on whether the code was compiled. ry always gives one answer.

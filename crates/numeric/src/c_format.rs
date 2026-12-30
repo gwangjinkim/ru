@@ -2,7 +2,7 @@
 //! messages and `formatC` show and which Rust's own formatting differs from in the exponent's
 //! form, the trailing zeros and the rounding of ties.
 
-use {heap::object::is_na_real, std::fmt::Write};
+use {crate::APPLE_LIBRARY, heap::object::is_na_real, std::fmt::Write};
 
 /// `value` in scientific notation with `decimals` mantissa decimals and at least two exponent
 /// digits. A vector whose exponents need three digits pads its shorter elements to the common
@@ -17,9 +17,29 @@ pub fn scientific_text(value: f64, decimals: usize) -> String {
 /// so it is rewritten in place to C's explicit sign and at least two digits.
 pub fn push_scientific(out: &mut String, value: f64, decimals: usize) {
     let begin = out.len();
-    // Writing to a `String` cannot fail.
-    write!(out, "{:.*e}", decimals, value).ok();
+    write_exact_scientific(out, value, decimals);
     rewrite_exponent(out, begin);
+}
+
+/// No double has more decimals than this, so any further ones are zeros, which are added here:
+/// Rust's formatter panics when asked for more than 65,535.
+const MOST_DECIMALS: usize = 1100;
+
+/// `value` with `decimals` decimals. Writing to a `String` cannot fail.
+fn write_exact_fixed(out: &mut String, value: f64, decimals: usize) {
+    write!(out, "{:.*}", decimals.min(MOST_DECIMALS), value).ok();
+    let zeros = decimals.saturating_sub(MOST_DECIMALS);
+    out.extend(std::iter::repeat_n('0', zeros));
+}
+
+/// `value` in Rust's scientific form with `decimals` mantissa decimals.
+fn write_exact_scientific(out: &mut String, value: f64, decimals: usize) {
+    write!(out, "{:.*e}", decimals.min(MOST_DECIMALS), value).ok();
+    if decimals > MOST_DECIMALS
+        && let Some(marker) = out.rfind('e')
+    {
+        out.insert_str(marker, &"0".repeat(decimals - MOST_DECIMALS));
+    }
 }
 
 /// Rewrites the bare exponent Rust wrote after the last `e` from `begin` in C's form.
@@ -135,8 +155,7 @@ pub fn push_decimal(out: &mut String, value: i64) {
 /// C's `%.*f`, appended to `out`.
 pub fn push_fixed(out: &mut String, value: f64, precision: usize) {
     if !fixed_fast(out, value, precision) {
-        // Writing to a `String` cannot fail.
-        write!(out, "{:.*}", precision, value).ok();
+        write_exact_fixed(out, value, precision);
     }
 }
 
@@ -229,7 +248,7 @@ pub fn push_general(out: &mut String, value: f64, significant: usize, keep_zeros
     let begin = out.len();
     // The exponent of the value rounded to `significant` digits picks the notation, so the
     // scientific form is written first and kept when it wins.
-    write!(out, "{:.*e}", significant.saturating_sub(1), magnitude).ok();
+    write_exact_scientific(out, magnitude, significant.saturating_sub(1));
     let marker = out[begin..]
         .rfind('e')
         .map_or(out.len(), |offset| begin + offset);
@@ -238,7 +257,9 @@ pub fn push_general(out: &mut String, value: f64, significant: usize, keep_zeros
         if keep_zeros {
             // glibc drops the mantissa zeros when rounding carries a value just below
             // 10^significant up to it, so 99.95 at two digits prints as `1.e+02`, not `1.0e+02`.
-            let carried = exponent == significant as i32
+            // Apple's library keeps them.
+            let carried = !APPLE_LIBRARY
+                && exponent == significant as i32
                 && format!("1e{significant}")
                     .parse::<f64>()
                     .is_ok_and(|power| magnitude < power);
@@ -274,12 +295,14 @@ fn fixed_significant(value: f64, significant: usize, keep_zeros: bool) -> String
     if value == 0.0 {
         return "0".into();
     }
-    let text = format!("{:.*e}", significant.saturating_sub(1), value.abs());
+    let mut text = String::new();
+    write_exact_scientific(&mut text, value.abs(), significant.saturating_sub(1));
     let exponent: i32 = text
         .split_once('e')
         .map_or(0, |(_, exponent)| exponent.parse().unwrap_or(0));
     let decimals = (significant as i32 - 1 - exponent).max(0) as usize;
-    let text = format!("{value:.decimals$}");
+    let mut text = String::new();
+    write_exact_fixed(&mut text, value, decimals);
     if !keep_zeros {
         trim_zeros(&text).to_owned()
     } else if decimals == 0 {

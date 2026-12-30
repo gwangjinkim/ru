@@ -45,6 +45,10 @@ pub mod vector_math;
 
 use std::sync::OnceLock;
 
+/// Whether the C library's own rules are Apple's. A build that fuses products as the Mac's
+/// compilers do follows them too, so that they can be tested elsewhere.
+pub const APPLE_LIBRARY: bool = cfg!(any(fused_products, target_vendor = "apple"));
+
 /// The newest GNU R release whose behavior ry emulates, which is the base R ry bundles.
 pub const NEWEST_EMULATED_R: (u32, u32, u32) = (4, 6, 2);
 

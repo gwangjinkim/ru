@@ -7,19 +7,25 @@
 //! lets every call pass `PCRE2_NO_UTF_CHECK`, as GNU R does after validating its input once.
 
 use {
+    crate::values,
     libc::c_void,
     pcre2_sys::{
         PCRE2_CASELESS, PCRE2_ERROR_NOMATCH, PCRE2_INFO_CAPTURECOUNT, PCRE2_INFO_NAMECOUNT,
         PCRE2_INFO_NAMEENTRYSIZE, PCRE2_INFO_NAMETABLE, PCRE2_JIT_COMPLETE, PCRE2_NO_UTF_CHECK,
-        PCRE2_UTF, pcre2_code_8, pcre2_code_free_8, pcre2_compile_8, pcre2_get_error_message_8,
+        PCRE2_UTF, pcre2_code_8, pcre2_code_free_8, pcre2_compile_8,
+        pcre2_compile_context_create_8, pcre2_compile_context_free_8, pcre2_get_error_message_8,
         pcre2_get_ovector_pointer_8, pcre2_jit_compile_8, pcre2_jit_stack_8,
-        pcre2_jit_stack_assign_8, pcre2_jit_stack_create_8, pcre2_jit_stack_free_8, pcre2_match_8,
-        pcre2_match_context_8, pcre2_match_context_create_8, pcre2_match_context_free_8,
-        pcre2_match_data_8, pcre2_match_data_create_from_pattern_8, pcre2_match_data_free_8,
-        pcre2_pattern_info_8,
+        pcre2_jit_stack_assign_8, pcre2_jit_stack_create_8, pcre2_jit_stack_free_8,
+        pcre2_maketables_8, pcre2_maketables_free_8, pcre2_match_8, pcre2_match_context_8,
+        pcre2_match_context_create_8, pcre2_match_context_free_8, pcre2_match_data_8,
+        pcre2_match_data_create_from_pattern_8, pcre2_match_data_free_8, pcre2_pattern_info_8,
+        pcre2_set_character_tables_8,
     },
     smallvec::SmallVec,
-    std::ptr::{self, NonNull},
+    std::{
+        cell::RefCell,
+        ptr::{self, NonNull},
+    },
 };
 
 /// A compiled pattern with the match state every search through it reuses. Matching never
@@ -32,6 +38,54 @@ pub(crate) struct PerlRegex {
     /// The number of groups, counting the whole match as group 0.
     groups: usize,
     names: Vec<Option<String>>,
+    /// The locale's character tables, for a pattern that matches bytes.
+    tables: Option<NonNull<u8>>,
+    /// The text last searched by such a pattern, as bytes.
+    subject: RefCell<ByteSubject>,
+}
+
+/// A text whose bytes past ASCII are stand-ins (see [`values::escape_high_bytes`]), as the bytes
+/// they stand for.
+#[derive(Default)]
+struct ByteSubject {
+    /// The address and the length of the text.
+    text: (usize, usize),
+    bytes: Vec<u8>,
+    /// Where each byte's character starts in the text, and the text's length.
+    starts: Vec<usize>,
+}
+
+impl ByteSubject {
+    fn new(text: &str) -> ByteSubject {
+        let mut subject = ByteSubject {
+            text: (text.as_ptr() as usize, text.len()),
+            ..ByteSubject::default()
+        };
+        for (start, character) in text.char_indices() {
+            match values::escaped_byte(character) {
+                Some(byte) => {
+                    subject.bytes.push(byte);
+                    subject.starts.push(start);
+                }
+                None => {
+                    let encoded = &text.as_bytes()[start..start + character.len_utf8()];
+                    subject.bytes.extend_from_slice(encoded);
+                    subject.starts.extend(start..start + encoded.len());
+                }
+            }
+        }
+        subject.starts.push(text.len());
+        subject
+    }
+}
+
+/// Whether the locale gives any byte past ASCII a class, which a pattern that matches bytes must
+/// then know. A UTF-8 locale gives them none in glibc, and Latin-1's classes on a Mac.
+pub(crate) fn high_bytes_have_classes() -> bool {
+    // SAFETY: the functions take any value of an `unsigned char`.
+    (0x80..=0xFF).any(|byte| unsafe {
+        libc::isprint(byte) != 0 || libc::iscntrl(byte) != 0 || libc::isspace(byte) != 0
+    })
 }
 
 /// Why a pattern failed to compile: PCRE2's message and the byte offset it points at.
@@ -49,22 +103,57 @@ impl PerlRegex {
     /// Compiles `pattern` in UTF mode, caseless when asked, and JIT-compiled when PCRE2 supports
     /// it, as GNU R's `R_pcre2_prepare` does.
     pub(crate) fn new(pattern: &str, caseless: bool) -> Result<PerlRegex, CompileError> {
-        let options = PCRE2_UTF | if caseless { PCRE2_CASELESS } else { 0 };
+        Self::compile(pattern.as_bytes(), PCRE2_UTF, caseless, None)
+    }
+
+    /// Compiles `pattern` to match bytes with the locale's character tables. Bytes past ASCII are
+    /// stand-ins in the pattern and in the texts it searches.
+    pub(crate) fn for_bytes(pattern: &str, caseless: bool) -> Result<PerlRegex, CompileError> {
+        let bytes = ByteSubject::new(pattern);
+        // SAFETY: a null general context selects the default allocator.
+        let tables = NonNull::new(unsafe { pcre2_maketables_8(ptr::null_mut()) }.cast_mut());
+        Self::compile(&bytes.bytes, 0, caseless, tables).map_err(|error| CompileError {
+            offset: bytes.starts[error.offset.min(bytes.bytes.len())],
+            ..error
+        })
+    }
+
+    fn compile(
+        pattern: &[u8],
+        mode: u32,
+        caseless: bool,
+        tables: Option<NonNull<u8>>,
+    ) -> Result<PerlRegex, CompileError> {
+        let options = mode | if caseless { PCRE2_CASELESS } else { 0 };
         let mut error_code = 0;
         let mut offset = 0;
-        // SAFETY: the pattern pointer and length describe a live string, and a null compile
-        // context selects PCRE2's defaults.
+        // SAFETY: the pattern pointer and length describe a live string, a null compile context
+        // selects PCRE2's defaults, and the tables outlive the code (see `Drop`).
         let code = unsafe {
-            pcre2_compile_8(
+            let context = match tables {
+                Some(tables) => {
+                    let context = pcre2_compile_context_create_8(ptr::null_mut());
+                    if !context.is_null() {
+                        pcre2_set_character_tables_8(context, tables.as_ptr());
+                    }
+                    context
+                }
+                None => ptr::null_mut(),
+            };
+            let code = pcre2_compile_8(
                 pattern.as_ptr(),
                 pattern.len(),
                 options,
                 &mut error_code,
                 &mut offset,
-                ptr::null_mut(),
-            )
+                context,
+            );
+            pcre2_compile_context_free_8(context);
+            code
         };
         let Some(code) = NonNull::new(code) else {
+            // SAFETY: the tables were made for this pattern, which does not exist.
+            unsafe { free_tables(tables) };
             return Err(CompileError {
                 message: error_message(error_code),
                 offset,
@@ -111,6 +200,8 @@ impl PerlRegex {
                 stack,
                 groups: 1,
                 names: Vec::new(),
+                tables,
+                subject: RefCell::default(),
             };
             regex.groups = regex.info(PCRE2_INFO_CAPTURECOUNT) + 1;
             regex.names = regex.read_names();
@@ -134,7 +225,11 @@ impl PerlRegex {
         subject: &str,
         from: usize,
     ) -> Result<Option<(usize, usize)>, String> {
-        let Some(ovector) = self.search(subject, from)? else {
+        if self.tables.is_some() && !subject.is_ascii() {
+            let groups = self.search_bytes(subject, from)?;
+            return Ok(groups.and_then(|groups| groups.first().copied().flatten()));
+        }
+        let Some(ovector) = self.search(subject.as_bytes(), from)? else {
             return Ok(None);
         };
         Ok(ovector.into_iter().next().flatten())
@@ -146,17 +241,42 @@ impl PerlRegex {
         subject: &str,
         from: usize,
     ) -> Result<Option<SmallVec<[Option<(usize, usize)>; 4]>>, String> {
-        Ok(self.search(subject, from)?.map(|groups| groups.collect()))
+        if self.tables.is_some() && !subject.is_ascii() {
+            return self.search_bytes(subject, from);
+        }
+        Ok(self
+            .search(subject.as_bytes(), from)?
+            .map(|groups| groups.collect()))
+    }
+
+    /// Searches the bytes that `text` stands for. A search that starts inside a text follows one
+    /// from its beginning, whose bytes it uses again.
+    fn search_bytes(
+        &self,
+        text: &str,
+        from: usize,
+    ) -> Result<Option<SmallVec<[Option<(usize, usize)>; 4]>>, String> {
+        let mut subject = self.subject.borrow_mut();
+        if from == 0 || subject.text != (text.as_ptr() as usize, text.len()) {
+            *subject = ByteSubject::new(text);
+        }
+        let from = subject.starts.partition_point(|&start| start < from);
+        let starts = &subject.starts;
+        Ok(self.search(&subject.bytes, from)?.map(|groups| {
+            groups
+                .map(|group| group.map(|(start, end)| (starts[start], starts[end])))
+                .collect()
+        }))
     }
 
     /// Runs one search and returns the group ranges it set, read lazily from the match data.
     fn search(
         &self,
-        subject: &str,
+        subject: &[u8],
         from: usize,
     ) -> Result<Option<impl Iterator<Item = Option<(usize, usize)>> + '_>, String> {
-        // SAFETY: the subject is valid UTF-8 because it is a `str`, which is what
-        // `PCRE2_NO_UTF_CHECK` requires; `from` is at most its length.
+        // SAFETY: a pattern in UTF mode searches the bytes of a `str`, which are valid UTF-8 as
+        // `PCRE2_NO_UTF_CHECK` requires; `from` is at most the subject's length.
         let result = unsafe {
             pcre2_match_8(
                 self.code.as_ptr(),
@@ -245,7 +365,16 @@ impl Drop for PerlRegex {
                 pcre2_jit_stack_free_8(stack.as_ptr());
             }
             pcre2_code_free_8(self.code.as_ptr());
+            free_tables(self.tables);
         }
+    }
+}
+
+/// # Safety
+/// `pcre2_maketables_8` made the tables with a null context, and no compiled pattern uses them.
+unsafe fn free_tables(tables: Option<NonNull<u8>>) {
+    if let Some(tables) = tables {
+        unsafe { pcre2_maketables_free_8(ptr::null_mut(), tables.as_ptr()) };
     }
 }
 
@@ -256,5 +385,38 @@ fn error_message(code: i32) -> String {
     match usize::try_from(length) {
         Ok(length) => String::from_utf8_lossy(&buffer[..length.min(buffer.len())]).into_owned(),
         Err(_) => format!("PCRE2 error {code}"),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A pattern for bytes sees each stand-in as one byte, and answers with places in the text.
+    #[test]
+    fn bytes_match_through_their_stand_ins() {
+        let text = values::escape_high_bytes(b"a\xE9 \xFFb\xE9").into_owned();
+        let pattern = values::escape_high_bytes(b"(\xFF)(b)").into_owned();
+        let regex = PerlRegex::for_bytes(&pattern, false).ok().unwrap();
+        let start = 1 + 4 + 1;
+        assert_eq!(regex.find_at(&text, 0), Ok(Some((start, start + 5))));
+        let groups = regex.captures_at(&text, 0).unwrap().unwrap();
+        assert_eq!(
+            groups.as_slice(),
+            [
+                Some((start, start + 5)),
+                Some((start, start + 4)),
+                Some((start + 4, start + 5))
+            ]
+        );
+        let other = PerlRegex::for_bytes("[^a-z ]", false).ok().unwrap();
+        let mut found = Vec::new();
+        let mut from = 0;
+        while let Some((begin, end)) = other.find_at(&text, from).unwrap() {
+            found.push(begin);
+            from = end;
+        }
+        assert_eq!(found, [1, start, start + 5]);
+        assert!(PerlRegex::for_bytes("(", false).is_err());
     }
 }
