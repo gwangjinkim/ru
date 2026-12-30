@@ -2420,12 +2420,21 @@ pub unsafe fn detach_references(args: &[Arg]) -> R<()> {
 /// forces once for all of them.
 pub fn detach<'s>(context: &mut Cx<'s>, reference: Local<'s, Promise>) -> R<()> {
     let state = interp();
-    let Some(index) = state.references[..state.references_used as usize]
-        .iter()
-        .position(|pooled| pooled.promise == reference.raw())
-    else {
+    // A call's references lie side by side in the pool and are detached in order, so the one after
+    // the last found comes first. The pool is a stack, so any other is usually near its top. A
+    // search from the bottom takes a call with n arguments n * n steps, and every call under a
+    // deep recursion passes the older references.
+    let pool = &state.references[..state.references_used as usize];
+    let is_this = |pooled: &crate::PooledReference| pooled.promise == reference.raw();
+    let next = state.last_detached as usize + 1;
+    let index = if pool.get(next).is_some_and(is_this) {
+        next
+    } else if let Some(index) = pool.iter().rposition(is_this) {
+        index
+    } else {
         panic!("an argument reference outlived the call it was made for");
     };
+    state.last_detached = index as u32;
     // Everything that allocates comes first, so a failed allocation leaves the reference as it
     // was: the environment of the frame an unforced reference names, and the replacement. The
     // promise names its frame's environment from here on, so the target it gave up serves the

@@ -663,6 +663,8 @@ pub struct Interp {
     /// the first [`Interp::references_used`] are live, the rest wait for the next call.
     pub references: Vec<PooledReference>,
     pub references_used: u32,
+    /// The place in the pool of the reference `eval::detach` found last, where its next search starts.
+    pub last_detached: u32,
     /// The closures each running call created in its own frame, at most
     /// [`FRAME_CLOSURES`] each, which the heap needs to release the frame when the call returns
     /// (`Heap::release_frame`).
@@ -985,6 +987,7 @@ pub unsafe fn install(heap_pointer: *mut Heap, hooks: Hooks) {
         method_vars: Vec::new(),
         references: Vec::new(),
         references_used: 0,
+        last_detached: 0,
         frame_closures: Vec::new(),
         pending_closures: Vec::new(),
         foreign_calls: Vec::new(),
