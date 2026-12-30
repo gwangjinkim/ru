@@ -3664,6 +3664,9 @@ fn plain_kinds_match(table: PlainKeys<'_>, x: PlainKeys<'_>) -> bool {
 unsafe fn match_positions(table: PlainKeys<'_>, x: PlainKeys<'_>, positions: &mut [i32]) -> bool {
     match (table, x) {
         (PlainKeys::Integer(table), PlainKeys::Integer(x)) => {
+            if sought_matches(table, x, |value| value, positions) {
+                return true;
+            }
             if let Some(range) = DenseRange::of(table, table.len().max(x.len())) {
                 if worth_threads(x.len()) {
                     dense_matches_on_threads(range, table, x, positions);
@@ -3685,18 +3688,24 @@ unsafe fn match_positions(table: PlainKeys<'_>, x: PlainKeys<'_>, positions: &mu
                 positions,
             )
         }
-        (PlainKeys::Real(table), PlainKeys::Real(x)) => hashed_matches(
-            table.len(),
-            |index| real_key(table[index]),
-            |index| real_key(x[index]),
-            positions,
-        ),
-        (PlainKeys::Interned(table), PlainKeys::Interned(x)) => hashed_matches(
-            table.len(),
-            |index| table[index],
-            |index| x[index],
-            positions,
-        ),
+        (PlainKeys::Real(table), PlainKeys::Real(x)) => {
+            sought_matches(table, x, real_key, positions)
+                || hashed_matches(
+                    table.len(),
+                    |index| real_key(table[index]),
+                    |index| real_key(x[index]),
+                    positions,
+                )
+        }
+        (PlainKeys::Interned(table), PlainKeys::Interned(x)) => {
+            sought_matches(table, x, |string| string, positions)
+                || hashed_matches(
+                    table.len(),
+                    |index| table[index],
+                    |index| x[index],
+                    positions,
+                )
+        }
         _ => false,
     }
 }
@@ -3812,6 +3821,100 @@ impl DenseRange {
         let offset = i64::from(value) - i64::from(self.min);
         (offset >= 0 && (offset as usize) < self.span).then_some(offset as usize)
     }
+}
+
+/// How many times longer than `x` a table is when [`sought_matches`] scans it.
+const SOUGHT_SHARE: usize = 16;
+
+/// [`match_positions`] for a table much longer than `x`: it hashes the elements of `x` and
+/// reads the table once, up to the last first match, rather than hashing the whole table.
+/// `false` when `x` is not that short, or holds a key that is not [`TableKey::exact`]. Such a
+/// key in the table alone is no matter, because it equals no exact one.
+fn sought_matches<T: Copy, K: TableKey + Eq>(
+    table: &[T],
+    x: &[T],
+    key_of: impl Fn(T) -> K,
+    out: &mut [i32],
+) -> bool {
+    if x.is_empty() || x.len() > table.len() / SOUGHT_SHARE {
+        return false;
+    }
+    let x_key = |index: usize| key_of(x[index]);
+    let mut places = PositionTable::new(x.len(), false);
+    // The first places in `x` of the keys whose match is still to come.
+    let mut sought: SmallVec<[u32; 32]> = SmallVec::new();
+    for index in 0..x.len() {
+        let key = x_key(index);
+        if !key.exact() {
+            return false;
+        }
+        if places.find_or_insert(key, index, x_key).is_none() {
+            sought.push(index as u32);
+        }
+    }
+    let distinct = sought.len();
+    out.fill(0);
+    // One bit per hash value of a sought key turns away nearly every other element.
+    let words = (distinct * SOUGHT_SHARE / 32).next_power_of_two().max(32);
+    let mut filter: SmallVec<[u32; 32]> = smallvec![0; words];
+    let word_shift = 32 - words.trailing_zeros();
+    let bit = |key: K| {
+        let hash = (key.table_hash() >> 32) as u32;
+        ((hash >> word_shift) as usize, hash & 31)
+    };
+    let mark = |filter: &mut [u32], sought: &[u32]| {
+        for &index in sought {
+            let (word, shift) = bit(x_key(index as usize));
+            filter[word] |= 1 << shift;
+        }
+    };
+    mark(&mut filter, &sought);
+    let mut left = distinct;
+    let mut wasted = 0;
+    const STRETCH: usize = 16;
+    'table: for (stretch, elements) in table.chunks(STRETCH).enumerate() {
+        let passes = |filter: &[u32], element: T| {
+            let (word, shift) = bit(key_of(element));
+            filter[word & (filter.len() - 1)] >> shift & 1
+        };
+        let any = elements
+            .iter()
+            .fold(0, |any, &element| any | passes(&filter, element));
+        if any == 0 {
+            continue;
+        }
+        for (offset, &element) in elements.iter().enumerate() {
+            if passes(&filter, element) == 0 {
+                continue;
+            }
+            match places.find(key_of(element), x_key) {
+                Some(place) if out[place] == 0 => {
+                    out[place] = (stretch * STRETCH + offset) as i32 + 1;
+                    left -= 1;
+                    if left == 0 {
+                        break 'table;
+                    }
+                }
+                _ => wasted += 1,
+            }
+        }
+        // A found key that comes again and again passes the filter until it is left out, whose
+        // cost the lookups it has caused outweigh.
+        if wasted > words + distinct && left < sought.len() {
+            sought.retain(|&mut index| out[index as usize] == 0);
+            filter.fill(0);
+            mark(&mut filter, &sought);
+            wasted = 0;
+        }
+    }
+    if distinct < x.len() {
+        for index in 0..x.len() {
+            if let Some(first) = places.find(x_key(index), x_key) {
+                out[index] = out[first];
+            }
+        }
+    }
+    true
 }
 
 /// `false`, with `out` partly written, when a key that is not [`TableKey::exact`] is a distinct
@@ -4925,6 +5028,64 @@ fn shell_sort_with_rows(codes: &[i32]) -> (Vec<i32>, Vec<i32>) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Short vectors matched against long tables of every shape give what hashing the table does.
+    #[test]
+    fn sought_matches_agree_with_the_hashed_table() {
+        let mut state = 88_172_645_463_325_252u64;
+        let mut next = move || {
+            state ^= state << 13;
+            state ^= state >> 7;
+            state ^= state << 17;
+            state
+        };
+        for round in 0..3000 {
+            let count = 16 + (next() % 5000) as usize;
+            // Few values repeat all the time, and many hardly ever.
+            let spread = [1, 3, 40, 3000, 1 << 31][round % 5];
+            let mut draw = || match next() % 50 {
+                0 => NA_INTEGER,
+                _ => (next() % spread) as i32,
+            };
+            let table: Vec<i32> = (0..count).map(|_| draw()).collect();
+            let longest = count / SOUGHT_SHARE;
+            let short = 1 + round * 7 % longest;
+            let mut x: Vec<i32> = (0..short).map(|_| draw()).collect();
+            // Some that the table holds, up to its last element, and some that repeat.
+            for index in (0..short).step_by(3) {
+                x[index] = table[count - 1 - index * 31 % count];
+            }
+            let mut expected = vec![0; short];
+            assert!(hashed_matches(count, |i| table[i], |i| x[i], &mut expected));
+            let mut found = vec![-9; short];
+            assert!(sought_matches(&table, &x, |value| value, &mut found));
+            assert_eq!(found, expected, "integers, round {round}");
+
+            let real = |value: &i32| match *value {
+                NA_INTEGER => f64::from_bits(NA_REAL_BITS),
+                0 if round % 2 == 0 => -0.0,
+                1 => f64::NAN,
+                value => f64::from(value) / 4.0,
+            };
+            let reals: Vec<f64> = table.iter().map(real).collect();
+            let mut x: Vec<f64> = x.iter().map(real).collect();
+            x[0] = 0.0;
+            assert!(hashed_matches(
+                count,
+                |i| real_key(reals[i]),
+                |i| real_key(x[i]),
+                &mut expected
+            ));
+            assert!(sought_matches(&reals, &x, real_key, &mut found));
+            assert_eq!(found, expected, "doubles, round {round}");
+        }
+        assert!(!sought_matches(
+            &[1; 31],
+            &[1; 2],
+            |value: i32| value,
+            &mut [0; 2]
+        ));
+    }
 
     /// The printable-ASCII shortcut must order exactly as ICU4X's collator does for every locale
     /// it is used for, including strings that are prefixes of each other or differ only in case.
