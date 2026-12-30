@@ -1391,7 +1391,7 @@ unsafe fn do_duplicated(call: &Call<'_>) -> R<Sexp> {
     Ok(result)
 }
 
-unsafe fn do_any_duplicated(call: &Call<'_>) -> R<Sexp> {
+pub(crate) unsafe fn do_any_duplicated(call: &Call<'_>) -> R<Sexp> {
     let x = call.arg(0);
     let from_last = from_last_flag(call.arg(2))?;
     if x == nil() {
@@ -4801,21 +4801,29 @@ unsafe fn do_merge(call: &Call<'_>) -> R<Sexp> {
     }
     // Both sides sorted by code with GNU R's Shell sort, which is not stable: the order of the
     // rows within a code is the order `merge()` returns them in, so it must be the same sort.
-    let (x, x_rows_sorted) = shell_sort_with_rows(values::ints(x_codes));
-    let (y, y_rows_sorted) = shell_sort_with_rows(values::ints(y_codes));
+    let (x, x_rows_sorted) = rows_by_code(values::ints(x_codes), all_x == 1);
+    let (y, y_rows_sorted) = rows_by_code(values::ints(y_codes), all_y == 1);
     let x_lone = x.partition_point(|&code| code <= 0);
     let y_lone = y.partition_point(|&code| code <= 0);
     // The rows of each code that both sides share, as a range of each sorted side.
     let mut groups = Vec::new();
     let (mut i, mut j) = (x_lone, y_lone);
-    while i < x.len() {
-        let code = x[i];
-        let x_end = i + x[i..].partition_point(|&other| other == code);
-        j += y[j..].partition_point(|&other| other < code);
-        let y_end = j + y[j..].partition_point(|&other| other == code);
-        groups.push((i..x_end, j..y_end));
-        i = x_end;
-        j = y_end;
+    let run = |codes: &[i32], from: usize, code: i32| {
+        codes[from..]
+            .iter()
+            .position(|&other| other != code)
+            .map_or(codes.len(), |length| from + length)
+    };
+    while i < x.len() && j < y.len() {
+        match x[i].cmp(&y[j]) {
+            Ordering::Less => i += 1,
+            Ordering::Greater => j += 1,
+            Ordering::Equal => {
+                let (x_end, y_end) = (run(&x, i, x[i]), run(&y, j, x[i]));
+                groups.push((i..x_end, j..y_end));
+                (i, j) = (x_end, y_end);
+            }
+        }
     }
     let pairs: usize = groups.iter().map(|(xs, ys)| xs.len() * ys.len()).sum();
     let x_rows = alloc(SexpType::Integer, pairs)?;
@@ -4856,31 +4864,62 @@ unsafe fn do_merge(call: &Call<'_>) -> R<Sexp> {
     ])
 }
 
+/// `codes`, which are 0 for a row without a partner, sorted by [`shell_sort_with_rows`] with the
+/// 1-based row each came from. Without `lone`, the rows of code 0 may be left out. Codes that
+/// differ sort to one order whatever the algorithm, so those are put in place directly.
+fn rows_by_code(codes: &[i32], lone: bool) -> (Vec<i32>, Vec<i32>) {
+    let (low, high) = codes.iter().fold((i32::MAX, 0), |(low, high), &code| {
+        (low.min(code), high.max(code))
+    });
+    let direct = low >= 0 && high as usize <= 2 * codes.len() && !(lone && low == 0);
+    if direct {
+        let mut rows = vec![0i32; high as usize + 1];
+        let mut repeated = false;
+        for (row, &code) in (1..).zip(codes) {
+            repeated |= code != 0 && std::mem::replace(&mut rows[code as usize], row) != 0;
+            if repeated {
+                break;
+            }
+        }
+        if !repeated {
+            return (1..=high)
+                .zip(&rows[1..])
+                .filter(|&(_, &row)| row != 0)
+                .unzip();
+        }
+    }
+    shell_sort_with_rows(codes)
+}
+
 /// GNU R's `isort_with_index`: `codes` sorted by Shell sort with the gaps 1, 4, 13, ..., with
 /// the 1-based row each sorted code came from.
 fn shell_sort_with_rows(codes: &[i32]) -> (Vec<i32>, Vec<i32>) {
-    let mut sorted = codes.to_vec();
-    let mut rows: Vec<i32> = (1..=codes.len() as i32).collect();
-    let count = sorted.len();
+    // A code in the high half and its row in the low one move as one number.
+    let mut pairs: Vec<u64> = (1u64..)
+        .zip(codes)
+        .map(|(row, &code)| u64::from(code as u32 ^ 1 << 31) << 32 | row)
+        .collect();
+    let count = pairs.len();
     let mut gap = 1;
     while gap <= count / 9 {
         gap = 3 * gap + 1;
     }
     while gap > 0 {
         for start in gap..count {
-            let (code, row) = (sorted[start], rows[start]);
+            let pair = pairs[start];
             let mut index = start;
-            while index >= gap && sorted[index - gap] > code {
-                sorted[index] = sorted[index - gap];
-                rows[index] = rows[index - gap];
+            while index >= gap && pairs[index - gap] >> 32 > pair >> 32 {
+                pairs[index] = pairs[index - gap];
                 index -= gap;
             }
-            sorted[index] = code;
-            rows[index] = row;
+            pairs[index] = pair;
         }
         gap /= 3;
     }
-    (sorted, rows)
+    pairs
+        .into_iter()
+        .map(|pair| (((pair >> 32) as u32 ^ 1 << 31) as i32, pair as i32))
+        .unzip()
 }
 
 #[cfg(test)]

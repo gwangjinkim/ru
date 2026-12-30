@@ -80,6 +80,7 @@ pub const BUILTINS: &[BuiltinDef] = &[
     internal("rySortInt", 0, safe!(do_sort_int)).prologue(),
     internal("rySortDefault", 0, safe!(do_sort_default)).prologue(),
     internal("ryDataFrameRows", 0, safe!(do_data_frame_rows)).prologue(),
+    internal("ryRbindDataFrame", 0, safe!(do_rbind_data_frame)).prologue(),
 ];
 
 /// The base functions that get a fast path, with the internal their prologue calls and the
@@ -122,6 +123,7 @@ const FAST_PATHS: &[(&str, &str, u64)] = &[
     ("sort.int", "rySortInt", 0xa29f914f84517bb8),
     ("sort.default", "rySortDefault", 0xfec0937a6bad0205),
     ("[.data.frame", "ryDataFrameRows", 0x8470d3dbb6001618),
+    ("rbind.data.frame", "ryRbindDataFrame", 0xdd9ba3f273e2f46d),
     ("isTRUE", "ryIsTrue", 0x092932cb0d38b378),
     ("isFALSE", "ryIsFalse", 0x02a0aba295284434),
     ("unname", "ryUnname", 0x25d7de9ce594cb9f),
@@ -5099,13 +5101,14 @@ fn do_sort_default<'s>(context: &mut Cx<'s>, args: &Args<'_, 's>) -> R<Local<'s>
     }
 }
 
-/// `x[i, ]` for a data frame `x` of two or more plain columns and no attribute of its own beside
-/// `names`, `row.names` and `class`, where `i` picks each row at most once by whole numbers or by
-/// one `TRUE` or `FALSE` per row. The R body then selects from every column, gives the result the
-/// row names picked, which need no repair, and never drops to a vector. Anything else, a column
-/// with a class or dimensions among it, is left to the body.
+/// `x[i, ]`, `x[i, j]` and both with `drop = FALSE` for a data frame `x` of plain columns, factors,
+/// dates and date-times with no attribute of its own beside `names`, `row.names` and `class`, where
+/// `i` picks each row at most once by whole numbers or by one `TRUE` or `FALSE` per row. The R
+/// body then selects from every column and gives the result the row names picked, which need no
+/// repair, or gives the one column picked as it is. Anything else, a column with another class or
+/// dimensions among it, is left to the body.
 fn do_data_frame_rows<'s>(context: &mut Cx<'s>, args: &Args<'_, 's>) -> R<Local<'s>> {
-    if !fast_paths_enabled() || args.frame_argument_count(context) != 3 {
+    if !fast_paths_enabled() {
         return decline();
     }
     let frame = args.closure_frame();
@@ -5113,10 +5116,13 @@ fn do_data_frame_rows<'s>(context: &mut Cx<'s>, args: &Args<'_, 's>) -> R<Local<
         handles::install_bytes(context, b"j")?,
         handles::install_bytes(context, b"drop")?,
     );
-    if is_supplied(context, frame, j)? || !is_default(context, frame, drop) {
+    let drops = is_default(context, frame, drop);
+    if args.frame_argument_count(context) != if drops { 3 } else { 4 }
+        || !drops && quiet_flag(context, frame, drop, 1) != Some(0)
+    {
         return decline();
     }
-    // An argument with a name gets a warning.
+    // An argument with another name gets a warning.
     let named = {
         let call = args.closure_call(context);
         let mut cell = match call.downcast::<Language>() {
@@ -5125,7 +5131,7 @@ fn do_data_frame_rows<'s>(context: &mut Cx<'s>, args: &Args<'_, 's>) -> R<Local<
         };
         let mut named = false;
         while let Some(argument) = cell.downcast::<Pairlist>() {
-            named |= argument.tag().r_type() != SexpType::Nil;
+            named |= argument.tag().r_type() != SexpType::Nil && !argument.tag().is(drop);
             cell = argument.rest();
         }
         named
@@ -5133,14 +5139,18 @@ fn do_data_frame_rows<'s>(context: &mut Cx<'s>, args: &Args<'_, 's>) -> R<Local<
     if named {
         return decline();
     }
+    // An `i` the caller passed on without having one is missing here too.
+    if !is_supplied(context, frame, handles::symbol(|symbols| symbols.i))? {
+        return decline();
+    }
+    let picks_columns = is_supplied(context, frame, j)?;
     let Some(x) = argument(context, frame, handles::symbol(|symbols| symbols.x))? else {
         return decline();
     };
     let Some(columns) = x.standard::<List>() else {
         return decline();
     };
-    let width = columns.len();
-    if width < 2 || handles::is_s4(x) {
+    if columns.len() == 0 || handles::is_s4(x) {
         return decline();
     }
     let row_names_symbol = handles::symbol(|symbols| symbols.row_names);
@@ -5168,22 +5178,36 @@ fn do_data_frame_rows<'s>(context: &mut Cx<'s>, args: &Args<'_, 's>) -> R<Local<
         return decline();
     }
     // Row names that are integers are automatic (`c(NA, -n)`) or those of rows picked before.
-    let Some(stored) = rows.standard::<Integer>() else {
-        return decline();
+    let automatic = match rows
+        .standard::<Integer>()
+        .map(|rows| rows.as_slice(context))
+    {
+        Some(&[NA_INTEGER, count]) => Some(count.unsigned_abs() as usize),
+        Some(_) => None,
+        None if rows.r_type() == SexpType::String && !handles::has_attributes(rows) => None,
+        None => return decline(),
     };
-    let automatic = match stored.as_slice(context) {
-        &[NA_INTEGER, count] => Some(count.unsigned_abs() as usize),
-        _ => None,
+    let height = automatic.unwrap_or_else(|| handles::length(context, rows));
+    let picked_columns = if picks_columns {
+        let Some(j) = argument(context, frame, j)? else {
+            return decline();
+        };
+        match distinct_columns(context, j, names, columns.len()) {
+            Some(picked) => Some(picked),
+            None => return decline(),
+        }
+    } else {
+        None
     };
-    let height = automatic.unwrap_or(stored.len());
+    let width = picked_columns.as_ref().map_or(columns.len(), Vec::len);
+    let source = |column: usize| {
+        picked_columns
+            .as_ref()
+            .map_or(column, |picked| picked[column])
+    };
     for column in 0..width {
-        let column = context.root(columns.get(context, column));
-        if !matches!(
-            column.r_type(),
-            SexpType::Logical | SexpType::Integer | SexpType::Real | SexpType::String
-        ) || handles::has_attributes(column)
-            || handles::length(context, column) != height
-        {
+        let column = context.root(columns.get(context, source(column)));
+        if column_kind(context, column).is_none() || handles::length(context, column) != height {
             return decline();
         }
     }
@@ -5193,33 +5217,53 @@ fn do_data_frame_rows<'s>(context: &mut Cx<'s>, args: &Args<'_, 's>) -> R<Local<
     let Some(picked) = distinct_rows(context, i, height)? else {
         return decline();
     };
+    // Every row in order leaves a plain column as it is.
+    let all = picked.standard::<Integer>().is_some_and(|picked| {
+        picked.len() == height
+            && (1..)
+                .zip(picked.as_slice(context))
+                .all(|(row, &pick)| row == pick)
+    });
+    if drops && width == 1 {
+        let column = context.root(columns.get(context, source(0)));
+        return match gathered_column(context, column, picked, all)? {
+            Some(values) => finish(context, frame, values, true),
+            None => decline(),
+        };
+    }
     let row_names = if automatic.is_some() {
         picked
     } else {
-        // Picked in their old order, distinct row names stay distinct.
-        let ascending = |values: &[i32]| values.windows(2).all(|pair| pair[0] < pair[1]);
-        if !ascending(stored.as_slice(context)) {
+        let Some(row_names) = crate::subset::gather_plain(context, rows, picked)? else {
+            return decline();
+        };
+        let no = handles::logical_constant(context, 0)?;
+        let repeated = kernel(
+            context,
+            sort::do_any_duplicated,
+            &[row_names, no, no],
+            frame,
+        )?;
+        let repeated = repeated
+            .standard::<Integer>()
+            .map(|place| place.as_slice(context)[0]);
+        if repeated != Some(0) || !na_positions(context, row_names)?.is_empty() {
             return decline();
         }
-        match crate::subset::gather_plain(context, rows, picked)? {
-            Some(rows) => rows,
-            None => return decline(),
-        }
+        row_names
     };
     let mut result = context.alloc::<List>(width)?;
     for column in 0..width {
-        let mut values = context.root(columns.get(context, column));
-        // A short sequence is cheaper to write out than to leave to the body.
-        if handles::is_altrep(values)
-            && (height <= 1024 || height / 8 <= handles::length(context, picked))
-        {
-            values = handles::materialize(context, values)?;
-        }
-        let Some(values) = crate::subset::gather_plain(context, values, picked)? else {
+        let values = context.root(columns.get(context, source(column)));
+        let Some(values) = gathered_column(context, values, picked, all)? else {
             return decline();
         };
         result.set(context, column, values);
     }
+    let names = match &picked_columns {
+        Some(picked) => take(context, names, picked)?,
+        None => names,
+    };
     let mut result = result.owned().value();
     handles::set_attribute(
         context,
@@ -5230,6 +5274,656 @@ fn do_data_frame_rows<'s>(context: &mut Cx<'s>, args: &Args<'_, 's>) -> R<Local<
     crate::subset::assign_row_names(context, &mut result, row_names)?;
     handles::set_class(context, &mut result, class)?;
     finish(context, frame, result.finish(), true)
+}
+
+/// The 0-based columns `j` picks out of `width` by positive or negative whole numbers or by name,
+/// when it picks one or more and their names all differ.
+fn distinct_columns(
+    context: &Cx<'_>,
+    j: Local<'_>,
+    names: Local<'_>,
+    width: usize,
+) -> Option<Vec<usize>> {
+    let names = names.standard::<Str>()?;
+    if names.len() != width || handles::has_attributes(j) {
+        return None;
+    }
+    let numbers: Option<Vec<i64>> = match j.r_type() {
+        SexpType::Integer => j.standard::<Integer>().map(|j| {
+            let j = j.as_slice(context);
+            j.iter().map(|&number| i64::from(number)).collect()
+        }),
+        SexpType::Real => j.standard::<Real>().and_then(|j| {
+            let whole = |&number: &f64| {
+                (number.trunc() == number && number.abs() <= width as f64).then_some(number as i64)
+            };
+            j.as_slice(context).iter().map(whole).collect()
+        }),
+        _ => None,
+    };
+    let picked: Vec<usize> = if let Some(numbers) = numbers {
+        let inside = |number: i64| number != 0 && number.unsigned_abs() <= width as u64;
+        if !numbers.iter().all(|&number| inside(number)) {
+            return None;
+        }
+        if numbers.iter().all(|&number| number > 0) {
+            numbers.iter().map(|&number| number as usize - 1).collect()
+        } else if numbers.iter().all(|&number| number < 0) {
+            (0..width)
+                .filter(|&column| !numbers.contains(&-(column as i64 + 1)))
+                .collect()
+        } else {
+            return None;
+        }
+    } else {
+        let j = j.standard::<Str>()?;
+        (0..j.len())
+            .map(|index| {
+                let name = j.get(context, index);
+                // Equal ASCII text is one object. An empty name picks nothing.
+                if !is_ascii(name) || name.bytes().is_empty() {
+                    return None;
+                }
+                (0..width).find(|&column| names.get(context, column).raw() == name.raw())
+            })
+            .collect::<Option<_>>()?
+    };
+    let differ = picked.iter().enumerate().all(|(index, &column)| {
+        let name = names.get(context, column);
+        is_ascii(name)
+            && !picked[..index]
+                .iter()
+                .any(|&other| names.get(context, other).raw() == name.raw())
+    });
+    let missing = (0..width).any(|column| handles::is_na(names.get(context, column)));
+    (!picked.is_empty() && picked.len() <= 1000 && differ && !missing).then_some(picked)
+}
+
+/// The columns that data frame operations treat natively.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum ColumnKind {
+    /// Logical, integer, double or character without any attribute.
+    Plain,
+    /// A factor, ordered or not, with nothing but levels and class.
+    Factor,
+    Date,
+    /// A date-time with nothing but a class and perhaps a time zone.
+    DateTime,
+}
+
+fn column_kind(context: &mut Cx<'_>, column: Local<'_>) -> Option<ColumnKind> {
+    let number = matches!(column.r_type(), SexpType::Integer | SexpType::Real);
+    if !handles::has_attributes(column) {
+        let plain = number || matches!(column.r_type(), SexpType::Logical | SexpType::String);
+        return plain.then_some(ColumnKind::Plain);
+    }
+    if !number || handles::is_s4(column) {
+        return None;
+    }
+    let time_zone = handles::install_bytes(context, b"tzone").ok()?;
+    let (mut class, mut levels, mut zone) = (None, false, false);
+    for (tag, value) in handles::attribute_cells(context, column) {
+        if tag.is(handles::symbol(|symbols| symbols.class)) {
+            class = value.standard::<Str>();
+        } else if tag.is(handles::symbol(|symbols| symbols.levels)) {
+            levels = true;
+        } else if tag.is(time_zone) {
+            zone = true;
+        } else {
+            return None;
+        }
+    }
+    let class = class?;
+    let is = |index: usize, name: &str| class.get(index).bytes() == name.as_bytes();
+    match class.len() {
+        1 if is(0, "factor") => (levels && !zone).then_some(ColumnKind::Factor),
+        1 if is(0, "Date") => (!levels && !zone).then_some(ColumnKind::Date),
+        2 if is(0, "ordered") && is(1, "factor") => (levels && !zone).then_some(ColumnKind::Factor),
+        2 if is(0, "POSIXct") && is(1, "POSIXt") => (!levels).then_some(ColumnKind::DateTime),
+        _ => None,
+    }
+    .filter(|&kind| kind != ColumnKind::Factor || column.r_type() == SexpType::Integer)
+}
+
+/// The rows `picked` of `column`, which has a [`ColumnKind`], as its `[` method gives them. `all`
+/// says that they are every row in order.
+fn gathered_column<'s>(
+    context: &mut Cx<'s>,
+    column: Local<'s>,
+    picked: Local<'s>,
+    all: bool,
+) -> R<Option<Local<'s>>> {
+    let Some(kind) = column_kind(context, column) else {
+        return Ok(None);
+    };
+    if all && kind == ColumnKind::Plain {
+        return Ok(Some(column));
+    }
+    let mut values = column;
+    // A short sequence is cheaper to write out than to leave to the body.
+    if handles::is_altrep(values) {
+        let height = handles::length(context, values);
+        if height <= 1024 || height / 8 <= handles::length(context, picked) {
+            values = handles::materialize(context, values)?;
+        }
+    }
+    let Some(values) = crate::subset::gather_plain(context, values, picked)? else {
+        return Ok(None);
+    };
+    if kind == ColumnKind::Plain {
+        return Ok(Some(values));
+    }
+    let class_symbol = handles::symbol(|symbols| symbols.class);
+    let class = context.root(handles::get_attribute(context, column, class_symbol));
+    let mut values = handles::attributes_unshared(context, values)?;
+    if kind == ColumnKind::Factor {
+        let levels_symbol = handles::symbol(|symbols| symbols.levels);
+        let levels = context.root(handles::get_attribute(context, column, levels_symbol));
+        handles::set_attribute(context, &mut values, levels_symbol, levels)?;
+    }
+    handles::set_class(context, &mut values, class)?;
+    if kind == ColumnKind::DateTime {
+        let time_zone = handles::install_bytes(context, b"tzone")?;
+        let zone = context.root(handles::get_attribute(context, column, time_zone));
+        if zone.r_type() != SexpType::Nil {
+            handles::set_attribute(context, &mut values, time_zone, zone)?;
+        }
+    }
+    Ok(Some(values.finish()))
+}
+
+/// One data frame of an `rbind()`.
+struct BoundFrame<'s> {
+    /// Its argument's name, `None` for none.
+    name: Option<Gc<'static, Symbol>>,
+    columns: Local<'s, List>,
+    row_names: Local<'s>,
+    /// The number of rows, and whether they are named by their numbers from 1.
+    height: usize,
+    numbered: bool,
+    /// Which of its columns goes into each column of the result, `None` for the same one.
+    order: Option<Vec<usize>>,
+}
+
+/// `rbind(...)` for data frames, and `NULL`s, whose columns are plain vectors, factors, dates or
+/// date-times and go together without changing their kind. The R body assigns every column of
+/// every frame into the result on its own, which here is one concatenation for each column.
+/// Anything the body would report, repair or convert is left to it.
+fn do_rbind_data_frame<'s>(context: &mut Cx<'s>, args: &Args<'_, 's>) -> R<Local<'s>> {
+    if !fast_paths_enabled() {
+        return decline();
+    }
+    let frame = args.closure_frame();
+    let exclude = handles::install_bytes(context, b"factor.exclude")?;
+    let make_names = handles::install_bytes(context, b"make.row.names")?;
+    if !is_default(context, frame, exclude) {
+        return decline();
+    }
+    let Some(items) = rooted_dots(context, frame) else {
+        return decline();
+    };
+    let mut values: SmallVec<[Tagged<'s>; 8]> = SmallVec::with_capacity(items.len());
+    let mut names: SmallVec<[Option<Gc<'static, Symbol>>; 8]> = SmallVec::new();
+    for (name, item) in items {
+        let value = handles::force(context, item)?;
+        values.push(Tagged {
+            tag: handles::null(),
+            value,
+        });
+        names.push(name);
+    }
+    let make_names = if is_default(context, frame, make_names) {
+        true
+    } else {
+        match argument(context, frame, make_names)? {
+            Some(flag) => match logical_scalar(context, flag) {
+                Some(Some(flag)) if flag != NA_LOGICAL => flag != 0,
+                _ => return decline(),
+            },
+            None => return decline(),
+        }
+    };
+    let mut frames: Vec<BoundFrame<'s>> = Vec::with_capacity(values.len());
+    for (Tagged { value, .. }, name) in values.into_iter().zip(names) {
+        if value.r_type() == SexpType::Nil {
+            continue;
+        }
+        match bound_frame(context, value, name)? {
+            Some(frame) if frame.height > 0 && frame.columns.len() > 0 => frames.push(frame),
+            Some(_) => {}
+            None => return decline(),
+        }
+    }
+    let Some(first) = frames.first() else {
+        return decline();
+    };
+    let first = first.columns;
+    let width = first.len();
+    let height = frames.iter().map(|frame| frame.height).sum::<usize>();
+    if height > i32::MAX as usize {
+        return decline();
+    }
+    let names_symbol = handles::symbol(|symbols| symbols.names);
+    // The result keeps the other attributes of the first frame.
+    let class_symbol = handles::symbol(|symbols| symbols.class);
+    let row_names_symbol = handles::symbol(|symbols| symbols.row_names);
+    if handles::attribute_cells(context, first.value())
+        .any(|(tag, _)| !tag.is(names_symbol) && !tag.is(class_symbol) && !tag.is(row_names_symbol))
+    {
+        return decline();
+    }
+    let column_names = context.root(handles::get_attribute(context, first.value(), names_symbol));
+    let class = context.root(handles::get_attribute(context, first.value(), class_symbol));
+    for frame in &mut frames[1..] {
+        if frame.columns.len() != width {
+            return decline();
+        }
+        let names = handles::get_attribute(context, frame.columns.value(), names_symbol);
+        match column_order(column_names.read(context), names) {
+            Some(order) => frame.order = order,
+            None => return decline(),
+        }
+    }
+    let mut result = context.alloc::<List>(width)?;
+    for column in 0..width {
+        let pieces: Vec<Local<'s>> = frames
+            .iter()
+            .map(|frame| {
+                let place = frame.order.as_ref().map_or(column, |order| order[column]);
+                context.root(frame.columns.get(context, place))
+            })
+            .collect();
+        if pieces
+            .iter()
+            .zip(&frames)
+            .any(|(&piece, frame)| handles::length(context, piece) != frame.height)
+        {
+            return decline();
+        }
+        let Some(bound) = bound_column(context, args, &pieces)? else {
+            return decline();
+        };
+        result.set(context, column, bound);
+    }
+    let row_names = if make_names {
+        match bound_row_names(context, args, &frames, height)? {
+            Some(row_names) => row_names,
+            None => return decline(),
+        }
+    } else {
+        None
+    };
+    let row_names = match row_names {
+        Some(row_names) => row_names,
+        None => {
+            let mut automatic = context.alloc::<Integer>(2)?;
+            automatic
+                .as_mut_slice()
+                .copy_from_slice(&[NA_INTEGER, -(height as i32)]);
+            automatic.finish().value()
+        }
+    };
+    let mut result = result.owned().value();
+    handles::set_attribute(context, &mut result, names_symbol, column_names)?;
+    crate::subset::assign_row_names(context, &mut result, row_names)?;
+    handles::set_class(context, &mut result, class)?;
+    finish(context, frame, result.finish(), true)
+}
+
+/// `value` as a frame to bind, or `None` when it is not a data frame and nothing else.
+fn bound_frame<'s>(
+    context: &mut Cx<'s>,
+    value: Local<'s>,
+    name: Option<Gc<'static, Symbol>>,
+) -> R<Option<BoundFrame<'s>>> {
+    let Some(columns) = value.standard::<List>() else {
+        return Ok(None);
+    };
+    let class = handles::get_attribute(context, value, handles::symbol(|symbols| symbols.class));
+    if handles::is_s4(value)
+        || class.standard::<Str>().is_none_or(|class| class.len() != 1)
+        || string_scalar(class).as_deref() != Some("data.frame")
+    {
+        return Ok(None);
+    }
+    let row_names =
+        handles::get_attribute(context, value, handles::symbol(|symbols| symbols.row_names));
+    if row_names.r_type() == SexpType::Nil {
+        return Ok(None);
+    }
+    let row_names = context.root(row_names);
+    let (height, numbered) = if let Some(numbers) = row_names.standard::<Integer>() {
+        match numbers.as_slice(context) {
+            &[NA_INTEGER, count] => (count.unsigned_abs() as usize, true),
+            numbers => (
+                numbers.len(),
+                (1..).zip(numbers).all(|(row, &number)| row == number),
+            ),
+        }
+    } else if row_names.r_type() == SexpType::String && !handles::has_attributes(row_names) {
+        (handles::length(context, row_names), false)
+    } else {
+        return Ok(None);
+    };
+    Ok(Some(BoundFrame {
+        name: name.filter(|name| !name.name().bytes().is_empty()),
+        columns,
+        row_names,
+        height,
+        numbered,
+        order: None,
+    }))
+}
+
+/// Which column of a frame with column names `names` goes under each of `wanted`: `Some(None)`
+/// for the same one, and `None` where the names do not pair up one to one.
+fn column_order(wanted: Gc<'_>, names: Gc<'_>) -> Option<Option<Vec<usize>>> {
+    let (wanted, names) = (wanted.standard::<Str>()?, names.standard::<Str>()?);
+    if wanted.len() != names.len() {
+        return None;
+    }
+    // Equal ASCII text is one object.
+    if (0..names.len()).all(|index| wanted.get(index).raw() == names.get(index).raw()) {
+        return Some(None);
+    }
+    let mut places = rustc_hash::FxHashMap::default();
+    for index in 0..names.len() {
+        let name = names.get(index);
+        if !is_ascii(name) || name.bytes().is_empty() || places.insert(name.raw(), index).is_some()
+        {
+            return None;
+        }
+    }
+    let mut taken = vec![false; names.len()];
+    let order = (0..wanted.len())
+        .map(|index| {
+            let place = *places.get(&wanted.get(index).raw())?;
+            (!std::mem::replace(&mut taken[place], true)).then_some(place)
+        })
+        .collect::<Option<Vec<usize>>>()?;
+    Some(Some(order))
+}
+
+/// The `pieces` of one column under each other, or `None` when they are not of one kind.
+fn bound_column<'s>(
+    context: &mut Cx<'s>,
+    args: &Args<'_, 's>,
+    pieces: &[Local<'s>],
+) -> R<Option<Local<'s>>> {
+    let first = pieces[0];
+    let number = |piece: Local<'_>| {
+        matches!(
+            piece.r_type(),
+            SexpType::Logical | SexpType::Integer | SexpType::Real
+        )
+    };
+    if !handles::has_attributes(first) {
+        let plain = matches!(
+            first.r_type(),
+            SexpType::Logical
+                | SexpType::Integer
+                | SexpType::Real
+                | SexpType::Complex
+                | SexpType::String
+                | SexpType::Raw
+                | SexpType::List
+        );
+        // Numbers of several types become the highest one, whichever comes first.
+        let alike = pieces.iter().all(|&piece| {
+            !handles::has_attributes(piece)
+                && (piece.r_type() == first.r_type() || number(piece) && number(first))
+        });
+        if !plain || !alike {
+            return Ok(None);
+        }
+        return kernel(context, crate::combine::do_c, pieces, args.closure_frame()).map(Some);
+    }
+    let class_symbol = handles::symbol(|symbols| symbols.class);
+    let class = handles::get_attribute(context, first, class_symbol);
+    let is = |context: &Cx<'_>, piece: Local<'_>, wanted: &[&str]| {
+        handles::get_attribute(context, piece, class_symbol)
+            .standard::<Str>()
+            .is_some_and(|class| {
+                class.len() == wanted.len()
+                    && (0..class.len())
+                        .all(|index| class.get(index).bytes() == wanted[index].as_bytes())
+            })
+    };
+    let class_is = |wanted| is(context, first, wanted);
+    if class_is(&["factor"]) {
+        return bound_factor(context, pieces);
+    }
+    let class_names: &[&str] = if class_is(&["Date"]) {
+        &["Date"]
+    } else if class_is(&["POSIXct", "POSIXt"]) {
+        &["POSIXct", "POSIXt"]
+    } else {
+        return Ok(None);
+    };
+    let class = context.root(class);
+    // A date-time takes the first piece's time zone.
+    let time_zone = handles::install_bytes(context, b"tzone")?;
+    let alike = pieces.iter().all(|&piece| {
+        matches!(piece.r_type(), SexpType::Integer | SexpType::Real)
+            && is(context, piece, class_names)
+            && handles::attribute_cells(context, piece)
+                .all(|(tag, _)| tag.is(class_symbol) || class_names.len() == 2 && tag.is(time_zone))
+    });
+    if !alike {
+        return Ok(None);
+    }
+    let zone = context.root(handles::get_attribute(context, first, time_zone));
+    let mut bare = Vec::with_capacity(pieces.len());
+    for &piece in pieces {
+        let mut copy = handles::replacement_copy(context, piece)?;
+        handles::remove_attribute(context, &mut copy, time_zone);
+        handles::set_class(context, &mut copy, handles::null())?;
+        bare.push(copy.finish());
+    }
+    let bound = kernel(context, crate::combine::do_c, &bare, args.closure_frame())?;
+    let mut bound = handles::attributes_unshared(context, bound)?;
+    handles::set_class(context, &mut bound, class)?;
+    if zone.r_type() != SexpType::Nil {
+        handles::set_attribute(context, &mut bound, time_zone, zone)?;
+    }
+    Ok(Some(bound.finish()))
+}
+
+/// Factors under each other, with every level in the order it first comes up.
+fn bound_factor<'s>(context: &mut Cx<'s>, pieces: &[Local<'s>]) -> R<Option<Local<'s>>> {
+    let (levels_symbol, class_symbol) = (
+        handles::symbol(|symbols| symbols.levels),
+        handles::symbol(|symbols| symbols.class),
+    );
+    let mut codes: Vec<i32> = Vec::new();
+    let mut levels: Vec<Local<'s, Chars>> = Vec::new();
+    let mut code_of = rustc_hash::FxHashMap::default();
+    let mut class = None;
+    for &piece in pieces {
+        let Some(piece) = piece.standard::<Integer>() else {
+            return Ok(None);
+        };
+        let (mut own_levels, mut own_class) = (None, None);
+        for (tag, value) in handles::attribute_cells(context, piece.value()) {
+            if tag.is(levels_symbol) {
+                own_levels = value.standard::<Str>();
+            } else if tag.is(class_symbol) {
+                own_class = value.standard::<Str>();
+            } else {
+                return Ok(None);
+            }
+        }
+        let (Some(own_levels), Some(own_class)) = (own_levels, own_class) else {
+            return Ok(None);
+        };
+        if own_levels.len() == 0
+            || handles::has_attributes(own_levels.value())
+            || own_class.len() != 1
+            || own_class.get(0).bytes() != b"factor"
+        {
+            return Ok(None);
+        }
+        class.get_or_insert_with(|| context.root(own_class.value()));
+        // The new code of each of the piece's codes.
+        let mut recoded = Vec::with_capacity(own_levels.len());
+        for index in 0..own_levels.len() {
+            let level = own_levels.get(index);
+            if !is_ascii(level) {
+                return Ok(None);
+            }
+            let next = levels.len() as i32 + 1;
+            let code = *code_of.entry(level.raw()).or_insert(next);
+            if code == next {
+                levels.push(context.root(level));
+            }
+            recoded.push(code);
+        }
+        for &code in piece.as_slice(context) {
+            codes.push(if code == NA_INTEGER {
+                NA_INTEGER
+            } else {
+                match recoded.get((code as usize).wrapping_sub(1)) {
+                    Some(&code) => code,
+                    None => return Ok(None),
+                }
+            });
+        }
+    }
+    let Some(class) = class else {
+        return Ok(None);
+    };
+    let mut names = context.alloc::<Str>(levels.len())?;
+    for (index, level) in levels.into_iter().enumerate() {
+        names.set(context, index, level);
+    }
+    let names = names.finish().value();
+    let mut result = context.alloc::<Integer>(codes.len())?;
+    result.as_mut_slice().copy_from_slice(&codes);
+    let mut result = result.owned().value();
+    handles::set_attribute(context, &mut result, levels_symbol, names)?;
+    handles::set_class(context, &mut result, class)?;
+    Ok(Some(result.finish()))
+}
+
+/// The row names of bound frames: `Some(None)` for automatic ones, and `None` where only the R
+/// body can tell.
+#[allow(clippy::type_complexity)]
+fn bound_row_names<'s>(
+    context: &mut Cx<'s>,
+    args: &Args<'_, 's>,
+    frames: &[BoundFrame<'s>],
+    height: usize,
+) -> R<Option<Option<Local<'s>>>> {
+    // While the names are automatic, a frame numbered from 1 goes on counting. After that, it
+    // brings the numbers it has.
+    let mut automatic = true;
+    let mut counts_on: Vec<bool> = Vec::with_capacity(frames.len());
+    for (index, frame) in frames.iter().enumerate() {
+        counts_on.push(frame.name.is_none() && automatic && frame.numbered && index > 0);
+        automatic &= frame.name.is_none() && frame.numbered;
+    }
+    if automatic {
+        return Ok(Some(None));
+    }
+    let text = frames
+        .iter()
+        .any(|frame| frame.name.is_some() || frame.row_names.r_type() == SexpType::String);
+    let mut numbers: Vec<i32> = Vec::new();
+    let mut labels = context.alloc::<Str>(if text { height } else { 0 })?;
+    let mut bytes = Vec::new();
+    let mut start = 0;
+    for (frame, counts_on) in frames.iter().zip(counts_on) {
+        let own = frame.row_names.standard::<Integer>();
+        let compact = matches!(own.map(|own| own.as_slice(context)), Some(&[NA_INTEGER, _]));
+        let number = |context: &Cx<'s>, row: usize| {
+            if counts_on {
+                Some((start + row) as i32 + 1)
+            } else if compact {
+                Some(row as i32 + 1)
+            } else {
+                own.map(|own| own.as_slice(context)[row])
+            }
+        };
+        if !text {
+            numbers.extend((0..frame.height).filter_map(|row| number(context, row)));
+            start += frame.height;
+            continue;
+        }
+        for row in 0..frame.height {
+            bytes.clear();
+            if let Some(name) = frame.name {
+                if frame.height == 1 {
+                    labels.set(context, start + row, name.name());
+                    continue;
+                }
+                if !is_ascii(name.name()) {
+                    return Ok(None);
+                }
+                bytes.extend_from_slice(name.name().bytes());
+                bytes.push(b'.');
+            }
+            match number(context, row) {
+                Some(NA_INTEGER) => return Ok(None),
+                Some(number) => {
+                    bytes.extend_from_slice(number.to_string().as_bytes());
+                }
+                None => {
+                    let Some(own) = frame.row_names.standard::<Str>() else {
+                        return Ok(None);
+                    };
+                    let own = own.get(context, row);
+                    if bytes.is_empty() {
+                        labels.set(context, start + row, own);
+                        continue;
+                    }
+                    if !is_ascii(own) {
+                        return Ok(None);
+                    }
+                    bytes.extend_from_slice(own.bytes());
+                }
+            }
+            handles::set_bytes(
+                context,
+                &mut labels,
+                start + row,
+                &bytes,
+                heap::strings::Encoding::Native,
+            )?;
+        }
+        start += frame.height;
+    }
+    let labels = if text {
+        labels.finish().value()
+    } else {
+        let mut result = context.alloc::<Integer>(numbers.len())?;
+        result.as_mut_slice().copy_from_slice(&numbers);
+        result.finish().value()
+    };
+    let no = handles::logical_constant(context, 0)?;
+    let repeated = kernel(
+        context,
+        sort::do_any_duplicated,
+        &[labels, no, no],
+        args.closure_frame(),
+    )?;
+    if repeated
+        .standard::<Integer>()
+        .map(|found| found.as_slice(context)[0])
+        == Some(0)
+    {
+        return Ok(Some(Some(labels)));
+    }
+    let labels = handles::character_vector(context, labels)?.value();
+    let mut separator = context.alloc::<Str>(1)?;
+    separator.set(context, 0, handles::blank());
+    let separator = separator.finish().value();
+    kernel(
+        context,
+        safe!(crate::strings::do_make_unique),
+        &[labels, separator],
+        args.closure_frame(),
+    )
+    .map(|labels| Some(Some(labels)))
 }
 
 /// The 1-based rows `i` picks out of `height`, as integers without attributes, when it is a

@@ -1,0 +1,5957 @@
+[stdout]
+| --- D 1 
+| [1] "names"     "row.names" "class"    
+| structure(list(a = 1:6, b = c("a", "b", "c", "d", "e", "f"), 
+|     f = structure(c(1L, 2L, NA, 1L, 3L, 2L), levels = c("u", 
+|     "v", "w"), class = "factor"), o = structure(c(3L, 1L, 2L, 
+|     3L, 1L, 2L), levels = c("1", "2", "3"), class = c("ordered", 
+|     "factor")), d = structure(c(19780, 19781, 19782, 19783, 19784, 
+|     19785), class = "Date"), t = structure(c(1711841400, 1711845000, 
+|     1711848600, 1711852200, 1711855800, 1711859400), class = c("POSIXct", 
+|     "POSIXt"), tzone = "Europe/Berlin"), u = structure(1:6, class = c("POSIXct", 
+|     "POSIXt")), l = c(TRUE, NA, TRUE, NA, TRUE, NA), z = c(1.5, 
+|     NA, NaN, Inf, -0, 2)), row.names = c(NA, 6L), class = "data.frame")
+| [1] 6
+| $a
+| NULL
+| 
+| $b
+| NULL
+| 
+| $f
+| [1] "levels" "class" 
+| 
+| $o
+| [1] "levels" "class" 
+| 
+| $d
+| [1] "class"
+| 
+| $t
+| [1] "class" "tzone"
+| 
+| $u
+| [1] "class"
+| 
+| $l
+| NULL
+| 
+| $z
+| NULL
+| 
+| --- D 1 F 
+| [1] "names"     "row.names" "class"    
+| structure(list(a = 1:6, b = c("a", "b", "c", "d", "e", "f"), 
+|     f = structure(c(1L, 2L, NA, 1L, 3L, 2L), levels = c("u", 
+|     "v", "w"), class = "factor"), o = structure(c(3L, 1L, 2L, 
+|     3L, 1L, 2L), levels = c("1", "2", "3"), class = c("ordered", 
+|     "factor")), d = structure(c(19780, 19781, 19782, 19783, 19784, 
+|     19785), class = "Date"), t = structure(c(1711841400, 1711845000, 
+|     1711848600, 1711852200, 1711855800, 1711859400), class = c("POSIXct", 
+|     "POSIXt"), tzone = "Europe/Berlin"), u = structure(1:6, class = c("POSIXct", 
+|     "POSIXt")), l = c(TRUE, NA, TRUE, NA, TRUE, NA), z = c(1.5, 
+|     NA, NaN, Inf, -0, 2)), row.names = c(NA, 6L), class = "data.frame")
+| [1] 6
+| $a
+| NULL
+| 
+| $b
+| NULL
+| 
+| $f
+| [1] "levels" "class" 
+| 
+| $o
+| [1] "levels" "class" 
+| 
+| $d
+| [1] "class"
+| 
+| $t
+| [1] "class" "tzone"
+| 
+| $u
+| [1] "class"
+| 
+| $l
+| NULL
+| 
+| $z
+| NULL
+| 
+| --- D 2 
+| [1] "names"     "row.names" "class"    
+| structure(list(a = 6:1, b = c("f", "e", "d", "c", "b", "a"), 
+|     f = structure(c(2L, 3L, 1L, NA, 2L, 1L), levels = c("u", 
+|     "v", "w"), class = "factor"), o = structure(c(2L, 1L, 3L, 
+|     2L, 1L, 3L), levels = c("1", "2", "3"), class = c("ordered", 
+|     "factor")), d = structure(c(19785, 19784, 19783, 19782, 19781, 
+|     19780), class = "Date"), t = structure(c(1711859400, 1711855800, 
+|     1711852200, 1711848600, 1711845000, 1711841400), class = c("POSIXct", 
+|     "POSIXt"), tzone = "Europe/Berlin"), u = structure(6:1, class = c("POSIXct", 
+|     "POSIXt")), l = c(NA, TRUE, NA, TRUE, NA, TRUE), z = c(2, 
+|     -0, Inf, NaN, NA, 1.5)), row.names = 6:1, class = "data.frame")
+| [1] 6
+| $a
+| NULL
+| 
+| $b
+| NULL
+| 
+| $f
+| [1] "levels" "class" 
+| 
+| $o
+| [1] "levels" "class" 
+| 
+| $d
+| [1] "class"
+| 
+| $t
+| [1] "class" "tzone"
+| 
+| $u
+| [1] "class"
+| 
+| $l
+| NULL
+| 
+| $z
+| NULL
+| 
+| --- D 2 F 
+| [1] "names"     "row.names" "class"    
+| structure(list(a = 6:1, b = c("f", "e", "d", "c", "b", "a"), 
+|     f = structure(c(2L, 3L, 1L, NA, 2L, 1L), levels = c("u", 
+|     "v", "w"), class = "factor"), o = structure(c(2L, 1L, 3L, 
+|     2L, 1L, 3L), levels = c("1", "2", "3"), class = c("ordered", 
+|     "factor")), d = structure(c(19785, 19784, 19783, 19782, 19781, 
+|     19780), class = "Date"), t = structure(c(1711859400, 1711855800, 
+|     1711852200, 1711848600, 1711845000, 1711841400), class = c("POSIXct", 
+|     "POSIXt"), tzone = "Europe/Berlin"), u = structure(6:1, class = c("POSIXct", 
+|     "POSIXt")), l = c(NA, TRUE, NA, TRUE, NA, TRUE), z = c(2, 
+|     -0, Inf, NaN, NA, 1.5)), row.names = 6:1, class = "data.frame")
+| [1] 6
+| $a
+| NULL
+| 
+| $b
+| NULL
+| 
+| $f
+| [1] "levels" "class" 
+| 
+| $o
+| [1] "levels" "class" 
+| 
+| $d
+| [1] "class"
+| 
+| $t
+| [1] "class" "tzone"
+| 
+| $u
+| [1] "class"
+| 
+| $l
+| NULL
+| 
+| $z
+| NULL
+| 
+| --- D 3 
+| [1] "names"     "row.names" "class"    
+| structure(list(a = c(2L, 5L), b = c("b", "e"), f = structure(2:3, levels = c("u", 
+| "v", "w"), class = "factor"), o = structure(c(1L, 1L), levels = c("1", 
+| "2", "3"), class = c("ordered", "factor")), d = structure(c(19781, 
+| 19784), class = "Date"), t = structure(c(1711845000, 1711855800
+| ), class = c("POSIXct", "POSIXt"), tzone = "Europe/Berlin"), 
+|     u = structure(c(2L, 5L), class = c("POSIXct", "POSIXt")), 
+|     l = c(NA, TRUE), z = c(NA, -0)), row.names = c(2L, 5L), class = "data.frame")
+| [1] 2
+| $a
+| NULL
+| 
+| $b
+| NULL
+| 
+| $f
+| [1] "levels" "class" 
+| 
+| $o
+| [1] "levels" "class" 
+| 
+| $d
+| [1] "class"
+| 
+| $t
+| [1] "class" "tzone"
+| 
+| $u
+| [1] "class"
+| 
+| $l
+| NULL
+| 
+| $z
+| NULL
+| 
+| --- D 3 F 
+| [1] "names"     "row.names" "class"    
+| structure(list(a = c(2L, 5L), b = c("b", "e"), f = structure(2:3, levels = c("u", 
+| "v", "w"), class = "factor"), o = structure(c(1L, 1L), levels = c("1", 
+| "2", "3"), class = c("ordered", "factor")), d = structure(c(19781, 
+| 19784), class = "Date"), t = structure(c(1711845000, 1711855800
+| ), class = c("POSIXct", "POSIXt"), tzone = "Europe/Berlin"), 
+|     u = structure(c(2L, 5L), class = c("POSIXct", "POSIXt")), 
+|     l = c(NA, TRUE), z = c(NA, -0)), row.names = c(2L, 5L), class = "data.frame")
+| [1] 2
+| $a
+| NULL
+| 
+| $b
+| NULL
+| 
+| $f
+| [1] "levels" "class" 
+| 
+| $o
+| [1] "levels" "class" 
+| 
+| $d
+| [1] "class"
+| 
+| $t
+| [1] "class" "tzone"
+| 
+| $u
+| [1] "class"
+| 
+| $l
+| NULL
+| 
+| $z
+| NULL
+| 
+| --- D 4 
+| [1] "names"     "row.names" "class"    
+| structure(list(a = 3L, b = "c", f = structure(NA_integer_, levels = c("u", 
+| "v", "w"), class = "factor"), o = structure(2L, levels = c("1", 
+| "2", "3"), class = c("ordered", "factor")), d = structure(19782, class = "Date"), 
+|     t = structure(1711848600, class = c("POSIXct", "POSIXt"), tzone = "Europe/Berlin"), 
+|     u = structure(3L, class = c("POSIXct", "POSIXt")), l = TRUE, 
+|     z = NaN), row.names = 3L, class = "data.frame")
+| [1] 1
+| $a
+| NULL
+| 
+| $b
+| NULL
+| 
+| $f
+| [1] "levels" "class" 
+| 
+| $o
+| [1] "levels" "class" 
+| 
+| $d
+| [1] "class"
+| 
+| $t
+| [1] "class" "tzone"
+| 
+| $u
+| [1] "class"
+| 
+| $l
+| NULL
+| 
+| $z
+| NULL
+| 
+| --- D 4 F 
+| [1] "names"     "row.names" "class"    
+| structure(list(a = 3L, b = "c", f = structure(NA_integer_, levels = c("u", 
+| "v", "w"), class = "factor"), o = structure(2L, levels = c("1", 
+| "2", "3"), class = c("ordered", "factor")), d = structure(19782, class = "Date"), 
+|     t = structure(1711848600, class = c("POSIXct", "POSIXt"), tzone = "Europe/Berlin"), 
+|     u = structure(3L, class = c("POSIXct", "POSIXt")), l = TRUE, 
+|     z = NaN), row.names = 3L, class = "data.frame")
+| [1] 1
+| $a
+| NULL
+| 
+| $b
+| NULL
+| 
+| $f
+| [1] "levels" "class" 
+| 
+| $o
+| [1] "levels" "class" 
+| 
+| $d
+| [1] "class"
+| 
+| $t
+| [1] "class" "tzone"
+| 
+| $u
+| [1] "class"
+| 
+| $l
+| NULL
+| 
+| $z
+| NULL
+| 
+| --- D 5 
+| [1] "names"     "row.names" "class"    
+| structure(list(a = integer(0), b = character(0), f = structure(integer(0), levels = c("u", 
+| "v", "w"), class = "factor"), o = structure(integer(0), levels = c("1", 
+| "2", "3"), class = c("ordered", "factor")), d = structure(numeric(0), class = "Date"), 
+|     t = structure(numeric(0), class = c("POSIXct", "POSIXt"), tzone = "Europe/Berlin"), 
+|     u = structure(integer(0), class = c("POSIXct", "POSIXt")), 
+|     l = logical(0), z = numeric(0)), row.names = integer(0), class = "data.frame")
+| [1] 0
+| $a
+| NULL
+| 
+| $b
+| NULL
+| 
+| $f
+| [1] "levels" "class" 
+| 
+| $o
+| [1] "levels" "class" 
+| 
+| $d
+| [1] "class"
+| 
+| $t
+| [1] "class" "tzone"
+| 
+| $u
+| [1] "class"
+| 
+| $l
+| NULL
+| 
+| $z
+| NULL
+| 
+| --- D 5 F 
+| [1] "names"     "row.names" "class"    
+| structure(list(a = integer(0), b = character(0), f = structure(integer(0), levels = c("u", 
+| "v", "w"), class = "factor"), o = structure(integer(0), levels = c("1", 
+| "2", "3"), class = c("ordered", "factor")), d = structure(numeric(0), class = "Date"), 
+|     t = structure(numeric(0), class = c("POSIXct", "POSIXt"), tzone = "Europe/Berlin"), 
+|     u = structure(integer(0), class = c("POSIXct", "POSIXt")), 
+|     l = logical(0), z = numeric(0)), row.names = integer(0), class = "data.frame")
+| [1] 0
+| $a
+| NULL
+| 
+| $b
+| NULL
+| 
+| $f
+| [1] "levels" "class" 
+| 
+| $o
+| [1] "levels" "class" 
+| 
+| $d
+| [1] "class"
+| 
+| $t
+| [1] "class" "tzone"
+| 
+| $u
+| [1] "class"
+| 
+| $l
+| NULL
+| 
+| $z
+| NULL
+| 
+| --- D 6 
+| [1] "names"     "row.names" "class"    
+| structure(list(a = c(1L, 3L, 5L), b = c("a", "c", "e"), f = structure(c(1L, 
+| NA, 3L), levels = c("u", "v", "w"), class = "factor"), o = structure(3:1, levels = c("1", 
+| "2", "3"), class = c("ordered", "factor")), d = structure(c(19780, 
+| 19782, 19784), class = "Date"), t = structure(c(1711841400, 1711848600, 
+| 1711855800), class = c("POSIXct", "POSIXt"), tzone = "Europe/Berlin"), 
+|     u = structure(c(1L, 3L, 5L), class = c("POSIXct", "POSIXt"
+|     )), l = c(TRUE, TRUE, TRUE), z = c(1.5, NaN, -0)), row.names = c(1L, 
+| 3L, 5L), class = "data.frame")
+| [1] 3
+| $a
+| NULL
+| 
+| $b
+| NULL
+| 
+| $f
+| [1] "levels" "class" 
+| 
+| $o
+| [1] "levels" "class" 
+| 
+| $d
+| [1] "class"
+| 
+| $t
+| [1] "class" "tzone"
+| 
+| $u
+| [1] "class"
+| 
+| $l
+| NULL
+| 
+| $z
+| NULL
+| 
+| --- D 6 F 
+| [1] "names"     "row.names" "class"    
+| structure(list(a = c(1L, 3L, 5L), b = c("a", "c", "e"), f = structure(c(1L, 
+| NA, 3L), levels = c("u", "v", "w"), class = "factor"), o = structure(3:1, levels = c("1", 
+| "2", "3"), class = c("ordered", "factor")), d = structure(c(19780, 
+| 19782, 19784), class = "Date"), t = structure(c(1711841400, 1711848600, 
+| 1711855800), class = c("POSIXct", "POSIXt"), tzone = "Europe/Berlin"), 
+|     u = structure(c(1L, 3L, 5L), class = c("POSIXct", "POSIXt"
+|     )), l = c(TRUE, TRUE, TRUE), z = c(1.5, NaN, -0)), row.names = c(1L, 
+| 3L, 5L), class = "data.frame")
+| [1] 3
+| $a
+| NULL
+| 
+| $b
+| NULL
+| 
+| $f
+| [1] "levels" "class" 
+| 
+| $o
+| [1] "levels" "class" 
+| 
+| $d
+| [1] "class"
+| 
+| $t
+| [1] "class" "tzone"
+| 
+| $u
+| [1] "class"
+| 
+| $l
+| NULL
+| 
+| $z
+| NULL
+| 
+| --- D 7 
+| [1] "names"     "row.names" "class"    
+| structure(list(a = c(1L, 3L, 4L, 6L), b = c("a", "c", "d", "f"
+| ), f = structure(c(1L, NA, 1L, 2L), levels = c("u", "v", "w"), class = "factor"), 
+|     o = structure(c(3L, 2L, 3L, 2L), levels = c("1", "2", "3"
+|     ), class = c("ordered", "factor")), d = structure(c(19780, 
+|     19782, 19783, 19785), class = "Date"), t = structure(c(1711841400, 
+|     1711848600, 1711852200, 1711859400), class = c("POSIXct", 
+|     "POSIXt"), tzone = "Europe/Berlin"), u = structure(c(1L, 
+|     3L, 4L, 6L), class = c("POSIXct", "POSIXt")), l = c(TRUE, 
+|     TRUE, NA, NA), z = c(1.5, NaN, Inf, 2)), row.names = c(1L, 
+| 3L, 4L, 6L), class = "data.frame")
+| [1] 4
+| $a
+| NULL
+| 
+| $b
+| NULL
+| 
+| $f
+| [1] "levels" "class" 
+| 
+| $o
+| [1] "levels" "class" 
+| 
+| $d
+| [1] "class"
+| 
+| $t
+| [1] "class" "tzone"
+| 
+| $u
+| [1] "class"
+| 
+| $l
+| NULL
+| 
+| $z
+| NULL
+| 
+| --- D 7 F 
+| [1] "names"     "row.names" "class"    
+| structure(list(a = c(1L, 3L, 4L, 6L), b = c("a", "c", "d", "f"
+| ), f = structure(c(1L, NA, 1L, 2L), levels = c("u", "v", "w"), class = "factor"), 
+|     o = structure(c(3L, 2L, 3L, 2L), levels = c("1", "2", "3"
+|     ), class = c("ordered", "factor")), d = structure(c(19780, 
+|     19782, 19783, 19785), class = "Date"), t = structure(c(1711841400, 
+|     1711848600, 1711852200, 1711859400), class = c("POSIXct", 
+|     "POSIXt"), tzone = "Europe/Berlin"), u = structure(c(1L, 
+|     3L, 4L, 6L), class = c("POSIXct", "POSIXt")), l = c(TRUE, 
+|     TRUE, NA, NA), z = c(1.5, NaN, Inf, 2)), row.names = c(1L, 
+| 3L, 4L, 6L), class = "data.frame")
+| [1] 4
+| $a
+| NULL
+| 
+| $b
+| NULL
+| 
+| $f
+| [1] "levels" "class" 
+| 
+| $o
+| [1] "levels" "class" 
+| 
+| $d
+| [1] "class"
+| 
+| $t
+| [1] "class" "tzone"
+| 
+| $u
+| [1] "class"
+| 
+| $l
+| NULL
+| 
+| $z
+| NULL
+| 
+| --- D 8 
+| [1] "names"     "row.names" "class"    
+| structure(list(a = 1:6, b = c("a", "b", "c", "d", "e", "f"), 
+|     f = structure(c(1L, 2L, NA, 1L, 3L, 2L), levels = c("u", 
+|     "v", "w"), class = "factor"), o = structure(c(3L, 1L, 2L, 
+|     3L, 1L, 2L), levels = c("1", "2", "3"), class = c("ordered", 
+|     "factor")), d = structure(c(19780, 19781, 19782, 19783, 19784, 
+|     19785), class = "Date"), t = structure(c(1711841400, 1711845000, 
+|     1711848600, 1711852200, 1711855800, 1711859400), class = c("POSIXct", 
+|     "POSIXt"), tzone = "Europe/Berlin"), u = structure(1:6, class = c("POSIXct", 
+|     "POSIXt")), l = c(TRUE, NA, TRUE, NA, TRUE, NA), z = c(1.5, 
+|     NA, NaN, Inf, -0, 2)), row.names = c(NA, 6L), class = "data.frame")
+| [1] 6
+| $a
+| NULL
+| 
+| $b
+| NULL
+| 
+| $f
+| [1] "levels" "class" 
+| 
+| $o
+| [1] "levels" "class" 
+| 
+| $d
+| [1] "class"
+| 
+| $t
+| [1] "class" "tzone"
+| 
+| $u
+| [1] "class"
+| 
+| $l
+| NULL
+| 
+| $z
+| NULL
+| 
+| --- D 8 F 
+| [1] "names"     "row.names" "class"    
+| structure(list(a = 1:6, b = c("a", "b", "c", "d", "e", "f"), 
+|     f = structure(c(1L, 2L, NA, 1L, 3L, 2L), levels = c("u", 
+|     "v", "w"), class = "factor"), o = structure(c(3L, 1L, 2L, 
+|     3L, 1L, 2L), levels = c("1", "2", "3"), class = c("ordered", 
+|     "factor")), d = structure(c(19780, 19781, 19782, 19783, 19784, 
+|     19785), class = "Date"), t = structure(c(1711841400, 1711845000, 
+|     1711848600, 1711852200, 1711855800, 1711859400), class = c("POSIXct", 
+|     "POSIXt"), tzone = "Europe/Berlin"), u = structure(1:6, class = c("POSIXct", 
+|     "POSIXt")), l = c(TRUE, NA, TRUE, NA, TRUE, NA), z = c(1.5, 
+|     NA, NaN, Inf, -0, 2)), row.names = c(NA, 6L), class = "data.frame")
+| [1] 6
+| $a
+| NULL
+| 
+| $b
+| NULL
+| 
+| $f
+| [1] "levels" "class" 
+| 
+| $o
+| [1] "levels" "class" 
+| 
+| $d
+| [1] "class"
+| 
+| $t
+| [1] "class" "tzone"
+| 
+| $u
+| [1] "class"
+| 
+| $l
+| NULL
+| 
+| $z
+| NULL
+| 
+| --- D 9 
+| [1] "names"     "row.names" "class"    
+| structure(list(a = c(1L, 1L, 2L), b = c("a", "a", "b"), f = structure(c(1L, 
+| 1L, 2L), levels = c("u", "v", "w"), class = "factor"), o = structure(c(3L, 
+| 3L, 1L), levels = c("1", "2", "3"), class = c("ordered", "factor"
+| )), d = structure(c(19780, 19780, 19781), class = "Date"), t = structure(c(1711841400, 
+| 1711841400, 1711845000), class = c("POSIXct", "POSIXt"), tzone = "Europe/Berlin"), 
+|     u = structure(c(1L, 1L, 2L), class = c("POSIXct", "POSIXt"
+|     )), l = c(TRUE, TRUE, NA), z = c(1.5, 1.5, NA)), row.names = c("1", 
+| "1.1", "2"), class = "data.frame")
+| [1] 3
+| $a
+| NULL
+| 
+| $b
+| NULL
+| 
+| $f
+| [1] "levels" "class" 
+| 
+| $o
+| [1] "levels" "class" 
+| 
+| $d
+| [1] "class"
+| 
+| $t
+| [1] "class" "tzone"
+| 
+| $u
+| [1] "class"
+| 
+| $l
+| NULL
+| 
+| $z
+| NULL
+| 
+| --- D 9 F 
+| [1] "names"     "row.names" "class"    
+| structure(list(a = c(1L, 1L, 2L), b = c("a", "a", "b"), f = structure(c(1L, 
+| 1L, 2L), levels = c("u", "v", "w"), class = "factor"), o = structure(c(3L, 
+| 3L, 1L), levels = c("1", "2", "3"), class = c("ordered", "factor"
+| )), d = structure(c(19780, 19780, 19781), class = "Date"), t = structure(c(1711841400, 
+| 1711841400, 1711845000), class = c("POSIXct", "POSIXt"), tzone = "Europe/Berlin"), 
+|     u = structure(c(1L, 1L, 2L), class = c("POSIXct", "POSIXt"
+|     )), l = c(TRUE, TRUE, NA), z = c(1.5, 1.5, NA)), row.names = c("1", 
+| "1.1", "2"), class = "data.frame")
+| [1] 3
+| $a
+| NULL
+| 
+| $b
+| NULL
+| 
+| $f
+| [1] "levels" "class" 
+| 
+| $o
+| [1] "levels" "class" 
+| 
+| $d
+| [1] "class"
+| 
+| $t
+| [1] "class" "tzone"
+| 
+| $u
+| [1] "class"
+| 
+| $l
+| NULL
+| 
+| $z
+| NULL
+| 
+| --- D 10 
+| [1] "names"     "row.names" "class"    
+| structure(list(a = c(1L, NA), b = c("a", NA), f = structure(c(1L, 
+| NA), levels = c("u", "v", "w"), class = "factor"), o = structure(c(3L, 
+| NA), levels = c("1", "2", "3"), class = c("ordered", "factor"
+| )), d = structure(c(19780, NA), class = "Date"), t = structure(c(1711841400, 
+| NA), class = c("POSIXct", "POSIXt"), tzone = "Europe/Berlin"), 
+|     u = structure(c(1L, NA), class = c("POSIXct", "POSIXt")), 
+|     l = c(TRUE, NA), z = c(1.5, NA)), row.names = c("1", "NA"
+| ), class = "data.frame")
+| [1] 2
+| $a
+| NULL
+| 
+| $b
+| NULL
+| 
+| $f
+| [1] "levels" "class" 
+| 
+| $o
+| [1] "levels" "class" 
+| 
+| $d
+| [1] "class"
+| 
+| $t
+| [1] "class" "tzone"
+| 
+| $u
+| [1] "class"
+| 
+| $l
+| NULL
+| 
+| $z
+| NULL
+| 
+| --- D 10 F 
+| [1] "names"     "row.names" "class"    
+| structure(list(a = c(1L, NA), b = c("a", NA), f = structure(c(1L, 
+| NA), levels = c("u", "v", "w"), class = "factor"), o = structure(c(3L, 
+| NA), levels = c("1", "2", "3"), class = c("ordered", "factor"
+| )), d = structure(c(19780, NA), class = "Date"), t = structure(c(1711841400, 
+| NA), class = c("POSIXct", "POSIXt"), tzone = "Europe/Berlin"), 
+|     u = structure(c(1L, NA), class = c("POSIXct", "POSIXt")), 
+|     l = c(TRUE, NA), z = c(1.5, NA)), row.names = c("1", "NA"
+| ), class = "data.frame")
+| [1] 2
+| $a
+| NULL
+| 
+| $b
+| NULL
+| 
+| $f
+| [1] "levels" "class" 
+| 
+| $o
+| [1] "levels" "class" 
+| 
+| $d
+| [1] "class"
+| 
+| $t
+| [1] "class" "tzone"
+| 
+| $u
+| [1] "class"
+| 
+| $l
+| NULL
+| 
+| $z
+| NULL
+| 
+| --- D 11 
+| [1] "names"     "row.names" "class"    
+| structure(list(a = 1:2, b = c("a", "b"), f = structure(1:2, levels = c("u", 
+| "v", "w"), class = "factor"), o = structure(c(3L, 1L), levels = c("1", 
+| "2", "3"), class = c("ordered", "factor")), d = structure(c(19780, 
+| 19781), class = "Date"), t = structure(c(1711841400, 1711845000
+| ), class = c("POSIXct", "POSIXt"), tzone = "Europe/Berlin"), 
+|     u = structure(1:2, class = c("POSIXct", "POSIXt")), l = c(TRUE, 
+|     NA), z = c(1.5, NA)), row.names = 1:2, class = "data.frame")
+| [1] 2
+| $a
+| NULL
+| 
+| $b
+| NULL
+| 
+| $f
+| [1] "levels" "class" 
+| 
+| $o
+| [1] "levels" "class" 
+| 
+| $d
+| [1] "class"
+| 
+| $t
+| [1] "class" "tzone"
+| 
+| $u
+| [1] "class"
+| 
+| $l
+| NULL
+| 
+| $z
+| NULL
+| 
+| --- D 11 F 
+| [1] "names"     "row.names" "class"    
+| structure(list(a = 1:2, b = c("a", "b"), f = structure(1:2, levels = c("u", 
+| "v", "w"), class = "factor"), o = structure(c(3L, 1L), levels = c("1", 
+| "2", "3"), class = c("ordered", "factor")), d = structure(c(19780, 
+| 19781), class = "Date"), t = structure(c(1711841400, 1711845000
+| ), class = c("POSIXct", "POSIXt"), tzone = "Europe/Berlin"), 
+|     u = structure(1:2, class = c("POSIXct", "POSIXt")), l = c(TRUE, 
+|     NA), z = c(1.5, NA)), row.names = 1:2, class = "data.frame")
+| [1] 2
+| $a
+| NULL
+| 
+| $b
+| NULL
+| 
+| $f
+| [1] "levels" "class" 
+| 
+| $o
+| [1] "levels" "class" 
+| 
+| $d
+| [1] "class"
+| 
+| $t
+| [1] "class" "tzone"
+| 
+| $u
+| [1] "class"
+| 
+| $l
+| NULL
+| 
+| $z
+| NULL
+| 
+| --- D 12 
+| [1] "names"     "row.names" "class"    
+| structure(list(a = 2:6, b = c("b", "c", "d", "e", "f"), f = structure(c(2L, 
+| NA, 1L, 3L, 2L), levels = c("u", "v", "w"), class = "factor"), 
+|     o = structure(c(1L, 2L, 3L, 1L, 2L), levels = c("1", "2", 
+|     "3"), class = c("ordered", "factor")), d = structure(c(19781, 
+|     19782, 19783, 19784, 19785), class = "Date"), t = structure(c(1711845000, 
+|     1711848600, 1711852200, 1711855800, 1711859400), class = c("POSIXct", 
+|     "POSIXt"), tzone = "Europe/Berlin"), u = structure(2:6, class = c("POSIXct", 
+|     "POSIXt")), l = c(NA, TRUE, NA, TRUE, NA), z = c(NA, NaN, 
+|     Inf, -0, 2)), row.names = 2:6, class = "data.frame")
+| [1] 5
+| $a
+| NULL
+| 
+| $b
+| NULL
+| 
+| $f
+| [1] "levels" "class" 
+| 
+| $o
+| [1] "levels" "class" 
+| 
+| $d
+| [1] "class"
+| 
+| $t
+| [1] "class" "tzone"
+| 
+| $u
+| [1] "class"
+| 
+| $l
+| NULL
+| 
+| $z
+| NULL
+| 
+| --- D 12 F 
+| [1] "names"     "row.names" "class"    
+| structure(list(a = 2:6, b = c("b", "c", "d", "e", "f"), f = structure(c(2L, 
+| NA, 1L, 3L, 2L), levels = c("u", "v", "w"), class = "factor"), 
+|     o = structure(c(1L, 2L, 3L, 1L, 2L), levels = c("1", "2", 
+|     "3"), class = c("ordered", "factor")), d = structure(c(19781, 
+|     19782, 19783, 19784, 19785), class = "Date"), t = structure(c(1711845000, 
+|     1711848600, 1711852200, 1711855800, 1711859400), class = c("POSIXct", 
+|     "POSIXt"), tzone = "Europe/Berlin"), u = structure(2:6, class = c("POSIXct", 
+|     "POSIXt")), l = c(NA, TRUE, NA, TRUE, NA), z = c(NA, NaN, 
+|     Inf, -0, 2)), row.names = 2:6, class = "data.frame")
+| [1] 5
+| $a
+| NULL
+| 
+| $b
+| NULL
+| 
+| $f
+| [1] "levels" "class" 
+| 
+| $o
+| [1] "levels" "class" 
+| 
+| $d
+| [1] "class"
+| 
+| $t
+| [1] "class" "tzone"
+| 
+| $u
+| [1] "class"
+| 
+| $l
+| NULL
+| 
+| $z
+| NULL
+| 
+| --- D 13 
+| [1] "names"     "row.names" "class"    
+| structure(list(a = NA_integer_, b = NA_character_, f = structure(NA_integer_, levels = c("u", 
+| "v", "w"), class = "factor"), o = structure(NA_integer_, levels = c("1", 
+| "2", "3"), class = c("ordered", "factor")), d = structure(NA_real_, class = "Date"), 
+|     t = structure(NA_real_, class = c("POSIXct", "POSIXt"), tzone = "Europe/Berlin"), 
+|     u = structure(NA_integer_, class = c("POSIXct", "POSIXt")), 
+|     l = NA, z = NA_real_), row.names = "NA", class = "data.frame")
+| [1] 1
+| $a
+| NULL
+| 
+| $b
+| NULL
+| 
+| $f
+| [1] "levels" "class" 
+| 
+| $o
+| [1] "levels" "class" 
+| 
+| $d
+| [1] "class"
+| 
+| $t
+| [1] "class" "tzone"
+| 
+| $u
+| [1] "class"
+| 
+| $l
+| NULL
+| 
+| $z
+| NULL
+| 
+| --- D 13 F 
+| [1] "names"     "row.names" "class"    
+| structure(list(a = NA_integer_, b = NA_character_, f = structure(NA_integer_, levels = c("u", 
+| "v", "w"), class = "factor"), o = structure(NA_integer_, levels = c("1", 
+| "2", "3"), class = c("ordered", "factor")), d = structure(NA_real_, class = "Date"), 
+|     t = structure(NA_real_, class = c("POSIXct", "POSIXt"), tzone = "Europe/Berlin"), 
+|     u = structure(NA_integer_, class = c("POSIXct", "POSIXt")), 
+|     l = NA, z = NA_real_), row.names = "NA", class = "data.frame")
+| [1] 1
+| $a
+| NULL
+| 
+| $b
+| NULL
+| 
+| $f
+| [1] "levels" "class" 
+| 
+| $o
+| [1] "levels" "class" 
+| 
+| $d
+| [1] "class"
+| 
+| $t
+| [1] "class" "tzone"
+| 
+| $u
+| [1] "class"
+| 
+| $l
+| NULL
+| 
+| $z
+| NULL
+| 
+| --- D 14 
+| [1] "names"     "row.names" "class"    
+| structure(list(a = 1L, b = "a", f = structure(1L, levels = c("u", 
+| "v", "w"), class = "factor"), o = structure(3L, levels = c("1", 
+| "2", "3"), class = c("ordered", "factor")), d = structure(19780, class = "Date"), 
+|     t = structure(1711841400, class = c("POSIXct", "POSIXt"), tzone = "Europe/Berlin"), 
+|     u = structure(1L, class = c("POSIXct", "POSIXt")), l = TRUE, 
+|     z = 1.5), row.names = 1L, class = "data.frame")
+| [1] 1
+| $a
+| NULL
+| 
+| $b
+| NULL
+| 
+| $f
+| [1] "levels" "class" 
+| 
+| $o
+| [1] "levels" "class" 
+| 
+| $d
+| [1] "class"
+| 
+| $t
+| [1] "class" "tzone"
+| 
+| $u
+| [1] "class"
+| 
+| $l
+| NULL
+| 
+| $z
+| NULL
+| 
+| --- D 14 F 
+| [1] "names"     "row.names" "class"    
+| structure(list(a = 1L, b = "a", f = structure(1L, levels = c("u", 
+| "v", "w"), class = "factor"), o = structure(3L, levels = c("1", 
+| "2", "3"), class = c("ordered", "factor")), d = structure(19780, class = "Date"), 
+|     t = structure(1711841400, class = c("POSIXct", "POSIXt"), tzone = "Europe/Berlin"), 
+|     u = structure(1L, class = c("POSIXct", "POSIXt")), l = TRUE, 
+|     z = 1.5), row.names = 1L, class = "data.frame")
+| [1] 1
+| $a
+| NULL
+| 
+| $b
+| NULL
+| 
+| $f
+| [1] "levels" "class" 
+| 
+| $o
+| [1] "levels" "class" 
+| 
+| $d
+| [1] "class"
+| 
+| $t
+| [1] "class" "tzone"
+| 
+| $u
+| [1] "class"
+| 
+| $l
+| NULL
+| 
+| $z
+| NULL
+| 
+| --- D 15 
+| [1] "names"     "row.names" "class"    
+| structure(list(a = c(1L, NA, 4L, 5L, 6L), b = c("a", NA, "d", 
+| "e", "f"), f = structure(c(1L, NA, 1L, 3L, 2L), levels = c("u", 
+| "v", "w"), class = "factor"), o = structure(c(3L, NA, 3L, 1L, 
+| 2L), levels = c("1", "2", "3"), class = c("ordered", "factor"
+| )), d = structure(c(19780, NA, 19783, 19784, 19785), class = "Date"), 
+|     t = structure(c(1711841400, NA, 1711852200, 1711855800, 1711859400
+|     ), class = c("POSIXct", "POSIXt"), tzone = "Europe/Berlin"), 
+|     u = structure(c(1L, NA, 4L, 5L, 6L), class = c("POSIXct", 
+|     "POSIXt")), l = c(TRUE, NA, NA, TRUE, NA), z = c(1.5, NA, 
+|     Inf, -0, 2)), row.names = c("1", "NA", "4", "5", "6"), class = "data.frame")
+| [1] 5
+| $a
+| NULL
+| 
+| $b
+| NULL
+| 
+| $f
+| [1] "levels" "class" 
+| 
+| $o
+| [1] "levels" "class" 
+| 
+| $d
+| [1] "class"
+| 
+| $t
+| [1] "class" "tzone"
+| 
+| $u
+| [1] "class"
+| 
+| $l
+| NULL
+| 
+| $z
+| NULL
+| 
+| --- D 15 F 
+| [1] "names"     "row.names" "class"    
+| structure(list(a = c(1L, NA, 4L, 5L, 6L), b = c("a", NA, "d", 
+| "e", "f"), f = structure(c(1L, NA, 1L, 3L, 2L), levels = c("u", 
+| "v", "w"), class = "factor"), o = structure(c(3L, NA, 3L, 1L, 
+| 2L), levels = c("1", "2", "3"), class = c("ordered", "factor"
+| )), d = structure(c(19780, NA, 19783, 19784, 19785), class = "Date"), 
+|     t = structure(c(1711841400, NA, 1711852200, 1711855800, 1711859400
+|     ), class = c("POSIXct", "POSIXt"), tzone = "Europe/Berlin"), 
+|     u = structure(c(1L, NA, 4L, 5L, 6L), class = c("POSIXct", 
+|     "POSIXt")), l = c(TRUE, NA, NA, TRUE, NA), z = c(1.5, NA, 
+|     Inf, -0, 2)), row.names = c("1", "NA", "4", "5", "6"), class = "data.frame")
+| [1] 5
+| $a
+| NULL
+| 
+| $b
+| NULL
+| 
+| $f
+| [1] "levels" "class" 
+| 
+| $o
+| [1] "levels" "class" 
+| 
+| $d
+| [1] "class"
+| 
+| $t
+| [1] "class" "tzone"
+| 
+| $u
+| [1] "class"
+| 
+| $l
+| NULL
+| 
+| $z
+| NULL
+| 
+| --- D 16 
+| [1] "names"     "row.names" "class"    
+| structure(list(a = c(2L, NA), b = c("b", NA), f = structure(c(2L, 
+| NA), levels = c("u", "v", "w"), class = "factor"), o = structure(c(1L, 
+| NA), levels = c("1", "2", "3"), class = c("ordered", "factor"
+| )), d = structure(c(19781, NA), class = "Date"), t = structure(c(1711845000, 
+| NA), class = c("POSIXct", "POSIXt"), tzone = "Europe/Berlin"), 
+|     u = structure(c(2L, NA), class = c("POSIXct", "POSIXt")), 
+|     l = c(NA, NA), z = c(NA_real_, NA_real_)), row.names = c("2", 
+| "NA"), class = "data.frame")
+| [1] 2
+| $a
+| NULL
+| 
+| $b
+| NULL
+| 
+| $f
+| [1] "levels" "class" 
+| 
+| $o
+| [1] "levels" "class" 
+| 
+| $d
+| [1] "class"
+| 
+| $t
+| [1] "class" "tzone"
+| 
+| $u
+| [1] "class"
+| 
+| $l
+| NULL
+| 
+| $z
+| NULL
+| 
+| --- D 16 F 
+| [1] "names"     "row.names" "class"    
+| structure(list(a = c(2L, NA), b = c("b", NA), f = structure(c(2L, 
+| NA), levels = c("u", "v", "w"), class = "factor"), o = structure(c(1L, 
+| NA), levels = c("1", "2", "3"), class = c("ordered", "factor"
+| )), d = structure(c(19781, NA), class = "Date"), t = structure(c(1711845000, 
+| NA), class = c("POSIXct", "POSIXt"), tzone = "Europe/Berlin"), 
+|     u = structure(c(2L, NA), class = c("POSIXct", "POSIXt")), 
+|     l = c(NA, NA), z = c(NA_real_, NA_real_)), row.names = c("2", 
+| "NA"), class = "data.frame")
+| [1] 2
+| $a
+| NULL
+| 
+| $b
+| NULL
+| 
+| $f
+| [1] "levels" "class" 
+| 
+| $o
+| [1] "levels" "class" 
+| 
+| $d
+| [1] "class"
+| 
+| $t
+| [1] "class" "tzone"
+| 
+| $u
+| [1] "class"
+| 
+| $l
+| NULL
+| 
+| $z
+| NULL
+| 
+| --- D 17 
+| [1] "names"     "row.names" "class"    
+| structure(list(a = c(NA_integer_, NA_integer_), b = c(NA_character_, 
+| NA_character_), f = structure(c(NA_integer_, NA_integer_), levels = c("u", 
+| "v", "w"), class = "factor"), o = structure(c(NA_integer_, NA_integer_
+| ), levels = c("1", "2", "3"), class = c("ordered", "factor")), 
+|     d = structure(c(NA_real_, NA_real_), class = "Date"), t = structure(c(NA_real_, 
+|     NA_real_), class = c("POSIXct", "POSIXt"), tzone = "Europe/Berlin"), 
+|     u = structure(c(NA_integer_, NA_integer_), class = c("POSIXct", 
+|     "POSIXt")), l = c(NA, NA), z = c(NA_real_, NA_real_)), row.names = c("NA", 
+| "NA.1"), class = "data.frame")
+| [1] 2
+| $a
+| NULL
+| 
+| $b
+| NULL
+| 
+| $f
+| [1] "levels" "class" 
+| 
+| $o
+| [1] "levels" "class" 
+| 
+| $d
+| [1] "class"
+| 
+| $t
+| [1] "class" "tzone"
+| 
+| $u
+| [1] "class"
+| 
+| $l
+| NULL
+| 
+| $z
+| NULL
+| 
+| --- D 17 F 
+| [1] "names"     "row.names" "class"    
+| structure(list(a = c(NA_integer_, NA_integer_), b = c(NA_character_, 
+| NA_character_), f = structure(c(NA_integer_, NA_integer_), levels = c("u", 
+| "v", "w"), class = "factor"), o = structure(c(NA_integer_, NA_integer_
+| ), levels = c("1", "2", "3"), class = c("ordered", "factor")), 
+|     d = structure(c(NA_real_, NA_real_), class = "Date"), t = structure(c(NA_real_, 
+|     NA_real_), class = c("POSIXct", "POSIXt"), tzone = "Europe/Berlin"), 
+|     u = structure(c(NA_integer_, NA_integer_), class = c("POSIXct", 
+|     "POSIXt")), l = c(NA, NA), z = c(NA_real_, NA_real_)), row.names = c("NA", 
+| "NA.1"), class = "data.frame")
+| [1] 2
+| $a
+| NULL
+| 
+| $b
+| NULL
+| 
+| $f
+| [1] "levels" "class" 
+| 
+| $o
+| [1] "levels" "class" 
+| 
+| $d
+| [1] "class"
+| 
+| $t
+| [1] "class" "tzone"
+| 
+| $u
+| [1] "class"
+| 
+| $l
+| NULL
+| 
+| $z
+| NULL
+| 
+| --- D 18 
+| [1] "names"     "row.names" "class"    
+| structure(list(a = integer(0), b = character(0), f = structure(integer(0), levels = c("u", 
+| "v", "w"), class = "factor"), o = structure(integer(0), levels = c("1", 
+| "2", "3"), class = c("ordered", "factor")), d = structure(numeric(0), class = "Date"), 
+|     t = structure(numeric(0), class = c("POSIXct", "POSIXt"), tzone = "Europe/Berlin"), 
+|     u = structure(integer(0), class = c("POSIXct", "POSIXt")), 
+|     l = logical(0), z = numeric(0)), row.names = integer(0), class = "data.frame")
+| [1] 0
+| $a
+| NULL
+| 
+| $b
+| NULL
+| 
+| $f
+| [1] "levels" "class" 
+| 
+| $o
+| [1] "levels" "class" 
+| 
+| $d
+| [1] "class"
+| 
+| $t
+| [1] "class" "tzone"
+| 
+| $u
+| [1] "class"
+| 
+| $l
+| NULL
+| 
+| $z
+| NULL
+| 
+| --- D 18 F 
+| [1] "names"     "row.names" "class"    
+| structure(list(a = integer(0), b = character(0), f = structure(integer(0), levels = c("u", 
+| "v", "w"), class = "factor"), o = structure(integer(0), levels = c("1", 
+| "2", "3"), class = c("ordered", "factor")), d = structure(numeric(0), class = "Date"), 
+|     t = structure(numeric(0), class = c("POSIXct", "POSIXt"), tzone = "Europe/Berlin"), 
+|     u = structure(integer(0), class = c("POSIXct", "POSIXt")), 
+|     l = logical(0), z = numeric(0)), row.names = integer(0), class = "data.frame")
+| [1] 0
+| $a
+| NULL
+| 
+| $b
+| NULL
+| 
+| $f
+| [1] "levels" "class" 
+| 
+| $o
+| [1] "levels" "class" 
+| 
+| $d
+| [1] "class"
+| 
+| $t
+| [1] "class" "tzone"
+| 
+| $u
+| [1] "class"
+| 
+| $l
+| NULL
+| 
+| $z
+| NULL
+| 
+| --- D 19 
+| [1] "names"     "row.names" "class"    
+| structure(list(a = 1:2, b = c("a", "b"), f = structure(1:2, levels = c("u", 
+| "v", "w"), class = "factor"), o = structure(c(3L, 1L), levels = c("1", 
+| "2", "3"), class = c("ordered", "factor")), d = structure(c(19780, 
+| 19781), class = "Date"), t = structure(c(1711841400, 1711845000
+| ), class = c("POSIXct", "POSIXt"), tzone = "Europe/Berlin"), 
+|     u = structure(1:2, class = c("POSIXct", "POSIXt")), l = c(TRUE, 
+|     NA), z = c(1.5, NA)), row.names = 1:2, class = "data.frame")
+| [1] 2
+| $a
+| NULL
+| 
+| $b
+| NULL
+| 
+| $f
+| [1] "levels" "class" 
+| 
+| $o
+| [1] "levels" "class" 
+| 
+| $d
+| [1] "class"
+| 
+| $t
+| [1] "class" "tzone"
+| 
+| $u
+| [1] "class"
+| 
+| $l
+| NULL
+| 
+| $z
+| NULL
+| 
+| --- D 19 F 
+| [1] "names"     "row.names" "class"    
+| structure(list(a = 1:2, b = c("a", "b"), f = structure(1:2, levels = c("u", 
+| "v", "w"), class = "factor"), o = structure(c(3L, 1L), levels = c("1", 
+| "2", "3"), class = c("ordered", "factor")), d = structure(c(19780, 
+| 19781), class = "Date"), t = structure(c(1711841400, 1711845000
+| ), class = c("POSIXct", "POSIXt"), tzone = "Europe/Berlin"), 
+|     u = structure(1:2, class = c("POSIXct", "POSIXt")), l = c(TRUE, 
+|     NA), z = c(1.5, NA)), row.names = 1:2, class = "data.frame")
+| [1] 2
+| $a
+| NULL
+| 
+| $b
+| NULL
+| 
+| $f
+| [1] "levels" "class" 
+| 
+| $o
+| [1] "levels" "class" 
+| 
+| $d
+| [1] "class"
+| 
+| $t
+| [1] "class" "tzone"
+| 
+| $u
+| [1] "class"
+| 
+| $l
+| NULL
+| 
+| $z
+| NULL
+| 
+| --- D 20 
+| [1] "names"     "row.names" "class"    
+| structure(list(a = 2:1, b = c("b", "a"), f = structure(2:1, levels = c("u", 
+| "v", "w"), class = "factor"), o = structure(c(1L, 3L), levels = c("1", 
+| "2", "3"), class = c("ordered", "factor")), d = structure(c(19781, 
+| 19780), class = "Date"), t = structure(c(1711845000, 1711841400
+| ), class = c("POSIXct", "POSIXt"), tzone = "Europe/Berlin"), 
+|     u = structure(2:1, class = c("POSIXct", "POSIXt")), l = c(NA, 
+|     TRUE), z = c(NA, 1.5)), row.names = 2:1, class = "data.frame")
+| [1] 2
+| $a
+| NULL
+| 
+| $b
+| NULL
+| 
+| $f
+| [1] "levels" "class" 
+| 
+| $o
+| [1] "levels" "class" 
+| 
+| $d
+| [1] "class"
+| 
+| $t
+| [1] "class" "tzone"
+| 
+| $u
+| [1] "class"
+| 
+| $l
+| NULL
+| 
+| $z
+| NULL
+| 
+| --- D 20 F 
+| [1] "names"     "row.names" "class"    
+| structure(list(a = 2:1, b = c("b", "a"), f = structure(2:1, levels = c("u", 
+| "v", "w"), class = "factor"), o = structure(c(1L, 3L), levels = c("1", 
+| "2", "3"), class = c("ordered", "factor")), d = structure(c(19781, 
+| 19780), class = "Date"), t = structure(c(1711845000, 1711841400
+| ), class = c("POSIXct", "POSIXt"), tzone = "Europe/Berlin"), 
+|     u = structure(2:1, class = c("POSIXct", "POSIXt")), l = c(NA, 
+|     TRUE), z = c(NA, 1.5)), row.names = 2:1, class = "data.frame")
+| [1] 2
+| $a
+| NULL
+| 
+| $b
+| NULL
+| 
+| $f
+| [1] "levels" "class" 
+| 
+| $o
+| [1] "levels" "class" 
+| 
+| $d
+| [1] "class"
+| 
+| $t
+| [1] "class" "tzone"
+| 
+| $u
+| [1] "class"
+| 
+| $l
+| NULL
+| 
+| $z
+| NULL
+| 
+| --- S 1 
+| [1] "names"     "row.names" "class"    
+| structure(list(a = 1:6, b = c("a", "b", "c", "d", "e", "f"), 
+|     f = structure(c(1L, 2L, NA, 1L, 3L, 2L), levels = c("u", 
+|     "v", "w"), class = "factor"), o = structure(c(3L, 1L, 2L, 
+|     3L, 1L, 2L), levels = c("1", "2", "3"), class = c("ordered", 
+|     "factor")), d = structure(c(19780, 19781, 19782, 19783, 19784, 
+|     19785), class = "Date"), t = structure(c(1711841400, 1711845000, 
+|     1711848600, 1711852200, 1711855800, 1711859400), class = c("POSIXct", 
+|     "POSIXt"), tzone = "Europe/Berlin"), u = structure(1:6, class = c("POSIXct", 
+|     "POSIXt")), l = c(TRUE, NA, TRUE, NA, TRUE, NA), z = c(1.5, 
+|     NA, NaN, Inf, -0, 2)), row.names = c("r6", "r5", "r4", "r3", 
+| "r2", "r1"), class = "data.frame")
+| [1] 6
+| $a
+| NULL
+| 
+| $b
+| NULL
+| 
+| $f
+| [1] "levels" "class" 
+| 
+| $o
+| [1] "levels" "class" 
+| 
+| $d
+| [1] "class"
+| 
+| $t
+| [1] "class" "tzone"
+| 
+| $u
+| [1] "class"
+| 
+| $l
+| NULL
+| 
+| $z
+| NULL
+| 
+| --- S 1 F 
+| [1] "names"     "row.names" "class"    
+| structure(list(a = 1:6, b = c("a", "b", "c", "d", "e", "f"), 
+|     f = structure(c(1L, 2L, NA, 1L, 3L, 2L), levels = c("u", 
+|     "v", "w"), class = "factor"), o = structure(c(3L, 1L, 2L, 
+|     3L, 1L, 2L), levels = c("1", "2", "3"), class = c("ordered", 
+|     "factor")), d = structure(c(19780, 19781, 19782, 19783, 19784, 
+|     19785), class = "Date"), t = structure(c(1711841400, 1711845000, 
+|     1711848600, 1711852200, 1711855800, 1711859400), class = c("POSIXct", 
+|     "POSIXt"), tzone = "Europe/Berlin"), u = structure(1:6, class = c("POSIXct", 
+|     "POSIXt")), l = c(TRUE, NA, TRUE, NA, TRUE, NA), z = c(1.5, 
+|     NA, NaN, Inf, -0, 2)), row.names = c("r6", "r5", "r4", "r3", 
+| "r2", "r1"), class = "data.frame")
+| [1] 6
+| $a
+| NULL
+| 
+| $b
+| NULL
+| 
+| $f
+| [1] "levels" "class" 
+| 
+| $o
+| [1] "levels" "class" 
+| 
+| $d
+| [1] "class"
+| 
+| $t
+| [1] "class" "tzone"
+| 
+| $u
+| [1] "class"
+| 
+| $l
+| NULL
+| 
+| $z
+| NULL
+| 
+| --- S 2 
+| [1] "names"     "row.names" "class"    
+| structure(list(a = 6:1, b = c("f", "e", "d", "c", "b", "a"), 
+|     f = structure(c(2L, 3L, 1L, NA, 2L, 1L), levels = c("u", 
+|     "v", "w"), class = "factor"), o = structure(c(2L, 1L, 3L, 
+|     2L, 1L, 3L), levels = c("1", "2", "3"), class = c("ordered", 
+|     "factor")), d = structure(c(19785, 19784, 19783, 19782, 19781, 
+|     19780), class = "Date"), t = structure(c(1711859400, 1711855800, 
+|     1711852200, 1711848600, 1711845000, 1711841400), class = c("POSIXct", 
+|     "POSIXt"), tzone = "Europe/Berlin"), u = structure(6:1, class = c("POSIXct", 
+|     "POSIXt")), l = c(NA, TRUE, NA, TRUE, NA, TRUE), z = c(2, 
+|     -0, Inf, NaN, NA, 1.5)), row.names = c("r1", "r2", "r3", 
+| "r4", "r5", "r6"), class = "data.frame")
+| [1] 6
+| $a
+| NULL
+| 
+| $b
+| NULL
+| 
+| $f
+| [1] "levels" "class" 
+| 
+| $o
+| [1] "levels" "class" 
+| 
+| $d
+| [1] "class"
+| 
+| $t
+| [1] "class" "tzone"
+| 
+| $u
+| [1] "class"
+| 
+| $l
+| NULL
+| 
+| $z
+| NULL
+| 
+| --- S 2 F 
+| [1] "names"     "row.names" "class"    
+| structure(list(a = 6:1, b = c("f", "e", "d", "c", "b", "a"), 
+|     f = structure(c(2L, 3L, 1L, NA, 2L, 1L), levels = c("u", 
+|     "v", "w"), class = "factor"), o = structure(c(2L, 1L, 3L, 
+|     2L, 1L, 3L), levels = c("1", "2", "3"), class = c("ordered", 
+|     "factor")), d = structure(c(19785, 19784, 19783, 19782, 19781, 
+|     19780), class = "Date"), t = structure(c(1711859400, 1711855800, 
+|     1711852200, 1711848600, 1711845000, 1711841400), class = c("POSIXct", 
+|     "POSIXt"), tzone = "Europe/Berlin"), u = structure(6:1, class = c("POSIXct", 
+|     "POSIXt")), l = c(NA, TRUE, NA, TRUE, NA, TRUE), z = c(2, 
+|     -0, Inf, NaN, NA, 1.5)), row.names = c("r1", "r2", "r3", 
+| "r4", "r5", "r6"), class = "data.frame")
+| [1] 6
+| $a
+| NULL
+| 
+| $b
+| NULL
+| 
+| $f
+| [1] "levels" "class" 
+| 
+| $o
+| [1] "levels" "class" 
+| 
+| $d
+| [1] "class"
+| 
+| $t
+| [1] "class" "tzone"
+| 
+| $u
+| [1] "class"
+| 
+| $l
+| NULL
+| 
+| $z
+| NULL
+| 
+| --- S 3 
+| [1] "names"     "row.names" "class"    
+| structure(list(a = c(2L, 5L), b = c("b", "e"), f = structure(2:3, levels = c("u", 
+| "v", "w"), class = "factor"), o = structure(c(1L, 1L), levels = c("1", 
+| "2", "3"), class = c("ordered", "factor")), d = structure(c(19781, 
+| 19784), class = "Date"), t = structure(c(1711845000, 1711855800
+| ), class = c("POSIXct", "POSIXt"), tzone = "Europe/Berlin"), 
+|     u = structure(c(2L, 5L), class = c("POSIXct", "POSIXt")), 
+|     l = c(NA, TRUE), z = c(NA, -0)), row.names = c("r5", "r2"
+| ), class = "data.frame")
+| [1] 2
+| $a
+| NULL
+| 
+| $b
+| NULL
+| 
+| $f
+| [1] "levels" "class" 
+| 
+| $o
+| [1] "levels" "class" 
+| 
+| $d
+| [1] "class"
+| 
+| $t
+| [1] "class" "tzone"
+| 
+| $u
+| [1] "class"
+| 
+| $l
+| NULL
+| 
+| $z
+| NULL
+| 
+| --- S 3 F 
+| [1] "names"     "row.names" "class"    
+| structure(list(a = c(2L, 5L), b = c("b", "e"), f = structure(2:3, levels = c("u", 
+| "v", "w"), class = "factor"), o = structure(c(1L, 1L), levels = c("1", 
+| "2", "3"), class = c("ordered", "factor")), d = structure(c(19781, 
+| 19784), class = "Date"), t = structure(c(1711845000, 1711855800
+| ), class = c("POSIXct", "POSIXt"), tzone = "Europe/Berlin"), 
+|     u = structure(c(2L, 5L), class = c("POSIXct", "POSIXt")), 
+|     l = c(NA, TRUE), z = c(NA, -0)), row.names = c("r5", "r2"
+| ), class = "data.frame")
+| [1] 2
+| $a
+| NULL
+| 
+| $b
+| NULL
+| 
+| $f
+| [1] "levels" "class" 
+| 
+| $o
+| [1] "levels" "class" 
+| 
+| $d
+| [1] "class"
+| 
+| $t
+| [1] "class" "tzone"
+| 
+| $u
+| [1] "class"
+| 
+| $l
+| NULL
+| 
+| $z
+| NULL
+| 
+| --- S 4 
+| [1] "names"     "row.names" "class"    
+| structure(list(a = 3L, b = "c", f = structure(NA_integer_, levels = c("u", 
+| "v", "w"), class = "factor"), o = structure(2L, levels = c("1", 
+| "2", "3"), class = c("ordered", "factor")), d = structure(19782, class = "Date"), 
+|     t = structure(1711848600, class = c("POSIXct", "POSIXt"), tzone = "Europe/Berlin"), 
+|     u = structure(3L, class = c("POSIXct", "POSIXt")), l = TRUE, 
+|     z = NaN), row.names = "r4", class = "data.frame")
+| [1] 1
+| $a
+| NULL
+| 
+| $b
+| NULL
+| 
+| $f
+| [1] "levels" "class" 
+| 
+| $o
+| [1] "levels" "class" 
+| 
+| $d
+| [1] "class"
+| 
+| $t
+| [1] "class" "tzone"
+| 
+| $u
+| [1] "class"
+| 
+| $l
+| NULL
+| 
+| $z
+| NULL
+| 
+| --- S 4 F 
+| [1] "names"     "row.names" "class"    
+| structure(list(a = 3L, b = "c", f = structure(NA_integer_, levels = c("u", 
+| "v", "w"), class = "factor"), o = structure(2L, levels = c("1", 
+| "2", "3"), class = c("ordered", "factor")), d = structure(19782, class = "Date"), 
+|     t = structure(1711848600, class = c("POSIXct", "POSIXt"), tzone = "Europe/Berlin"), 
+|     u = structure(3L, class = c("POSIXct", "POSIXt")), l = TRUE, 
+|     z = NaN), row.names = "r4", class = "data.frame")
+| [1] 1
+| $a
+| NULL
+| 
+| $b
+| NULL
+| 
+| $f
+| [1] "levels" "class" 
+| 
+| $o
+| [1] "levels" "class" 
+| 
+| $d
+| [1] "class"
+| 
+| $t
+| [1] "class" "tzone"
+| 
+| $u
+| [1] "class"
+| 
+| $l
+| NULL
+| 
+| $z
+| NULL
+| 
+| --- S 5 
+| [1] "names"     "row.names" "class"    
+| structure(list(a = integer(0), b = character(0), f = structure(integer(0), levels = c("u", 
+| "v", "w"), class = "factor"), o = structure(integer(0), levels = c("1", 
+| "2", "3"), class = c("ordered", "factor")), d = structure(numeric(0), class = "Date"), 
+|     t = structure(numeric(0), class = c("POSIXct", "POSIXt"), tzone = "Europe/Berlin"), 
+|     u = structure(integer(0), class = c("POSIXct", "POSIXt")), 
+|     l = logical(0), z = numeric(0)), row.names = character(0), class = "data.frame")
+| [1] 0
+| $a
+| NULL
+| 
+| $b
+| NULL
+| 
+| $f
+| [1] "levels" "class" 
+| 
+| $o
+| [1] "levels" "class" 
+| 
+| $d
+| [1] "class"
+| 
+| $t
+| [1] "class" "tzone"
+| 
+| $u
+| [1] "class"
+| 
+| $l
+| NULL
+| 
+| $z
+| NULL
+| 
+| --- S 5 F 
+| [1] "names"     "row.names" "class"    
+| structure(list(a = integer(0), b = character(0), f = structure(integer(0), levels = c("u", 
+| "v", "w"), class = "factor"), o = structure(integer(0), levels = c("1", 
+| "2", "3"), class = c("ordered", "factor")), d = structure(numeric(0), class = "Date"), 
+|     t = structure(numeric(0), class = c("POSIXct", "POSIXt"), tzone = "Europe/Berlin"), 
+|     u = structure(integer(0), class = c("POSIXct", "POSIXt")), 
+|     l = logical(0), z = numeric(0)), row.names = character(0), class = "data.frame")
+| [1] 0
+| $a
+| NULL
+| 
+| $b
+| NULL
+| 
+| $f
+| [1] "levels" "class" 
+| 
+| $o
+| [1] "levels" "class" 
+| 
+| $d
+| [1] "class"
+| 
+| $t
+| [1] "class" "tzone"
+| 
+| $u
+| [1] "class"
+| 
+| $l
+| NULL
+| 
+| $z
+| NULL
+| 
+| --- S 6 
+| [1] "names"     "row.names" "class"    
+| structure(list(a = c(1L, 3L, 5L), b = c("a", "c", "e"), f = structure(c(1L, 
+| NA, 3L), levels = c("u", "v", "w"), class = "factor"), o = structure(3:1, levels = c("1", 
+| "2", "3"), class = c("ordered", "factor")), d = structure(c(19780, 
+| 19782, 19784), class = "Date"), t = structure(c(1711841400, 1711848600, 
+| 1711855800), class = c("POSIXct", "POSIXt"), tzone = "Europe/Berlin"), 
+|     u = structure(c(1L, 3L, 5L), class = c("POSIXct", "POSIXt"
+|     )), l = c(TRUE, TRUE, TRUE), z = c(1.5, NaN, -0)), row.names = c("r6", 
+| "r4", "r2"), class = "data.frame")
+| [1] 3
+| $a
+| NULL
+| 
+| $b
+| NULL
+| 
+| $f
+| [1] "levels" "class" 
+| 
+| $o
+| [1] "levels" "class" 
+| 
+| $d
+| [1] "class"
+| 
+| $t
+| [1] "class" "tzone"
+| 
+| $u
+| [1] "class"
+| 
+| $l
+| NULL
+| 
+| $z
+| NULL
+| 
+| --- S 6 F 
+| [1] "names"     "row.names" "class"    
+| structure(list(a = c(1L, 3L, 5L), b = c("a", "c", "e"), f = structure(c(1L, 
+| NA, 3L), levels = c("u", "v", "w"), class = "factor"), o = structure(3:1, levels = c("1", 
+| "2", "3"), class = c("ordered", "factor")), d = structure(c(19780, 
+| 19782, 19784), class = "Date"), t = structure(c(1711841400, 1711848600, 
+| 1711855800), class = c("POSIXct", "POSIXt"), tzone = "Europe/Berlin"), 
+|     u = structure(c(1L, 3L, 5L), class = c("POSIXct", "POSIXt"
+|     )), l = c(TRUE, TRUE, TRUE), z = c(1.5, NaN, -0)), row.names = c("r6", 
+| "r4", "r2"), class = "data.frame")
+| [1] 3
+| $a
+| NULL
+| 
+| $b
+| NULL
+| 
+| $f
+| [1] "levels" "class" 
+| 
+| $o
+| [1] "levels" "class" 
+| 
+| $d
+| [1] "class"
+| 
+| $t
+| [1] "class" "tzone"
+| 
+| $u
+| [1] "class"
+| 
+| $l
+| NULL
+| 
+| $z
+| NULL
+| 
+| --- S 7 
+| [1] "names"     "row.names" "class"    
+| structure(list(a = c(1L, 3L, 4L, 6L), b = c("a", "c", "d", "f"
+| ), f = structure(c(1L, NA, 1L, 2L), levels = c("u", "v", "w"), class = "factor"), 
+|     o = structure(c(3L, 2L, 3L, 2L), levels = c("1", "2", "3"
+|     ), class = c("ordered", "factor")), d = structure(c(19780, 
+|     19782, 19783, 19785), class = "Date"), t = structure(c(1711841400, 
+|     1711848600, 1711852200, 1711859400), class = c("POSIXct", 
+|     "POSIXt"), tzone = "Europe/Berlin"), u = structure(c(1L, 
+|     3L, 4L, 6L), class = c("POSIXct", "POSIXt")), l = c(TRUE, 
+|     TRUE, NA, NA), z = c(1.5, NaN, Inf, 2)), row.names = c("r6", 
+| "r4", "r3", "r1"), class = "data.frame")
+| [1] 4
+| $a
+| NULL
+| 
+| $b
+| NULL
+| 
+| $f
+| [1] "levels" "class" 
+| 
+| $o
+| [1] "levels" "class" 
+| 
+| $d
+| [1] "class"
+| 
+| $t
+| [1] "class" "tzone"
+| 
+| $u
+| [1] "class"
+| 
+| $l
+| NULL
+| 
+| $z
+| NULL
+| 
+| --- S 7 F 
+| [1] "names"     "row.names" "class"    
+| structure(list(a = c(1L, 3L, 4L, 6L), b = c("a", "c", "d", "f"
+| ), f = structure(c(1L, NA, 1L, 2L), levels = c("u", "v", "w"), class = "factor"), 
+|     o = structure(c(3L, 2L, 3L, 2L), levels = c("1", "2", "3"
+|     ), class = c("ordered", "factor")), d = structure(c(19780, 
+|     19782, 19783, 19785), class = "Date"), t = structure(c(1711841400, 
+|     1711848600, 1711852200, 1711859400), class = c("POSIXct", 
+|     "POSIXt"), tzone = "Europe/Berlin"), u = structure(c(1L, 
+|     3L, 4L, 6L), class = c("POSIXct", "POSIXt")), l = c(TRUE, 
+|     TRUE, NA, NA), z = c(1.5, NaN, Inf, 2)), row.names = c("r6", 
+| "r4", "r3", "r1"), class = "data.frame")
+| [1] 4
+| $a
+| NULL
+| 
+| $b
+| NULL
+| 
+| $f
+| [1] "levels" "class" 
+| 
+| $o
+| [1] "levels" "class" 
+| 
+| $d
+| [1] "class"
+| 
+| $t
+| [1] "class" "tzone"
+| 
+| $u
+| [1] "class"
+| 
+| $l
+| NULL
+| 
+| $z
+| NULL
+| 
+| --- S 8 
+| [1] "names"     "row.names" "class"    
+| structure(list(a = 1:6, b = c("a", "b", "c", "d", "e", "f"), 
+|     f = structure(c(1L, 2L, NA, 1L, 3L, 2L), levels = c("u", 
+|     "v", "w"), class = "factor"), o = structure(c(3L, 1L, 2L, 
+|     3L, 1L, 2L), levels = c("1", "2", "3"), class = c("ordered", 
+|     "factor")), d = structure(c(19780, 19781, 19782, 19783, 19784, 
+|     19785), class = "Date"), t = structure(c(1711841400, 1711845000, 
+|     1711848600, 1711852200, 1711855800, 1711859400), class = c("POSIXct", 
+|     "POSIXt"), tzone = "Europe/Berlin"), u = structure(1:6, class = c("POSIXct", 
+|     "POSIXt")), l = c(TRUE, NA, TRUE, NA, TRUE, NA), z = c(1.5, 
+|     NA, NaN, Inf, -0, 2)), row.names = c("r6", "r5", "r4", "r3", 
+| "r2", "r1"), class = "data.frame")
+| [1] 6
+| $a
+| NULL
+| 
+| $b
+| NULL
+| 
+| $f
+| [1] "levels" "class" 
+| 
+| $o
+| [1] "levels" "class" 
+| 
+| $d
+| [1] "class"
+| 
+| $t
+| [1] "class" "tzone"
+| 
+| $u
+| [1] "class"
+| 
+| $l
+| NULL
+| 
+| $z
+| NULL
+| 
+| --- S 8 F 
+| [1] "names"     "row.names" "class"    
+| structure(list(a = 1:6, b = c("a", "b", "c", "d", "e", "f"), 
+|     f = structure(c(1L, 2L, NA, 1L, 3L, 2L), levels = c("u", 
+|     "v", "w"), class = "factor"), o = structure(c(3L, 1L, 2L, 
+|     3L, 1L, 2L), levels = c("1", "2", "3"), class = c("ordered", 
+|     "factor")), d = structure(c(19780, 19781, 19782, 19783, 19784, 
+|     19785), class = "Date"), t = structure(c(1711841400, 1711845000, 
+|     1711848600, 1711852200, 1711855800, 1711859400), class = c("POSIXct", 
+|     "POSIXt"), tzone = "Europe/Berlin"), u = structure(1:6, class = c("POSIXct", 
+|     "POSIXt")), l = c(TRUE, NA, TRUE, NA, TRUE, NA), z = c(1.5, 
+|     NA, NaN, Inf, -0, 2)), row.names = c("r6", "r5", "r4", "r3", 
+| "r2", "r1"), class = "data.frame")
+| [1] 6
+| $a
+| NULL
+| 
+| $b
+| NULL
+| 
+| $f
+| [1] "levels" "class" 
+| 
+| $o
+| [1] "levels" "class" 
+| 
+| $d
+| [1] "class"
+| 
+| $t
+| [1] "class" "tzone"
+| 
+| $u
+| [1] "class"
+| 
+| $l
+| NULL
+| 
+| $z
+| NULL
+| 
+| --- S 9 
+| [1] "names"     "row.names" "class"    
+| structure(list(a = c(1L, 1L, 2L), b = c("a", "a", "b"), f = structure(c(1L, 
+| 1L, 2L), levels = c("u", "v", "w"), class = "factor"), o = structure(c(3L, 
+| 3L, 1L), levels = c("1", "2", "3"), class = c("ordered", "factor"
+| )), d = structure(c(19780, 19780, 19781), class = "Date"), t = structure(c(1711841400, 
+| 1711841400, 1711845000), class = c("POSIXct", "POSIXt"), tzone = "Europe/Berlin"), 
+|     u = structure(c(1L, 1L, 2L), class = c("POSIXct", "POSIXt"
+|     )), l = c(TRUE, TRUE, NA), z = c(1.5, 1.5, NA)), row.names = c("r6", 
+| "r6.1", "r5"), class = "data.frame")
+| [1] 3
+| $a
+| NULL
+| 
+| $b
+| NULL
+| 
+| $f
+| [1] "levels" "class" 
+| 
+| $o
+| [1] "levels" "class" 
+| 
+| $d
+| [1] "class"
+| 
+| $t
+| [1] "class" "tzone"
+| 
+| $u
+| [1] "class"
+| 
+| $l
+| NULL
+| 
+| $z
+| NULL
+| 
+| --- S 9 F 
+| [1] "names"     "row.names" "class"    
+| structure(list(a = c(1L, 1L, 2L), b = c("a", "a", "b"), f = structure(c(1L, 
+| 1L, 2L), levels = c("u", "v", "w"), class = "factor"), o = structure(c(3L, 
+| 3L, 1L), levels = c("1", "2", "3"), class = c("ordered", "factor"
+| )), d = structure(c(19780, 19780, 19781), class = "Date"), t = structure(c(1711841400, 
+| 1711841400, 1711845000), class = c("POSIXct", "POSIXt"), tzone = "Europe/Berlin"), 
+|     u = structure(c(1L, 1L, 2L), class = c("POSIXct", "POSIXt"
+|     )), l = c(TRUE, TRUE, NA), z = c(1.5, 1.5, NA)), row.names = c("r6", 
+| "r6.1", "r5"), class = "data.frame")
+| [1] 3
+| $a
+| NULL
+| 
+| $b
+| NULL
+| 
+| $f
+| [1] "levels" "class" 
+| 
+| $o
+| [1] "levels" "class" 
+| 
+| $d
+| [1] "class"
+| 
+| $t
+| [1] "class" "tzone"
+| 
+| $u
+| [1] "class"
+| 
+| $l
+| NULL
+| 
+| $z
+| NULL
+| 
+| --- S 10 
+| [1] "names"     "row.names" "class"    
+| structure(list(a = c(1L, NA), b = c("a", NA), f = structure(c(1L, 
+| NA), levels = c("u", "v", "w"), class = "factor"), o = structure(c(3L, 
+| NA), levels = c("1", "2", "3"), class = c("ordered", "factor"
+| )), d = structure(c(19780, NA), class = "Date"), t = structure(c(1711841400, 
+| NA), class = c("POSIXct", "POSIXt"), tzone = "Europe/Berlin"), 
+|     u = structure(c(1L, NA), class = c("POSIXct", "POSIXt")), 
+|     l = c(TRUE, NA), z = c(1.5, NA)), row.names = c("r6", "NA"
+| ), class = "data.frame")
+| [1] 2
+| $a
+| NULL
+| 
+| $b
+| NULL
+| 
+| $f
+| [1] "levels" "class" 
+| 
+| $o
+| [1] "levels" "class" 
+| 
+| $d
+| [1] "class"
+| 
+| $t
+| [1] "class" "tzone"
+| 
+| $u
+| [1] "class"
+| 
+| $l
+| NULL
+| 
+| $z
+| NULL
+| 
+| --- S 10 F 
+| [1] "names"     "row.names" "class"    
+| structure(list(a = c(1L, NA), b = c("a", NA), f = structure(c(1L, 
+| NA), levels = c("u", "v", "w"), class = "factor"), o = structure(c(3L, 
+| NA), levels = c("1", "2", "3"), class = c("ordered", "factor"
+| )), d = structure(c(19780, NA), class = "Date"), t = structure(c(1711841400, 
+| NA), class = c("POSIXct", "POSIXt"), tzone = "Europe/Berlin"), 
+|     u = structure(c(1L, NA), class = c("POSIXct", "POSIXt")), 
+|     l = c(TRUE, NA), z = c(1.5, NA)), row.names = c("r6", "NA"
+| ), class = "data.frame")
+| [1] 2
+| $a
+| NULL
+| 
+| $b
+| NULL
+| 
+| $f
+| [1] "levels" "class" 
+| 
+| $o
+| [1] "levels" "class" 
+| 
+| $d
+| [1] "class"
+| 
+| $t
+| [1] "class" "tzone"
+| 
+| $u
+| [1] "class"
+| 
+| $l
+| NULL
+| 
+| $z
+| NULL
+| 
+| --- S 11 
+| [1] "names"     "row.names" "class"    
+| structure(list(a = 1:2, b = c("a", "b"), f = structure(1:2, levels = c("u", 
+| "v", "w"), class = "factor"), o = structure(c(3L, 1L), levels = c("1", 
+| "2", "3"), class = c("ordered", "factor")), d = structure(c(19780, 
+| 19781), class = "Date"), t = structure(c(1711841400, 1711845000
+| ), class = c("POSIXct", "POSIXt"), tzone = "Europe/Berlin"), 
+|     u = structure(1:2, class = c("POSIXct", "POSIXt")), l = c(TRUE, 
+|     NA), z = c(1.5, NA)), row.names = c("r6", "r5"), class = "data.frame")
+| [1] 2
+| $a
+| NULL
+| 
+| $b
+| NULL
+| 
+| $f
+| [1] "levels" "class" 
+| 
+| $o
+| [1] "levels" "class" 
+| 
+| $d
+| [1] "class"
+| 
+| $t
+| [1] "class" "tzone"
+| 
+| $u
+| [1] "class"
+| 
+| $l
+| NULL
+| 
+| $z
+| NULL
+| 
+| --- S 11 F 
+| [1] "names"     "row.names" "class"    
+| structure(list(a = 1:2, b = c("a", "b"), f = structure(1:2, levels = c("u", 
+| "v", "w"), class = "factor"), o = structure(c(3L, 1L), levels = c("1", 
+| "2", "3"), class = c("ordered", "factor")), d = structure(c(19780, 
+| 19781), class = "Date"), t = structure(c(1711841400, 1711845000
+| ), class = c("POSIXct", "POSIXt"), tzone = "Europe/Berlin"), 
+|     u = structure(1:2, class = c("POSIXct", "POSIXt")), l = c(TRUE, 
+|     NA), z = c(1.5, NA)), row.names = c("r6", "r5"), class = "data.frame")
+| [1] 2
+| $a
+| NULL
+| 
+| $b
+| NULL
+| 
+| $f
+| [1] "levels" "class" 
+| 
+| $o
+| [1] "levels" "class" 
+| 
+| $d
+| [1] "class"
+| 
+| $t
+| [1] "class" "tzone"
+| 
+| $u
+| [1] "class"
+| 
+| $l
+| NULL
+| 
+| $z
+| NULL
+| 
+| --- S 12 
+| [1] "names"     "row.names" "class"    
+| structure(list(a = 2:6, b = c("b", "c", "d", "e", "f"), f = structure(c(2L, 
+| NA, 1L, 3L, 2L), levels = c("u", "v", "w"), class = "factor"), 
+|     o = structure(c(1L, 2L, 3L, 1L, 2L), levels = c("1", "2", 
+|     "3"), class = c("ordered", "factor")), d = structure(c(19781, 
+|     19782, 19783, 19784, 19785), class = "Date"), t = structure(c(1711845000, 
+|     1711848600, 1711852200, 1711855800, 1711859400), class = c("POSIXct", 
+|     "POSIXt"), tzone = "Europe/Berlin"), u = structure(2:6, class = c("POSIXct", 
+|     "POSIXt")), l = c(NA, TRUE, NA, TRUE, NA), z = c(NA, NaN, 
+|     Inf, -0, 2)), row.names = c("r5", "r4", "r3", "r2", "r1"), class = "data.frame")
+| [1] 5
+| $a
+| NULL
+| 
+| $b
+| NULL
+| 
+| $f
+| [1] "levels" "class" 
+| 
+| $o
+| [1] "levels" "class" 
+| 
+| $d
+| [1] "class"
+| 
+| $t
+| [1] "class" "tzone"
+| 
+| $u
+| [1] "class"
+| 
+| $l
+| NULL
+| 
+| $z
+| NULL
+| 
+| --- S 12 F 
+| [1] "names"     "row.names" "class"    
+| structure(list(a = 2:6, b = c("b", "c", "d", "e", "f"), f = structure(c(2L, 
+| NA, 1L, 3L, 2L), levels = c("u", "v", "w"), class = "factor"), 
+|     o = structure(c(1L, 2L, 3L, 1L, 2L), levels = c("1", "2", 
+|     "3"), class = c("ordered", "factor")), d = structure(c(19781, 
+|     19782, 19783, 19784, 19785), class = "Date"), t = structure(c(1711845000, 
+|     1711848600, 1711852200, 1711855800, 1711859400), class = c("POSIXct", 
+|     "POSIXt"), tzone = "Europe/Berlin"), u = structure(2:6, class = c("POSIXct", 
+|     "POSIXt")), l = c(NA, TRUE, NA, TRUE, NA), z = c(NA, NaN, 
+|     Inf, -0, 2)), row.names = c("r5", "r4", "r3", "r2", "r1"), class = "data.frame")
+| [1] 5
+| $a
+| NULL
+| 
+| $b
+| NULL
+| 
+| $f
+| [1] "levels" "class" 
+| 
+| $o
+| [1] "levels" "class" 
+| 
+| $d
+| [1] "class"
+| 
+| $t
+| [1] "class" "tzone"
+| 
+| $u
+| [1] "class"
+| 
+| $l
+| NULL
+| 
+| $z
+| NULL
+| 
+| --- S 13 
+| [1] "names"     "row.names" "class"    
+| structure(list(a = NA_integer_, b = NA_character_, f = structure(NA_integer_, levels = c("u", 
+| "v", "w"), class = "factor"), o = structure(NA_integer_, levels = c("1", 
+| "2", "3"), class = c("ordered", "factor")), d = structure(NA_real_, class = "Date"), 
+|     t = structure(NA_real_, class = c("POSIXct", "POSIXt"), tzone = "Europe/Berlin"), 
+|     u = structure(NA_integer_, class = c("POSIXct", "POSIXt")), 
+|     l = NA, z = NA_real_), row.names = "NA", class = "data.frame")
+| [1] 1
+| $a
+| NULL
+| 
+| $b
+| NULL
+| 
+| $f
+| [1] "levels" "class" 
+| 
+| $o
+| [1] "levels" "class" 
+| 
+| $d
+| [1] "class"
+| 
+| $t
+| [1] "class" "tzone"
+| 
+| $u
+| [1] "class"
+| 
+| $l
+| NULL
+| 
+| $z
+| NULL
+| 
+| --- S 13 F 
+| [1] "names"     "row.names" "class"    
+| structure(list(a = NA_integer_, b = NA_character_, f = structure(NA_integer_, levels = c("u", 
+| "v", "w"), class = "factor"), o = structure(NA_integer_, levels = c("1", 
+| "2", "3"), class = c("ordered", "factor")), d = structure(NA_real_, class = "Date"), 
+|     t = structure(NA_real_, class = c("POSIXct", "POSIXt"), tzone = "Europe/Berlin"), 
+|     u = structure(NA_integer_, class = c("POSIXct", "POSIXt")), 
+|     l = NA, z = NA_real_), row.names = "NA", class = "data.frame")
+| [1] 1
+| $a
+| NULL
+| 
+| $b
+| NULL
+| 
+| $f
+| [1] "levels" "class" 
+| 
+| $o
+| [1] "levels" "class" 
+| 
+| $d
+| [1] "class"
+| 
+| $t
+| [1] "class" "tzone"
+| 
+| $u
+| [1] "class"
+| 
+| $l
+| NULL
+| 
+| $z
+| NULL
+| 
+| --- S 14 
+| [1] "names"     "row.names" "class"    
+| structure(list(a = 1L, b = "a", f = structure(1L, levels = c("u", 
+| "v", "w"), class = "factor"), o = structure(3L, levels = c("1", 
+| "2", "3"), class = c("ordered", "factor")), d = structure(19780, class = "Date"), 
+|     t = structure(1711841400, class = c("POSIXct", "POSIXt"), tzone = "Europe/Berlin"), 
+|     u = structure(1L, class = c("POSIXct", "POSIXt")), l = TRUE, 
+|     z = 1.5), row.names = "r6", class = "data.frame")
+| [1] 1
+| $a
+| NULL
+| 
+| $b
+| NULL
+| 
+| $f
+| [1] "levels" "class" 
+| 
+| $o
+| [1] "levels" "class" 
+| 
+| $d
+| [1] "class"
+| 
+| $t
+| [1] "class" "tzone"
+| 
+| $u
+| [1] "class"
+| 
+| $l
+| NULL
+| 
+| $z
+| NULL
+| 
+| --- S 14 F 
+| [1] "names"     "row.names" "class"    
+| structure(list(a = 1L, b = "a", f = structure(1L, levels = c("u", 
+| "v", "w"), class = "factor"), o = structure(3L, levels = c("1", 
+| "2", "3"), class = c("ordered", "factor")), d = structure(19780, class = "Date"), 
+|     t = structure(1711841400, class = c("POSIXct", "POSIXt"), tzone = "Europe/Berlin"), 
+|     u = structure(1L, class = c("POSIXct", "POSIXt")), l = TRUE, 
+|     z = 1.5), row.names = "r6", class = "data.frame")
+| [1] 1
+| $a
+| NULL
+| 
+| $b
+| NULL
+| 
+| $f
+| [1] "levels" "class" 
+| 
+| $o
+| [1] "levels" "class" 
+| 
+| $d
+| [1] "class"
+| 
+| $t
+| [1] "class" "tzone"
+| 
+| $u
+| [1] "class"
+| 
+| $l
+| NULL
+| 
+| $z
+| NULL
+| 
+| --- S 15 
+| [1] "names"     "row.names" "class"    
+| structure(list(a = c(1L, NA, 4L, 5L, 6L), b = c("a", NA, "d", 
+| "e", "f"), f = structure(c(1L, NA, 1L, 3L, 2L), levels = c("u", 
+| "v", "w"), class = "factor"), o = structure(c(3L, NA, 3L, 1L, 
+| 2L), levels = c("1", "2", "3"), class = c("ordered", "factor"
+| )), d = structure(c(19780, NA, 19783, 19784, 19785), class = "Date"), 
+|     t = structure(c(1711841400, NA, 1711852200, 1711855800, 1711859400
+|     ), class = c("POSIXct", "POSIXt"), tzone = "Europe/Berlin"), 
+|     u = structure(c(1L, NA, 4L, 5L, 6L), class = c("POSIXct", 
+|     "POSIXt")), l = c(TRUE, NA, NA, TRUE, NA), z = c(1.5, NA, 
+|     Inf, -0, 2)), row.names = c("r6", "NA", "r3", "r2", "r1"), class = "data.frame")
+| [1] 5
+| $a
+| NULL
+| 
+| $b
+| NULL
+| 
+| $f
+| [1] "levels" "class" 
+| 
+| $o
+| [1] "levels" "class" 
+| 
+| $d
+| [1] "class"
+| 
+| $t
+| [1] "class" "tzone"
+| 
+| $u
+| [1] "class"
+| 
+| $l
+| NULL
+| 
+| $z
+| NULL
+| 
+| --- S 15 F 
+| [1] "names"     "row.names" "class"    
+| structure(list(a = c(1L, NA, 4L, 5L, 6L), b = c("a", NA, "d", 
+| "e", "f"), f = structure(c(1L, NA, 1L, 3L, 2L), levels = c("u", 
+| "v", "w"), class = "factor"), o = structure(c(3L, NA, 3L, 1L, 
+| 2L), levels = c("1", "2", "3"), class = c("ordered", "factor"
+| )), d = structure(c(19780, NA, 19783, 19784, 19785), class = "Date"), 
+|     t = structure(c(1711841400, NA, 1711852200, 1711855800, 1711859400
+|     ), class = c("POSIXct", "POSIXt"), tzone = "Europe/Berlin"), 
+|     u = structure(c(1L, NA, 4L, 5L, 6L), class = c("POSIXct", 
+|     "POSIXt")), l = c(TRUE, NA, NA, TRUE, NA), z = c(1.5, NA, 
+|     Inf, -0, 2)), row.names = c("r6", "NA", "r3", "r2", "r1"), class = "data.frame")
+| [1] 5
+| $a
+| NULL
+| 
+| $b
+| NULL
+| 
+| $f
+| [1] "levels" "class" 
+| 
+| $o
+| [1] "levels" "class" 
+| 
+| $d
+| [1] "class"
+| 
+| $t
+| [1] "class" "tzone"
+| 
+| $u
+| [1] "class"
+| 
+| $l
+| NULL
+| 
+| $z
+| NULL
+| 
+| --- S 16 
+| [1] "names"     "row.names" "class"    
+| structure(list(a = c(NA_integer_, NA_integer_), b = c(NA_character_, 
+| NA_character_), f = structure(c(NA_integer_, NA_integer_), levels = c("u", 
+| "v", "w"), class = "factor"), o = structure(c(NA_integer_, NA_integer_
+| ), levels = c("1", "2", "3"), class = c("ordered", "factor")), 
+|     d = structure(c(NA_real_, NA_real_), class = "Date"), t = structure(c(NA_real_, 
+|     NA_real_), class = c("POSIXct", "POSIXt"), tzone = "Europe/Berlin"), 
+|     u = structure(c(NA_integer_, NA_integer_), class = c("POSIXct", 
+|     "POSIXt")), l = c(NA, NA), z = c(NA_real_, NA_real_)), row.names = c("NA", 
+| "NA.1"), class = "data.frame")
+| [1] 2
+| $a
+| NULL
+| 
+| $b
+| NULL
+| 
+| $f
+| [1] "levels" "class" 
+| 
+| $o
+| [1] "levels" "class" 
+| 
+| $d
+| [1] "class"
+| 
+| $t
+| [1] "class" "tzone"
+| 
+| $u
+| [1] "class"
+| 
+| $l
+| NULL
+| 
+| $z
+| NULL
+| 
+| --- S 16 F 
+| [1] "names"     "row.names" "class"    
+| structure(list(a = c(NA_integer_, NA_integer_), b = c(NA_character_, 
+| NA_character_), f = structure(c(NA_integer_, NA_integer_), levels = c("u", 
+| "v", "w"), class = "factor"), o = structure(c(NA_integer_, NA_integer_
+| ), levels = c("1", "2", "3"), class = c("ordered", "factor")), 
+|     d = structure(c(NA_real_, NA_real_), class = "Date"), t = structure(c(NA_real_, 
+|     NA_real_), class = c("POSIXct", "POSIXt"), tzone = "Europe/Berlin"), 
+|     u = structure(c(NA_integer_, NA_integer_), class = c("POSIXct", 
+|     "POSIXt")), l = c(NA, NA), z = c(NA_real_, NA_real_)), row.names = c("NA", 
+| "NA.1"), class = "data.frame")
+| [1] 2
+| $a
+| NULL
+| 
+| $b
+| NULL
+| 
+| $f
+| [1] "levels" "class" 
+| 
+| $o
+| [1] "levels" "class" 
+| 
+| $d
+| [1] "class"
+| 
+| $t
+| [1] "class" "tzone"
+| 
+| $u
+| [1] "class"
+| 
+| $l
+| NULL
+| 
+| $z
+| NULL
+| 
+| --- S 17 
+| [1] "names"     "row.names" "class"    
+| structure(list(a = c(5L, 1L), b = c("e", "a"), f = structure(c(3L, 
+| 1L), levels = c("u", "v", "w"), class = "factor"), o = structure(c(1L, 
+| 3L), levels = c("1", "2", "3"), class = c("ordered", "factor"
+| )), d = structure(c(19784, 19780), class = "Date"), t = structure(c(1711855800, 
+| 1711841400), class = c("POSIXct", "POSIXt"), tzone = "Europe/Berlin"), 
+|     u = structure(c(5L, 1L), class = c("POSIXct", "POSIXt")), 
+|     l = c(TRUE, TRUE), z = c(-0, 1.5)), row.names = c("r2", "r6"
+| ), class = "data.frame")
+| [1] 2
+| $a
+| NULL
+| 
+| $b
+| NULL
+| 
+| $f
+| [1] "levels" "class" 
+| 
+| $o
+| [1] "levels" "class" 
+| 
+| $d
+| [1] "class"
+| 
+| $t
+| [1] "class" "tzone"
+| 
+| $u
+| [1] "class"
+| 
+| $l
+| NULL
+| 
+| $z
+| NULL
+| 
+| --- S 17 F 
+| [1] "names"     "row.names" "class"    
+| structure(list(a = c(5L, 1L), b = c("e", "a"), f = structure(c(3L, 
+| 1L), levels = c("u", "v", "w"), class = "factor"), o = structure(c(1L, 
+| 3L), levels = c("1", "2", "3"), class = c("ordered", "factor"
+| )), d = structure(c(19784, 19780), class = "Date"), t = structure(c(1711855800, 
+| 1711841400), class = c("POSIXct", "POSIXt"), tzone = "Europe/Berlin"), 
+|     u = structure(c(5L, 1L), class = c("POSIXct", "POSIXt")), 
+|     l = c(TRUE, TRUE), z = c(-0, 1.5)), row.names = c("r2", "r6"
+| ), class = "data.frame")
+| [1] 2
+| $a
+| NULL
+| 
+| $b
+| NULL
+| 
+| $f
+| [1] "levels" "class" 
+| 
+| $o
+| [1] "levels" "class" 
+| 
+| $d
+| [1] "class"
+| 
+| $t
+| [1] "class" "tzone"
+| 
+| $u
+| [1] "class"
+| 
+| $l
+| NULL
+| 
+| $z
+| NULL
+| 
+| --- S 18 
+| [1] "names"     "row.names" "class"    
+| structure(list(a = integer(0), b = character(0), f = structure(integer(0), levels = c("u", 
+| "v", "w"), class = "factor"), o = structure(integer(0), levels = c("1", 
+| "2", "3"), class = c("ordered", "factor")), d = structure(numeric(0), class = "Date"), 
+|     t = structure(numeric(0), class = c("POSIXct", "POSIXt"), tzone = "Europe/Berlin"), 
+|     u = structure(integer(0), class = c("POSIXct", "POSIXt")), 
+|     l = logical(0), z = numeric(0)), row.names = character(0), class = "data.frame")
+| [1] 0
+| $a
+| NULL
+| 
+| $b
+| NULL
+| 
+| $f
+| [1] "levels" "class" 
+| 
+| $o
+| [1] "levels" "class" 
+| 
+| $d
+| [1] "class"
+| 
+| $t
+| [1] "class" "tzone"
+| 
+| $u
+| [1] "class"
+| 
+| $l
+| NULL
+| 
+| $z
+| NULL
+| 
+| --- S 18 F 
+| [1] "names"     "row.names" "class"    
+| structure(list(a = integer(0), b = character(0), f = structure(integer(0), levels = c("u", 
+| "v", "w"), class = "factor"), o = structure(integer(0), levels = c("1", 
+| "2", "3"), class = c("ordered", "factor")), d = structure(numeric(0), class = "Date"), 
+|     t = structure(numeric(0), class = c("POSIXct", "POSIXt"), tzone = "Europe/Berlin"), 
+|     u = structure(integer(0), class = c("POSIXct", "POSIXt")), 
+|     l = logical(0), z = numeric(0)), row.names = character(0), class = "data.frame")
+| [1] 0
+| $a
+| NULL
+| 
+| $b
+| NULL
+| 
+| $f
+| [1] "levels" "class" 
+| 
+| $o
+| [1] "levels" "class" 
+| 
+| $d
+| [1] "class"
+| 
+| $t
+| [1] "class" "tzone"
+| 
+| $u
+| [1] "class"
+| 
+| $l
+| NULL
+| 
+| $z
+| NULL
+| 
+| --- S 19 
+| [1] "names"     "row.names" "class"    
+| structure(list(a = 1:2, b = c("a", "b"), f = structure(1:2, levels = c("u", 
+| "v", "w"), class = "factor"), o = structure(c(3L, 1L), levels = c("1", 
+| "2", "3"), class = c("ordered", "factor")), d = structure(c(19780, 
+| 19781), class = "Date"), t = structure(c(1711841400, 1711845000
+| ), class = c("POSIXct", "POSIXt"), tzone = "Europe/Berlin"), 
+|     u = structure(1:2, class = c("POSIXct", "POSIXt")), l = c(TRUE, 
+|     NA), z = c(1.5, NA)), row.names = c("r6", "r5"), class = "data.frame")
+| [1] 2
+| $a
+| NULL
+| 
+| $b
+| NULL
+| 
+| $f
+| [1] "levels" "class" 
+| 
+| $o
+| [1] "levels" "class" 
+| 
+| $d
+| [1] "class"
+| 
+| $t
+| [1] "class" "tzone"
+| 
+| $u
+| [1] "class"
+| 
+| $l
+| NULL
+| 
+| $z
+| NULL
+| 
+| --- S 19 F 
+| [1] "names"     "row.names" "class"    
+| structure(list(a = 1:2, b = c("a", "b"), f = structure(1:2, levels = c("u", 
+| "v", "w"), class = "factor"), o = structure(c(3L, 1L), levels = c("1", 
+| "2", "3"), class = c("ordered", "factor")), d = structure(c(19780, 
+| 19781), class = "Date"), t = structure(c(1711841400, 1711845000
+| ), class = c("POSIXct", "POSIXt"), tzone = "Europe/Berlin"), 
+|     u = structure(1:2, class = c("POSIXct", "POSIXt")), l = c(TRUE, 
+|     NA), z = c(1.5, NA)), row.names = c("r6", "r5"), class = "data.frame")
+| [1] 2
+| $a
+| NULL
+| 
+| $b
+| NULL
+| 
+| $f
+| [1] "levels" "class" 
+| 
+| $o
+| [1] "levels" "class" 
+| 
+| $d
+| [1] "class"
+| 
+| $t
+| [1] "class" "tzone"
+| 
+| $u
+| [1] "class"
+| 
+| $l
+| NULL
+| 
+| $z
+| NULL
+| 
+| --- S 20 
+| [1] "names"     "row.names" "class"    
+| structure(list(a = 2:1, b = c("b", "a"), f = structure(2:1, levels = c("u", 
+| "v", "w"), class = "factor"), o = structure(c(1L, 3L), levels = c("1", 
+| "2", "3"), class = c("ordered", "factor")), d = structure(c(19781, 
+| 19780), class = "Date"), t = structure(c(1711845000, 1711841400
+| ), class = c("POSIXct", "POSIXt"), tzone = "Europe/Berlin"), 
+|     u = structure(2:1, class = c("POSIXct", "POSIXt")), l = c(NA, 
+|     TRUE), z = c(NA, 1.5)), row.names = c("r5", "r6"), class = "data.frame")
+| [1] 2
+| $a
+| NULL
+| 
+| $b
+| NULL
+| 
+| $f
+| [1] "levels" "class" 
+| 
+| $o
+| [1] "levels" "class" 
+| 
+| $d
+| [1] "class"
+| 
+| $t
+| [1] "class" "tzone"
+| 
+| $u
+| [1] "class"
+| 
+| $l
+| NULL
+| 
+| $z
+| NULL
+| 
+| --- S 20 F 
+| [1] "names"     "row.names" "class"    
+| structure(list(a = 2:1, b = c("b", "a"), f = structure(2:1, levels = c("u", 
+| "v", "w"), class = "factor"), o = structure(c(1L, 3L), levels = c("1", 
+| "2", "3"), class = c("ordered", "factor")), d = structure(c(19781, 
+| 19780), class = "Date"), t = structure(c(1711845000, 1711841400
+| ), class = c("POSIXct", "POSIXt"), tzone = "Europe/Berlin"), 
+|     u = structure(2:1, class = c("POSIXct", "POSIXt")), l = c(NA, 
+|     TRUE), z = c(NA, 1.5)), row.names = c("r5", "r6"), class = "data.frame")
+| [1] 2
+| $a
+| NULL
+| 
+| $b
+| NULL
+| 
+| $f
+| [1] "levels" "class" 
+| 
+| $o
+| [1] "levels" "class" 
+| 
+| $d
+| [1] "class"
+| 
+| $t
+| [1] "class" "tzone"
+| 
+| $u
+| [1] "class"
+| 
+| $l
+| NULL
+| 
+| $z
+| NULL
+| 
+| --- P 1 
+| [1] "names"     "row.names" "class"    
+| structure(list(a = c(5L, 2L, 3L, 1L, 6L, 4L), b = c("e", "b", 
+| "c", "a", "f", "d"), f = structure(c(3L, 2L, NA, 1L, 2L, 1L), levels = c("u", 
+| "v", "w"), class = "factor"), o = structure(c(1L, 1L, 2L, 3L, 
+| 2L, 3L), levels = c("1", "2", "3"), class = c("ordered", "factor"
+| )), d = structure(c(19784, 19781, 19782, 19780, 19785, 19783), class = "Date"), 
+|     t = structure(c(1711855800, 1711845000, 1711848600, 1711841400, 
+|     1711859400, 1711852200), class = c("POSIXct", "POSIXt"), tzone = "Europe/Berlin"), 
+|     u = structure(c(5L, 2L, 3L, 1L, 6L, 4L), class = c("POSIXct", 
+|     "POSIXt")), l = c(TRUE, NA, TRUE, TRUE, NA, NA), z = c(-0, 
+|     NA, NaN, 1.5, 2, Inf)), row.names = c(5L, 2L, 3L, 1L, 6L, 
+| 4L), class = "data.frame")
+| [1] 6
+| $a
+| NULL
+| 
+| $b
+| NULL
+| 
+| $f
+| [1] "levels" "class" 
+| 
+| $o
+| [1] "levels" "class" 
+| 
+| $d
+| [1] "class"
+| 
+| $t
+| [1] "class" "tzone"
+| 
+| $u
+| [1] "class"
+| 
+| $l
+| NULL
+| 
+| $z
+| NULL
+| 
+| --- P 1 F 
+| [1] "names"     "row.names" "class"    
+| structure(list(a = c(5L, 2L, 3L, 1L, 6L, 4L), b = c("e", "b", 
+| "c", "a", "f", "d"), f = structure(c(3L, 2L, NA, 1L, 2L, 1L), levels = c("u", 
+| "v", "w"), class = "factor"), o = structure(c(1L, 1L, 2L, 3L, 
+| 2L, 3L), levels = c("1", "2", "3"), class = c("ordered", "factor"
+| )), d = structure(c(19784, 19781, 19782, 19780, 19785, 19783), class = "Date"), 
+|     t = structure(c(1711855800, 1711845000, 1711848600, 1711841400, 
+|     1711859400, 1711852200), class = c("POSIXct", "POSIXt"), tzone = "Europe/Berlin"), 
+|     u = structure(c(5L, 2L, 3L, 1L, 6L, 4L), class = c("POSIXct", 
+|     "POSIXt")), l = c(TRUE, NA, TRUE, TRUE, NA, NA), z = c(-0, 
+|     NA, NaN, 1.5, 2, Inf)), row.names = c(5L, 2L, 3L, 1L, 6L, 
+| 4L), class = "data.frame")
+| [1] 6
+| $a
+| NULL
+| 
+| $b
+| NULL
+| 
+| $f
+| [1] "levels" "class" 
+| 
+| $o
+| [1] "levels" "class" 
+| 
+| $d
+| [1] "class"
+| 
+| $t
+| [1] "class" "tzone"
+| 
+| $u
+| [1] "class"
+| 
+| $l
+| NULL
+| 
+| $z
+| NULL
+| 
+| --- P 2 
+| [1] "names"     "row.names" "class"    
+| structure(list(a = c(4L, 6L, 1L, 3L, 2L, 5L), b = c("d", "f", 
+| "a", "c", "b", "e"), f = structure(c(1L, 2L, 1L, NA, 2L, 3L), levels = c("u", 
+| "v", "w"), class = "factor"), o = structure(c(3L, 2L, 3L, 2L, 
+| 1L, 1L), levels = c("1", "2", "3"), class = c("ordered", "factor"
+| )), d = structure(c(19783, 19785, 19780, 19782, 19781, 19784), class = "Date"), 
+|     t = structure(c(1711852200, 1711859400, 1711841400, 1711848600, 
+|     1711845000, 1711855800), class = c("POSIXct", "POSIXt"), tzone = "Europe/Berlin"), 
+|     u = structure(c(4L, 6L, 1L, 3L, 2L, 5L), class = c("POSIXct", 
+|     "POSIXt")), l = c(NA, NA, TRUE, TRUE, NA, TRUE), z = c(Inf, 
+|     2, 1.5, NaN, NA, -0)), row.names = c(4L, 6L, 1L, 3L, 2L, 
+| 5L), class = "data.frame")
+| [1] 6
+| $a
+| NULL
+| 
+| $b
+| NULL
+| 
+| $f
+| [1] "levels" "class" 
+| 
+| $o
+| [1] "levels" "class" 
+| 
+| $d
+| [1] "class"
+| 
+| $t
+| [1] "class" "tzone"
+| 
+| $u
+| [1] "class"
+| 
+| $l
+| NULL
+| 
+| $z
+| NULL
+| 
+| --- P 2 F 
+| [1] "names"     "row.names" "class"    
+| structure(list(a = c(4L, 6L, 1L, 3L, 2L, 5L), b = c("d", "f", 
+| "a", "c", "b", "e"), f = structure(c(1L, 2L, 1L, NA, 2L, 3L), levels = c("u", 
+| "v", "w"), class = "factor"), o = structure(c(3L, 2L, 3L, 2L, 
+| 1L, 1L), levels = c("1", "2", "3"), class = c("ordered", "factor"
+| )), d = structure(c(19783, 19785, 19780, 19782, 19781, 19784), class = "Date"), 
+|     t = structure(c(1711852200, 1711859400, 1711841400, 1711848600, 
+|     1711845000, 1711855800), class = c("POSIXct", "POSIXt"), tzone = "Europe/Berlin"), 
+|     u = structure(c(4L, 6L, 1L, 3L, 2L, 5L), class = c("POSIXct", 
+|     "POSIXt")), l = c(NA, NA, TRUE, TRUE, NA, TRUE), z = c(Inf, 
+|     2, 1.5, NaN, NA, -0)), row.names = c(4L, 6L, 1L, 3L, 2L, 
+| 5L), class = "data.frame")
+| [1] 6
+| $a
+| NULL
+| 
+| $b
+| NULL
+| 
+| $f
+| [1] "levels" "class" 
+| 
+| $o
+| [1] "levels" "class" 
+| 
+| $d
+| [1] "class"
+| 
+| $t
+| [1] "class" "tzone"
+| 
+| $u
+| [1] "class"
+| 
+| $l
+| NULL
+| 
+| $z
+| NULL
+| 
+| --- P 3 
+| [1] "names"     "row.names" "class"    
+| structure(list(a = c(2L, 6L), b = c("b", "f"), f = structure(c(2L, 
+| 2L), levels = c("u", "v", "w"), class = "factor"), o = structure(1:2, levels = c("1", 
+| "2", "3"), class = c("ordered", "factor")), d = structure(c(19781, 
+| 19785), class = "Date"), t = structure(c(1711845000, 1711859400
+| ), class = c("POSIXct", "POSIXt"), tzone = "Europe/Berlin"), 
+|     u = structure(c(2L, 6L), class = c("POSIXct", "POSIXt")), 
+|     l = c(NA, NA), z = c(NA, 2)), row.names = c(2L, 6L), class = "data.frame")
+| [1] 2
+| $a
+| NULL
+| 
+| $b
+| NULL
+| 
+| $f
+| [1] "levels" "class" 
+| 
+| $o
+| [1] "levels" "class" 
+| 
+| $d
+| [1] "class"
+| 
+| $t
+| [1] "class" "tzone"
+| 
+| $u
+| [1] "class"
+| 
+| $l
+| NULL
+| 
+| $z
+| NULL
+| 
+| --- P 3 F 
+| [1] "names"     "row.names" "class"    
+| structure(list(a = c(2L, 6L), b = c("b", "f"), f = structure(c(2L, 
+| 2L), levels = c("u", "v", "w"), class = "factor"), o = structure(1:2, levels = c("1", 
+| "2", "3"), class = c("ordered", "factor")), d = structure(c(19781, 
+| 19785), class = "Date"), t = structure(c(1711845000, 1711859400
+| ), class = c("POSIXct", "POSIXt"), tzone = "Europe/Berlin"), 
+|     u = structure(c(2L, 6L), class = c("POSIXct", "POSIXt")), 
+|     l = c(NA, NA), z = c(NA, 2)), row.names = c(2L, 6L), class = "data.frame")
+| [1] 2
+| $a
+| NULL
+| 
+| $b
+| NULL
+| 
+| $f
+| [1] "levels" "class" 
+| 
+| $o
+| [1] "levels" "class" 
+| 
+| $d
+| [1] "class"
+| 
+| $t
+| [1] "class" "tzone"
+| 
+| $u
+| [1] "class"
+| 
+| $l
+| NULL
+| 
+| $z
+| NULL
+| 
+| --- P 4 
+| [1] "names"     "row.names" "class"    
+| structure(list(a = 3L, b = "c", f = structure(NA_integer_, levels = c("u", 
+| "v", "w"), class = "factor"), o = structure(2L, levels = c("1", 
+| "2", "3"), class = c("ordered", "factor")), d = structure(19782, class = "Date"), 
+|     t = structure(1711848600, class = c("POSIXct", "POSIXt"), tzone = "Europe/Berlin"), 
+|     u = structure(3L, class = c("POSIXct", "POSIXt")), l = TRUE, 
+|     z = NaN), row.names = 3L, class = "data.frame")
+| [1] 1
+| $a
+| NULL
+| 
+| $b
+| NULL
+| 
+| $f
+| [1] "levels" "class" 
+| 
+| $o
+| [1] "levels" "class" 
+| 
+| $d
+| [1] "class"
+| 
+| $t
+| [1] "class" "tzone"
+| 
+| $u
+| [1] "class"
+| 
+| $l
+| NULL
+| 
+| $z
+| NULL
+| 
+| --- P 4 F 
+| [1] "names"     "row.names" "class"    
+| structure(list(a = 3L, b = "c", f = structure(NA_integer_, levels = c("u", 
+| "v", "w"), class = "factor"), o = structure(2L, levels = c("1", 
+| "2", "3"), class = c("ordered", "factor")), d = structure(19782, class = "Date"), 
+|     t = structure(1711848600, class = c("POSIXct", "POSIXt"), tzone = "Europe/Berlin"), 
+|     u = structure(3L, class = c("POSIXct", "POSIXt")), l = TRUE, 
+|     z = NaN), row.names = 3L, class = "data.frame")
+| [1] 1
+| $a
+| NULL
+| 
+| $b
+| NULL
+| 
+| $f
+| [1] "levels" "class" 
+| 
+| $o
+| [1] "levels" "class" 
+| 
+| $d
+| [1] "class"
+| 
+| $t
+| [1] "class" "tzone"
+| 
+| $u
+| [1] "class"
+| 
+| $l
+| NULL
+| 
+| $z
+| NULL
+| 
+| --- P 5 
+| [1] "names"     "row.names" "class"    
+| structure(list(a = integer(0), b = character(0), f = structure(integer(0), levels = c("u", 
+| "v", "w"), class = "factor"), o = structure(integer(0), levels = c("1", 
+| "2", "3"), class = c("ordered", "factor")), d = structure(numeric(0), class = "Date"), 
+|     t = structure(numeric(0), class = c("POSIXct", "POSIXt"), tzone = "Europe/Berlin"), 
+|     u = structure(integer(0), class = c("POSIXct", "POSIXt")), 
+|     l = logical(0), z = numeric(0)), row.names = integer(0), class = "data.frame")
+| [1] 0
+| $a
+| NULL
+| 
+| $b
+| NULL
+| 
+| $f
+| [1] "levels" "class" 
+| 
+| $o
+| [1] "levels" "class" 
+| 
+| $d
+| [1] "class"
+| 
+| $t
+| [1] "class" "tzone"
+| 
+| $u
+| [1] "class"
+| 
+| $l
+| NULL
+| 
+| $z
+| NULL
+| 
+| --- P 5 F 
+| [1] "names"     "row.names" "class"    
+| structure(list(a = integer(0), b = character(0), f = structure(integer(0), levels = c("u", 
+| "v", "w"), class = "factor"), o = structure(integer(0), levels = c("1", 
+| "2", "3"), class = c("ordered", "factor")), d = structure(numeric(0), class = "Date"), 
+|     t = structure(numeric(0), class = c("POSIXct", "POSIXt"), tzone = "Europe/Berlin"), 
+|     u = structure(integer(0), class = c("POSIXct", "POSIXt")), 
+|     l = logical(0), z = numeric(0)), row.names = integer(0), class = "data.frame")
+| [1] 0
+| $a
+| NULL
+| 
+| $b
+| NULL
+| 
+| $f
+| [1] "levels" "class" 
+| 
+| $o
+| [1] "levels" "class" 
+| 
+| $d
+| [1] "class"
+| 
+| $t
+| [1] "class" "tzone"
+| 
+| $u
+| [1] "class"
+| 
+| $l
+| NULL
+| 
+| $z
+| NULL
+| 
+| --- P 6 
+| [1] "names"     "row.names" "class"    
+| structure(list(a = c(5L, 3L, 6L), b = c("e", "c", "f"), f = structure(c(3L, 
+| NA, 2L), levels = c("u", "v", "w"), class = "factor"), o = structure(c(1L, 
+| 2L, 2L), levels = c("1", "2", "3"), class = c("ordered", "factor"
+| )), d = structure(c(19784, 19782, 19785), class = "Date"), t = structure(c(1711855800, 
+| 1711848600, 1711859400), class = c("POSIXct", "POSIXt"), tzone = "Europe/Berlin"), 
+|     u = structure(c(5L, 3L, 6L), class = c("POSIXct", "POSIXt"
+|     )), l = c(TRUE, TRUE, NA), z = c(-0, NaN, 2)), row.names = c(5L, 
+| 3L, 6L), class = "data.frame")
+| [1] 3
+| $a
+| NULL
+| 
+| $b
+| NULL
+| 
+| $f
+| [1] "levels" "class" 
+| 
+| $o
+| [1] "levels" "class" 
+| 
+| $d
+| [1] "class"
+| 
+| $t
+| [1] "class" "tzone"
+| 
+| $u
+| [1] "class"
+| 
+| $l
+| NULL
+| 
+| $z
+| NULL
+| 
+| --- P 6 F 
+| [1] "names"     "row.names" "class"    
+| structure(list(a = c(5L, 3L, 6L), b = c("e", "c", "f"), f = structure(c(3L, 
+| NA, 2L), levels = c("u", "v", "w"), class = "factor"), o = structure(c(1L, 
+| 2L, 2L), levels = c("1", "2", "3"), class = c("ordered", "factor"
+| )), d = structure(c(19784, 19782, 19785), class = "Date"), t = structure(c(1711855800, 
+| 1711848600, 1711859400), class = c("POSIXct", "POSIXt"), tzone = "Europe/Berlin"), 
+|     u = structure(c(5L, 3L, 6L), class = c("POSIXct", "POSIXt"
+|     )), l = c(TRUE, TRUE, NA), z = c(-0, NaN, 2)), row.names = c(5L, 
+| 3L, 6L), class = "data.frame")
+| [1] 3
+| $a
+| NULL
+| 
+| $b
+| NULL
+| 
+| $f
+| [1] "levels" "class" 
+| 
+| $o
+| [1] "levels" "class" 
+| 
+| $d
+| [1] "class"
+| 
+| $t
+| [1] "class" "tzone"
+| 
+| $u
+| [1] "class"
+| 
+| $l
+| NULL
+| 
+| $z
+| NULL
+| 
+| --- P 7 
+| [1] "names"     "row.names" "class"    
+| structure(list(a = c(5L, 3L, 1L, 4L), b = c("e", "c", "a", "d"
+| ), f = structure(c(3L, NA, 1L, 1L), levels = c("u", "v", "w"), class = "factor"), 
+|     o = structure(c(1L, 2L, 3L, 3L), levels = c("1", "2", "3"
+|     ), class = c("ordered", "factor")), d = structure(c(19784, 
+|     19782, 19780, 19783), class = "Date"), t = structure(c(1711855800, 
+|     1711848600, 1711841400, 1711852200), class = c("POSIXct", 
+|     "POSIXt"), tzone = "Europe/Berlin"), u = structure(c(5L, 
+|     3L, 1L, 4L), class = c("POSIXct", "POSIXt")), l = c(TRUE, 
+|     TRUE, TRUE, NA), z = c(-0, NaN, 1.5, Inf)), row.names = c(5L, 
+| 3L, 1L, 4L), class = "data.frame")
+| [1] 4
+| $a
+| NULL
+| 
+| $b
+| NULL
+| 
+| $f
+| [1] "levels" "class" 
+| 
+| $o
+| [1] "levels" "class" 
+| 
+| $d
+| [1] "class"
+| 
+| $t
+| [1] "class" "tzone"
+| 
+| $u
+| [1] "class"
+| 
+| $l
+| NULL
+| 
+| $z
+| NULL
+| 
+| --- P 7 F 
+| [1] "names"     "row.names" "class"    
+| structure(list(a = c(5L, 3L, 1L, 4L), b = c("e", "c", "a", "d"
+| ), f = structure(c(3L, NA, 1L, 1L), levels = c("u", "v", "w"), class = "factor"), 
+|     o = structure(c(1L, 2L, 3L, 3L), levels = c("1", "2", "3"
+|     ), class = c("ordered", "factor")), d = structure(c(19784, 
+|     19782, 19780, 19783), class = "Date"), t = structure(c(1711855800, 
+|     1711848600, 1711841400, 1711852200), class = c("POSIXct", 
+|     "POSIXt"), tzone = "Europe/Berlin"), u = structure(c(5L, 
+|     3L, 1L, 4L), class = c("POSIXct", "POSIXt")), l = c(TRUE, 
+|     TRUE, TRUE, NA), z = c(-0, NaN, 1.5, Inf)), row.names = c(5L, 
+| 3L, 1L, 4L), class = "data.frame")
+| [1] 4
+| $a
+| NULL
+| 
+| $b
+| NULL
+| 
+| $f
+| [1] "levels" "class" 
+| 
+| $o
+| [1] "levels" "class" 
+| 
+| $d
+| [1] "class"
+| 
+| $t
+| [1] "class" "tzone"
+| 
+| $u
+| [1] "class"
+| 
+| $l
+| NULL
+| 
+| $z
+| NULL
+| 
+| --- P 8 
+| [1] "names"     "row.names" "class"    
+| structure(list(a = c(5L, 2L, 3L, 1L, 6L, 4L), b = c("e", "b", 
+| "c", "a", "f", "d"), f = structure(c(3L, 2L, NA, 1L, 2L, 1L), levels = c("u", 
+| "v", "w"), class = "factor"), o = structure(c(1L, 1L, 2L, 3L, 
+| 2L, 3L), levels = c("1", "2", "3"), class = c("ordered", "factor"
+| )), d = structure(c(19784, 19781, 19782, 19780, 19785, 19783), class = "Date"), 
+|     t = structure(c(1711855800, 1711845000, 1711848600, 1711841400, 
+|     1711859400, 1711852200), class = c("POSIXct", "POSIXt"), tzone = "Europe/Berlin"), 
+|     u = structure(c(5L, 2L, 3L, 1L, 6L, 4L), class = c("POSIXct", 
+|     "POSIXt")), l = c(TRUE, NA, TRUE, TRUE, NA, NA), z = c(-0, 
+|     NA, NaN, 1.5, 2, Inf)), row.names = c(5L, 2L, 3L, 1L, 6L, 
+| 4L), class = "data.frame")
+| [1] 6
+| $a
+| NULL
+| 
+| $b
+| NULL
+| 
+| $f
+| [1] "levels" "class" 
+| 
+| $o
+| [1] "levels" "class" 
+| 
+| $d
+| [1] "class"
+| 
+| $t
+| [1] "class" "tzone"
+| 
+| $u
+| [1] "class"
+| 
+| $l
+| NULL
+| 
+| $z
+| NULL
+| 
+| --- P 8 F 
+| [1] "names"     "row.names" "class"    
+| structure(list(a = c(5L, 2L, 3L, 1L, 6L, 4L), b = c("e", "b", 
+| "c", "a", "f", "d"), f = structure(c(3L, 2L, NA, 1L, 2L, 1L), levels = c("u", 
+| "v", "w"), class = "factor"), o = structure(c(1L, 1L, 2L, 3L, 
+| 2L, 3L), levels = c("1", "2", "3"), class = c("ordered", "factor"
+| )), d = structure(c(19784, 19781, 19782, 19780, 19785, 19783), class = "Date"), 
+|     t = structure(c(1711855800, 1711845000, 1711848600, 1711841400, 
+|     1711859400, 1711852200), class = c("POSIXct", "POSIXt"), tzone = "Europe/Berlin"), 
+|     u = structure(c(5L, 2L, 3L, 1L, 6L, 4L), class = c("POSIXct", 
+|     "POSIXt")), l = c(TRUE, NA, TRUE, TRUE, NA, NA), z = c(-0, 
+|     NA, NaN, 1.5, 2, Inf)), row.names = c(5L, 2L, 3L, 1L, 6L, 
+| 4L), class = "data.frame")
+| [1] 6
+| $a
+| NULL
+| 
+| $b
+| NULL
+| 
+| $f
+| [1] "levels" "class" 
+| 
+| $o
+| [1] "levels" "class" 
+| 
+| $d
+| [1] "class"
+| 
+| $t
+| [1] "class" "tzone"
+| 
+| $u
+| [1] "class"
+| 
+| $l
+| NULL
+| 
+| $z
+| NULL
+| 
+| --- P 9 
+| [1] "names"     "row.names" "class"    
+| structure(list(a = c(5L, 5L, 2L), b = c("e", "e", "b"), f = structure(c(3L, 
+| 3L, 2L), levels = c("u", "v", "w"), class = "factor"), o = structure(c(1L, 
+| 1L, 1L), levels = c("1", "2", "3"), class = c("ordered", "factor"
+| )), d = structure(c(19784, 19784, 19781), class = "Date"), t = structure(c(1711855800, 
+| 1711855800, 1711845000), class = c("POSIXct", "POSIXt"), tzone = "Europe/Berlin"), 
+|     u = structure(c(5L, 5L, 2L), class = c("POSIXct", "POSIXt"
+|     )), l = c(TRUE, TRUE, NA), z = c(-0, -0, NA)), row.names = c("5", 
+| "5.1", "2"), class = "data.frame")
+| [1] 3
+| $a
+| NULL
+| 
+| $b
+| NULL
+| 
+| $f
+| [1] "levels" "class" 
+| 
+| $o
+| [1] "levels" "class" 
+| 
+| $d
+| [1] "class"
+| 
+| $t
+| [1] "class" "tzone"
+| 
+| $u
+| [1] "class"
+| 
+| $l
+| NULL
+| 
+| $z
+| NULL
+| 
+| --- P 9 F 
+| [1] "names"     "row.names" "class"    
+| structure(list(a = c(5L, 5L, 2L), b = c("e", "e", "b"), f = structure(c(3L, 
+| 3L, 2L), levels = c("u", "v", "w"), class = "factor"), o = structure(c(1L, 
+| 1L, 1L), levels = c("1", "2", "3"), class = c("ordered", "factor"
+| )), d = structure(c(19784, 19784, 19781), class = "Date"), t = structure(c(1711855800, 
+| 1711855800, 1711845000), class = c("POSIXct", "POSIXt"), tzone = "Europe/Berlin"), 
+|     u = structure(c(5L, 5L, 2L), class = c("POSIXct", "POSIXt"
+|     )), l = c(TRUE, TRUE, NA), z = c(-0, -0, NA)), row.names = c("5", 
+| "5.1", "2"), class = "data.frame")
+| [1] 3
+| $a
+| NULL
+| 
+| $b
+| NULL
+| 
+| $f
+| [1] "levels" "class" 
+| 
+| $o
+| [1] "levels" "class" 
+| 
+| $d
+| [1] "class"
+| 
+| $t
+| [1] "class" "tzone"
+| 
+| $u
+| [1] "class"
+| 
+| $l
+| NULL
+| 
+| $z
+| NULL
+| 
+| --- P 10 
+| [1] "names"     "row.names" "class"    
+| structure(list(a = c(5L, NA), b = c("e", NA), f = structure(c(3L, 
+| NA), levels = c("u", "v", "w"), class = "factor"), o = structure(c(1L, 
+| NA), levels = c("1", "2", "3"), class = c("ordered", "factor"
+| )), d = structure(c(19784, NA), class = "Date"), t = structure(c(1711855800, 
+| NA), class = c("POSIXct", "POSIXt"), tzone = "Europe/Berlin"), 
+|     u = structure(c(5L, NA), class = c("POSIXct", "POSIXt")), 
+|     l = c(TRUE, NA), z = c(-0, NA)), row.names = c("5", "NA"), class = "data.frame")
+| [1] 2
+| $a
+| NULL
+| 
+| $b
+| NULL
+| 
+| $f
+| [1] "levels" "class" 
+| 
+| $o
+| [1] "levels" "class" 
+| 
+| $d
+| [1] "class"
+| 
+| $t
+| [1] "class" "tzone"
+| 
+| $u
+| [1] "class"
+| 
+| $l
+| NULL
+| 
+| $z
+| NULL
+| 
+| --- P 10 F 
+| [1] "names"     "row.names" "class"    
+| structure(list(a = c(5L, NA), b = c("e", NA), f = structure(c(3L, 
+| NA), levels = c("u", "v", "w"), class = "factor"), o = structure(c(1L, 
+| NA), levels = c("1", "2", "3"), class = c("ordered", "factor"
+| )), d = structure(c(19784, NA), class = "Date"), t = structure(c(1711855800, 
+| NA), class = c("POSIXct", "POSIXt"), tzone = "Europe/Berlin"), 
+|     u = structure(c(5L, NA), class = c("POSIXct", "POSIXt")), 
+|     l = c(TRUE, NA), z = c(-0, NA)), row.names = c("5", "NA"), class = "data.frame")
+| [1] 2
+| $a
+| NULL
+| 
+| $b
+| NULL
+| 
+| $f
+| [1] "levels" "class" 
+| 
+| $o
+| [1] "levels" "class" 
+| 
+| $d
+| [1] "class"
+| 
+| $t
+| [1] "class" "tzone"
+| 
+| $u
+| [1] "class"
+| 
+| $l
+| NULL
+| 
+| $z
+| NULL
+| 
+| --- P 11 
+| [1] "names"     "row.names" "class"    
+| structure(list(a = c(5L, 2L), b = c("e", "b"), f = structure(3:2, levels = c("u", 
+| "v", "w"), class = "factor"), o = structure(c(1L, 1L), levels = c("1", 
+| "2", "3"), class = c("ordered", "factor")), d = structure(c(19784, 
+| 19781), class = "Date"), t = structure(c(1711855800, 1711845000
+| ), class = c("POSIXct", "POSIXt"), tzone = "Europe/Berlin"), 
+|     u = structure(c(5L, 2L), class = c("POSIXct", "POSIXt")), 
+|     l = c(TRUE, NA), z = c(-0, NA)), row.names = c(5L, 2L), class = "data.frame")
+| [1] 2
+| $a
+| NULL
+| 
+| $b
+| NULL
+| 
+| $f
+| [1] "levels" "class" 
+| 
+| $o
+| [1] "levels" "class" 
+| 
+| $d
+| [1] "class"
+| 
+| $t
+| [1] "class" "tzone"
+| 
+| $u
+| [1] "class"
+| 
+| $l
+| NULL
+| 
+| $z
+| NULL
+| 
+| --- P 11 F 
+| [1] "names"     "row.names" "class"    
+| structure(list(a = c(5L, 2L), b = c("e", "b"), f = structure(3:2, levels = c("u", 
+| "v", "w"), class = "factor"), o = structure(c(1L, 1L), levels = c("1", 
+| "2", "3"), class = c("ordered", "factor")), d = structure(c(19784, 
+| 19781), class = "Date"), t = structure(c(1711855800, 1711845000
+| ), class = c("POSIXct", "POSIXt"), tzone = "Europe/Berlin"), 
+|     u = structure(c(5L, 2L), class = c("POSIXct", "POSIXt")), 
+|     l = c(TRUE, NA), z = c(-0, NA)), row.names = c(5L, 2L), class = "data.frame")
+| [1] 2
+| $a
+| NULL
+| 
+| $b
+| NULL
+| 
+| $f
+| [1] "levels" "class" 
+| 
+| $o
+| [1] "levels" "class" 
+| 
+| $d
+| [1] "class"
+| 
+| $t
+| [1] "class" "tzone"
+| 
+| $u
+| [1] "class"
+| 
+| $l
+| NULL
+| 
+| $z
+| NULL
+| 
+| --- P 12 
+| [1] "names"     "row.names" "class"    
+| structure(list(a = c(2L, 3L, 1L, 6L, 4L), b = c("b", "c", "a", 
+| "f", "d"), f = structure(c(2L, NA, 1L, 2L, 1L), levels = c("u", 
+| "v", "w"), class = "factor"), o = structure(c(1L, 2L, 3L, 2L, 
+| 3L), levels = c("1", "2", "3"), class = c("ordered", "factor"
+| )), d = structure(c(19781, 19782, 19780, 19785, 19783), class = "Date"), 
+|     t = structure(c(1711845000, 1711848600, 1711841400, 1711859400, 
+|     1711852200), class = c("POSIXct", "POSIXt"), tzone = "Europe/Berlin"), 
+|     u = structure(c(2L, 3L, 1L, 6L, 4L), class = c("POSIXct", 
+|     "POSIXt")), l = c(NA, TRUE, TRUE, NA, NA), z = c(NA, NaN, 
+|     1.5, 2, Inf)), row.names = c(2L, 3L, 1L, 6L, 4L), class = "data.frame")
+| [1] 5
+| $a
+| NULL
+| 
+| $b
+| NULL
+| 
+| $f
+| [1] "levels" "class" 
+| 
+| $o
+| [1] "levels" "class" 
+| 
+| $d
+| [1] "class"
+| 
+| $t
+| [1] "class" "tzone"
+| 
+| $u
+| [1] "class"
+| 
+| $l
+| NULL
+| 
+| $z
+| NULL
+| 
+| --- P 12 F 
+| [1] "names"     "row.names" "class"    
+| structure(list(a = c(2L, 3L, 1L, 6L, 4L), b = c("b", "c", "a", 
+| "f", "d"), f = structure(c(2L, NA, 1L, 2L, 1L), levels = c("u", 
+| "v", "w"), class = "factor"), o = structure(c(1L, 2L, 3L, 2L, 
+| 3L), levels = c("1", "2", "3"), class = c("ordered", "factor"
+| )), d = structure(c(19781, 19782, 19780, 19785, 19783), class = "Date"), 
+|     t = structure(c(1711845000, 1711848600, 1711841400, 1711859400, 
+|     1711852200), class = c("POSIXct", "POSIXt"), tzone = "Europe/Berlin"), 
+|     u = structure(c(2L, 3L, 1L, 6L, 4L), class = c("POSIXct", 
+|     "POSIXt")), l = c(NA, TRUE, TRUE, NA, NA), z = c(NA, NaN, 
+|     1.5, 2, Inf)), row.names = c(2L, 3L, 1L, 6L, 4L), class = "data.frame")
+| [1] 5
+| $a
+| NULL
+| 
+| $b
+| NULL
+| 
+| $f
+| [1] "levels" "class" 
+| 
+| $o
+| [1] "levels" "class" 
+| 
+| $d
+| [1] "class"
+| 
+| $t
+| [1] "class" "tzone"
+| 
+| $u
+| [1] "class"
+| 
+| $l
+| NULL
+| 
+| $z
+| NULL
+| 
+| --- P 13 
+| [1] "names"     "row.names" "class"    
+| structure(list(a = NA_integer_, b = NA_character_, f = structure(NA_integer_, levels = c("u", 
+| "v", "w"), class = "factor"), o = structure(NA_integer_, levels = c("1", 
+| "2", "3"), class = c("ordered", "factor")), d = structure(NA_real_, class = "Date"), 
+|     t = structure(NA_real_, class = c("POSIXct", "POSIXt"), tzone = "Europe/Berlin"), 
+|     u = structure(NA_integer_, class = c("POSIXct", "POSIXt")), 
+|     l = NA, z = NA_real_), row.names = "NA", class = "data.frame")
+| [1] 1
+| $a
+| NULL
+| 
+| $b
+| NULL
+| 
+| $f
+| [1] "levels" "class" 
+| 
+| $o
+| [1] "levels" "class" 
+| 
+| $d
+| [1] "class"
+| 
+| $t
+| [1] "class" "tzone"
+| 
+| $u
+| [1] "class"
+| 
+| $l
+| NULL
+| 
+| $z
+| NULL
+| 
+| --- P 13 F 
+| [1] "names"     "row.names" "class"    
+| structure(list(a = NA_integer_, b = NA_character_, f = structure(NA_integer_, levels = c("u", 
+| "v", "w"), class = "factor"), o = structure(NA_integer_, levels = c("1", 
+| "2", "3"), class = c("ordered", "factor")), d = structure(NA_real_, class = "Date"), 
+|     t = structure(NA_real_, class = c("POSIXct", "POSIXt"), tzone = "Europe/Berlin"), 
+|     u = structure(NA_integer_, class = c("POSIXct", "POSIXt")), 
+|     l = NA, z = NA_real_), row.names = "NA", class = "data.frame")
+| [1] 1
+| $a
+| NULL
+| 
+| $b
+| NULL
+| 
+| $f
+| [1] "levels" "class" 
+| 
+| $o
+| [1] "levels" "class" 
+| 
+| $d
+| [1] "class"
+| 
+| $t
+| [1] "class" "tzone"
+| 
+| $u
+| [1] "class"
+| 
+| $l
+| NULL
+| 
+| $z
+| NULL
+| 
+| --- P 14 
+| [1] "names"     "row.names" "class"    
+| structure(list(a = 5L, b = "e", f = structure(3L, levels = c("u", 
+| "v", "w"), class = "factor"), o = structure(1L, levels = c("1", 
+| "2", "3"), class = c("ordered", "factor")), d = structure(19784, class = "Date"), 
+|     t = structure(1711855800, class = c("POSIXct", "POSIXt"), tzone = "Europe/Berlin"), 
+|     u = structure(5L, class = c("POSIXct", "POSIXt")), l = TRUE, 
+|     z = -0), row.names = 5L, class = "data.frame")
+| [1] 1
+| $a
+| NULL
+| 
+| $b
+| NULL
+| 
+| $f
+| [1] "levels" "class" 
+| 
+| $o
+| [1] "levels" "class" 
+| 
+| $d
+| [1] "class"
+| 
+| $t
+| [1] "class" "tzone"
+| 
+| $u
+| [1] "class"
+| 
+| $l
+| NULL
+| 
+| $z
+| NULL
+| 
+| --- P 14 F 
+| [1] "names"     "row.names" "class"    
+| structure(list(a = 5L, b = "e", f = structure(3L, levels = c("u", 
+| "v", "w"), class = "factor"), o = structure(1L, levels = c("1", 
+| "2", "3"), class = c("ordered", "factor")), d = structure(19784, class = "Date"), 
+|     t = structure(1711855800, class = c("POSIXct", "POSIXt"), tzone = "Europe/Berlin"), 
+|     u = structure(5L, class = c("POSIXct", "POSIXt")), l = TRUE, 
+|     z = -0), row.names = 5L, class = "data.frame")
+| [1] 1
+| $a
+| NULL
+| 
+| $b
+| NULL
+| 
+| $f
+| [1] "levels" "class" 
+| 
+| $o
+| [1] "levels" "class" 
+| 
+| $d
+| [1] "class"
+| 
+| $t
+| [1] "class" "tzone"
+| 
+| $u
+| [1] "class"
+| 
+| $l
+| NULL
+| 
+| $z
+| NULL
+| 
+| --- P 15 
+| [1] "names"     "row.names" "class"    
+| structure(list(a = c(5L, NA, 1L, 6L, 4L), b = c("e", NA, "a", 
+| "f", "d"), f = structure(c(3L, NA, 1L, 2L, 1L), levels = c("u", 
+| "v", "w"), class = "factor"), o = structure(c(1L, NA, 3L, 2L, 
+| 3L), levels = c("1", "2", "3"), class = c("ordered", "factor"
+| )), d = structure(c(19784, NA, 19780, 19785, 19783), class = "Date"), 
+|     t = structure(c(1711855800, NA, 1711841400, 1711859400, 1711852200
+|     ), class = c("POSIXct", "POSIXt"), tzone = "Europe/Berlin"), 
+|     u = structure(c(5L, NA, 1L, 6L, 4L), class = c("POSIXct", 
+|     "POSIXt")), l = c(TRUE, NA, TRUE, NA, NA), z = c(-0, NA, 
+|     1.5, 2, Inf)), row.names = c("5", "NA", "1", "6", "4"), class = "data.frame")
+| [1] 5
+| $a
+| NULL
+| 
+| $b
+| NULL
+| 
+| $f
+| [1] "levels" "class" 
+| 
+| $o
+| [1] "levels" "class" 
+| 
+| $d
+| [1] "class"
+| 
+| $t
+| [1] "class" "tzone"
+| 
+| $u
+| [1] "class"
+| 
+| $l
+| NULL
+| 
+| $z
+| NULL
+| 
+| --- P 15 F 
+| [1] "names"     "row.names" "class"    
+| structure(list(a = c(5L, NA, 1L, 6L, 4L), b = c("e", NA, "a", 
+| "f", "d"), f = structure(c(3L, NA, 1L, 2L, 1L), levels = c("u", 
+| "v", "w"), class = "factor"), o = structure(c(1L, NA, 3L, 2L, 
+| 3L), levels = c("1", "2", "3"), class = c("ordered", "factor"
+| )), d = structure(c(19784, NA, 19780, 19785, 19783), class = "Date"), 
+|     t = structure(c(1711855800, NA, 1711841400, 1711859400, 1711852200
+|     ), class = c("POSIXct", "POSIXt"), tzone = "Europe/Berlin"), 
+|     u = structure(c(5L, NA, 1L, 6L, 4L), class = c("POSIXct", 
+|     "POSIXt")), l = c(TRUE, NA, TRUE, NA, NA), z = c(-0, NA, 
+|     1.5, 2, Inf)), row.names = c("5", "NA", "1", "6", "4"), class = "data.frame")
+| [1] 5
+| $a
+| NULL
+| 
+| $b
+| NULL
+| 
+| $f
+| [1] "levels" "class" 
+| 
+| $o
+| [1] "levels" "class" 
+| 
+| $d
+| [1] "class"
+| 
+| $t
+| [1] "class" "tzone"
+| 
+| $u
+| [1] "class"
+| 
+| $l
+| NULL
+| 
+| $z
+| NULL
+| 
+| --- P 16 
+| [1] "names"     "row.names" "class"    
+| structure(list(a = c(2L, NA), b = c("b", NA), f = structure(c(2L, 
+| NA), levels = c("u", "v", "w"), class = "factor"), o = structure(c(1L, 
+| NA), levels = c("1", "2", "3"), class = c("ordered", "factor"
+| )), d = structure(c(19781, NA), class = "Date"), t = structure(c(1711845000, 
+| NA), class = c("POSIXct", "POSIXt"), tzone = "Europe/Berlin"), 
+|     u = structure(c(2L, NA), class = c("POSIXct", "POSIXt")), 
+|     l = c(NA, NA), z = c(NA_real_, NA_real_)), row.names = c("2", 
+| "NA"), class = "data.frame")
+| [1] 2
+| $a
+| NULL
+| 
+| $b
+| NULL
+| 
+| $f
+| [1] "levels" "class" 
+| 
+| $o
+| [1] "levels" "class" 
+| 
+| $d
+| [1] "class"
+| 
+| $t
+| [1] "class" "tzone"
+| 
+| $u
+| [1] "class"
+| 
+| $l
+| NULL
+| 
+| $z
+| NULL
+| 
+| --- P 16 F 
+| [1] "names"     "row.names" "class"    
+| structure(list(a = c(2L, NA), b = c("b", NA), f = structure(c(2L, 
+| NA), levels = c("u", "v", "w"), class = "factor"), o = structure(c(1L, 
+| NA), levels = c("1", "2", "3"), class = c("ordered", "factor"
+| )), d = structure(c(19781, NA), class = "Date"), t = structure(c(1711845000, 
+| NA), class = c("POSIXct", "POSIXt"), tzone = "Europe/Berlin"), 
+|     u = structure(c(2L, NA), class = c("POSIXct", "POSIXt")), 
+|     l = c(NA, NA), z = c(NA_real_, NA_real_)), row.names = c("2", 
+| "NA"), class = "data.frame")
+| [1] 2
+| $a
+| NULL
+| 
+| $b
+| NULL
+| 
+| $f
+| [1] "levels" "class" 
+| 
+| $o
+| [1] "levels" "class" 
+| 
+| $d
+| [1] "class"
+| 
+| $t
+| [1] "class" "tzone"
+| 
+| $u
+| [1] "class"
+| 
+| $l
+| NULL
+| 
+| $z
+| NULL
+| 
+| --- P 17 
+| [1] "names"     "row.names" "class"    
+| structure(list(a = c(NA_integer_, NA_integer_), b = c(NA_character_, 
+| NA_character_), f = structure(c(NA_integer_, NA_integer_), levels = c("u", 
+| "v", "w"), class = "factor"), o = structure(c(NA_integer_, NA_integer_
+| ), levels = c("1", "2", "3"), class = c("ordered", "factor")), 
+|     d = structure(c(NA_real_, NA_real_), class = "Date"), t = structure(c(NA_real_, 
+|     NA_real_), class = c("POSIXct", "POSIXt"), tzone = "Europe/Berlin"), 
+|     u = structure(c(NA_integer_, NA_integer_), class = c("POSIXct", 
+|     "POSIXt")), l = c(NA, NA), z = c(NA_real_, NA_real_)), row.names = c("NA", 
+| "NA.1"), class = "data.frame")
+| [1] 2
+| $a
+| NULL
+| 
+| $b
+| NULL
+| 
+| $f
+| [1] "levels" "class" 
+| 
+| $o
+| [1] "levels" "class" 
+| 
+| $d
+| [1] "class"
+| 
+| $t
+| [1] "class" "tzone"
+| 
+| $u
+| [1] "class"
+| 
+| $l
+| NULL
+| 
+| $z
+| NULL
+| 
+| --- P 17 F 
+| [1] "names"     "row.names" "class"    
+| structure(list(a = c(NA_integer_, NA_integer_), b = c(NA_character_, 
+| NA_character_), f = structure(c(NA_integer_, NA_integer_), levels = c("u", 
+| "v", "w"), class = "factor"), o = structure(c(NA_integer_, NA_integer_
+| ), levels = c("1", "2", "3"), class = c("ordered", "factor")), 
+|     d = structure(c(NA_real_, NA_real_), class = "Date"), t = structure(c(NA_real_, 
+|     NA_real_), class = c("POSIXct", "POSIXt"), tzone = "Europe/Berlin"), 
+|     u = structure(c(NA_integer_, NA_integer_), class = c("POSIXct", 
+|     "POSIXt")), l = c(NA, NA), z = c(NA_real_, NA_real_)), row.names = c("NA", 
+| "NA.1"), class = "data.frame")
+| [1] 2
+| $a
+| NULL
+| 
+| $b
+| NULL
+| 
+| $f
+| [1] "levels" "class" 
+| 
+| $o
+| [1] "levels" "class" 
+| 
+| $d
+| [1] "class"
+| 
+| $t
+| [1] "class" "tzone"
+| 
+| $u
+| [1] "class"
+| 
+| $l
+| NULL
+| 
+| $z
+| NULL
+| 
+| --- P 18 
+| [1] "names"     "row.names" "class"    
+| structure(list(a = integer(0), b = character(0), f = structure(integer(0), levels = c("u", 
+| "v", "w"), class = "factor"), o = structure(integer(0), levels = c("1", 
+| "2", "3"), class = c("ordered", "factor")), d = structure(numeric(0), class = "Date"), 
+|     t = structure(numeric(0), class = c("POSIXct", "POSIXt"), tzone = "Europe/Berlin"), 
+|     u = structure(integer(0), class = c("POSIXct", "POSIXt")), 
+|     l = logical(0), z = numeric(0)), row.names = integer(0), class = "data.frame")
+| [1] 0
+| $a
+| NULL
+| 
+| $b
+| NULL
+| 
+| $f
+| [1] "levels" "class" 
+| 
+| $o
+| [1] "levels" "class" 
+| 
+| $d
+| [1] "class"
+| 
+| $t
+| [1] "class" "tzone"
+| 
+| $u
+| [1] "class"
+| 
+| $l
+| NULL
+| 
+| $z
+| NULL
+| 
+| --- P 18 F 
+| [1] "names"     "row.names" "class"    
+| structure(list(a = integer(0), b = character(0), f = structure(integer(0), levels = c("u", 
+| "v", "w"), class = "factor"), o = structure(integer(0), levels = c("1", 
+| "2", "3"), class = c("ordered", "factor")), d = structure(numeric(0), class = "Date"), 
+|     t = structure(numeric(0), class = c("POSIXct", "POSIXt"), tzone = "Europe/Berlin"), 
+|     u = structure(integer(0), class = c("POSIXct", "POSIXt")), 
+|     l = logical(0), z = numeric(0)), row.names = integer(0), class = "data.frame")
+| [1] 0
+| $a
+| NULL
+| 
+| $b
+| NULL
+| 
+| $f
+| [1] "levels" "class" 
+| 
+| $o
+| [1] "levels" "class" 
+| 
+| $d
+| [1] "class"
+| 
+| $t
+| [1] "class" "tzone"
+| 
+| $u
+| [1] "class"
+| 
+| $l
+| NULL
+| 
+| $z
+| NULL
+| 
+| --- P 19 
+| [1] "names"     "row.names" "class"    
+| structure(list(a = c(5L, 2L), b = c("e", "b"), f = structure(3:2, levels = c("u", 
+| "v", "w"), class = "factor"), o = structure(c(1L, 1L), levels = c("1", 
+| "2", "3"), class = c("ordered", "factor")), d = structure(c(19784, 
+| 19781), class = "Date"), t = structure(c(1711855800, 1711845000
+| ), class = c("POSIXct", "POSIXt"), tzone = "Europe/Berlin"), 
+|     u = structure(c(5L, 2L), class = c("POSIXct", "POSIXt")), 
+|     l = c(TRUE, NA), z = c(-0, NA)), row.names = c(5L, 2L), class = "data.frame")
+| [1] 2
+| $a
+| NULL
+| 
+| $b
+| NULL
+| 
+| $f
+| [1] "levels" "class" 
+| 
+| $o
+| [1] "levels" "class" 
+| 
+| $d
+| [1] "class"
+| 
+| $t
+| [1] "class" "tzone"
+| 
+| $u
+| [1] "class"
+| 
+| $l
+| NULL
+| 
+| $z
+| NULL
+| 
+| --- P 19 F 
+| [1] "names"     "row.names" "class"    
+| structure(list(a = c(5L, 2L), b = c("e", "b"), f = structure(3:2, levels = c("u", 
+| "v", "w"), class = "factor"), o = structure(c(1L, 1L), levels = c("1", 
+| "2", "3"), class = c("ordered", "factor")), d = structure(c(19784, 
+| 19781), class = "Date"), t = structure(c(1711855800, 1711845000
+| ), class = c("POSIXct", "POSIXt"), tzone = "Europe/Berlin"), 
+|     u = structure(c(5L, 2L), class = c("POSIXct", "POSIXt")), 
+|     l = c(TRUE, NA), z = c(-0, NA)), row.names = c(5L, 2L), class = "data.frame")
+| [1] 2
+| $a
+| NULL
+| 
+| $b
+| NULL
+| 
+| $f
+| [1] "levels" "class" 
+| 
+| $o
+| [1] "levels" "class" 
+| 
+| $d
+| [1] "class"
+| 
+| $t
+| [1] "class" "tzone"
+| 
+| $u
+| [1] "class"
+| 
+| $l
+| NULL
+| 
+| $z
+| NULL
+| 
+| --- P 20 
+| [1] "names"     "row.names" "class"    
+| structure(list(a = c(2L, 5L), b = c("b", "e"), f = structure(2:3, levels = c("u", 
+| "v", "w"), class = "factor"), o = structure(c(1L, 1L), levels = c("1", 
+| "2", "3"), class = c("ordered", "factor")), d = structure(c(19781, 
+| 19784), class = "Date"), t = structure(c(1711845000, 1711855800
+| ), class = c("POSIXct", "POSIXt"), tzone = "Europe/Berlin"), 
+|     u = structure(c(2L, 5L), class = c("POSIXct", "POSIXt")), 
+|     l = c(NA, TRUE), z = c(NA, -0)), row.names = c(2L, 5L), class = "data.frame")
+| [1] 2
+| $a
+| NULL
+| 
+| $b
+| NULL
+| 
+| $f
+| [1] "levels" "class" 
+| 
+| $o
+| [1] "levels" "class" 
+| 
+| $d
+| [1] "class"
+| 
+| $t
+| [1] "class" "tzone"
+| 
+| $u
+| [1] "class"
+| 
+| $l
+| NULL
+| 
+| $z
+| NULL
+| 
+| --- P 20 F 
+| [1] "names"     "row.names" "class"    
+| structure(list(a = c(2L, 5L), b = c("b", "e"), f = structure(2:3, levels = c("u", 
+| "v", "w"), class = "factor"), o = structure(c(1L, 1L), levels = c("1", 
+| "2", "3"), class = c("ordered", "factor")), d = structure(c(19781, 
+| 19784), class = "Date"), t = structure(c(1711845000, 1711855800
+| ), class = c("POSIXct", "POSIXt"), tzone = "Europe/Berlin"), 
+|     u = structure(c(2L, 5L), class = c("POSIXct", "POSIXt")), 
+|     l = c(NA, TRUE), z = c(NA, -0)), row.names = c(2L, 5L), class = "data.frame")
+| [1] 2
+| $a
+| NULL
+| 
+| $b
+| NULL
+| 
+| $f
+| [1] "levels" "class" 
+| 
+| $o
+| [1] "levels" "class" 
+| 
+| $d
+| [1] "class"
+| 
+| $t
+| [1] "class" "tzone"
+| 
+| $u
+| [1] "class"
+| 
+| $l
+| NULL
+| 
+| $z
+| NULL
+| 
+| --- D j 1 
+| [1] "names"     "row.names" "class"    
+| structure(list(a = c(4L, 2L), b = c("d", "b"), f = structure(1:2, levels = c("u", 
+| "v", "w"), class = "factor")), row.names = c(4L, 2L), class = "data.frame")
+| [1] 2
+| $a
+| NULL
+| 
+| $b
+| NULL
+| 
+| $f
+| [1] "levels" "class" 
+| 
+| --- D j 1 F 
+| [1] "names"     "row.names" "class"    
+| structure(list(a = c(4L, 2L), b = c("d", "b"), f = structure(1:2, levels = c("u", 
+| "v", "w"), class = "factor")), row.names = c(4L, 2L), class = "data.frame")
+| [1] 2
+| $a
+| NULL
+| 
+| $b
+| NULL
+| 
+| $f
+| [1] "levels" "class" 
+| 
+| --- D j 1 T 
+| [1] "names"
+| list(a = 3L, b = "c", f = structure(NA_integer_, levels = c("u", 
+| "v", "w"), class = "factor"))
+| --- D j 2 
+| [1] "names"     "row.names" "class"    
+| structure(list(f = structure(1:2, levels = c("u", "v", "w"), class = "factor"), 
+|     b = c("d", "b"), a = c(4L, 2L)), row.names = c(4L, 2L), class = "data.frame")
+| [1] 2
+| $f
+| [1] "levels" "class" 
+| 
+| $b
+| NULL
+| 
+| $a
+| NULL
+| 
+| --- D j 2 F 
+| [1] "names"     "row.names" "class"    
+| structure(list(f = structure(1:2, levels = c("u", "v", "w"), class = "factor"), 
+|     b = c("d", "b"), a = c(4L, 2L)), row.names = c(4L, 2L), class = "data.frame")
+| [1] 2
+| $f
+| [1] "levels" "class" 
+| 
+| $b
+| NULL
+| 
+| $a
+| NULL
+| 
+| --- D j 2 T 
+| [1] "names"
+| list(f = structure(NA_integer_, levels = c("u", "v", "w"), class = "factor"), 
+|     b = "c", a = 3L)
+| --- D j 3 
+| [1] "names"     "row.names" "class"    
+| structure(list(b = c("d", "b"), u = structure(c(4L, 2L), class = c("POSIXct", 
+| "POSIXt"))), row.names = c(4L, 2L), class = "data.frame")
+| [1] 2
+| $b
+| NULL
+| 
+| $u
+| [1] "class"
+| 
+| --- D j 3 F 
+| [1] "names"     "row.names" "class"    
+| structure(list(b = c("d", "b"), u = structure(c(4L, 2L), class = c("POSIXct", 
+| "POSIXt"))), row.names = c(4L, 2L), class = "data.frame")
+| [1] 2
+| $b
+| NULL
+| 
+| $u
+| [1] "class"
+| 
+| --- D j 3 T 
+| [1] "names"
+| list(b = "c", u = structure(3L, class = c("POSIXct", "POSIXt"
+| )))
+| --- D j 4 
+| [1] "levels" "class" 
+| structure(1:2, levels = c("u", "v", "w"), class = "factor")
+| --- D j 4 F 
+| [1] "names"     "row.names" "class"    
+| structure(list(f = structure(1:2, levels = c("u", "v", "w"), class = "factor")), row.names = c(4L, 
+| 2L), class = "data.frame")
+| [1] 2
+| $f
+| [1] "levels" "class" 
+| 
+| --- D j 4 T 
+| [1] "levels" "class" 
+| structure(NA_integer_, levels = c("u", "v", "w"), class = "factor")
+| --- D j 5 
+| [1] "names"     "row.names" "class"    
+| structure(list(t = structure(c(1711852200, 1711845000), class = c("POSIXct", 
+| "POSIXt"), tzone = "Europe/Berlin"), a = c(4L, 2L)), row.names = c(4L, 
+| 2L), class = "data.frame")
+| [1] 2
+| $t
+| [1] "class" "tzone"
+| 
+| $a
+| NULL
+| 
+| --- D j 5 F 
+| [1] "names"     "row.names" "class"    
+| structure(list(t = structure(c(1711852200, 1711845000), class = c("POSIXct", 
+| "POSIXt"), tzone = "Europe/Berlin"), a = c(4L, 2L)), row.names = c(4L, 
+| 2L), class = "data.frame")
+| [1] 2
+| $t
+| [1] "class" "tzone"
+| 
+| $a
+| NULL
+| 
+| --- D j 5 T 
+| [1] "names"
+| list(t = structure(1711848600, class = c("POSIXct", "POSIXt"), tzone = "Europe/Berlin"), 
+|     a = 3L)
+| --- D j 6 
+| [1] "names"     "row.names" "class"    
+| structure(list(b = c("d", "b"), f = structure(1:2, levels = c("u", 
+| "v", "w"), class = "factor"), o = structure(c(3L, 1L), levels = c("1", 
+| "2", "3"), class = c("ordered", "factor")), d = structure(c(19783, 
+| 19781), class = "Date"), t = structure(c(1711852200, 1711845000
+| ), class = c("POSIXct", "POSIXt"), tzone = "Europe/Berlin"), 
+|     u = structure(c(4L, 2L), class = c("POSIXct", "POSIXt")), 
+|     l = c(NA, NA), z = c(Inf, NA)), row.names = c(4L, 2L), class = "data.frame")
+| [1] 2
+| $b
+| NULL
+| 
+| $f
+| [1] "levels" "class" 
+| 
+| $o
+| [1] "levels" "class" 
+| 
+| $d
+| [1] "class"
+| 
+| $t
+| [1] "class" "tzone"
+| 
+| $u
+| [1] "class"
+| 
+| $l
+| NULL
+| 
+| $z
+| NULL
+| 
+| --- D j 6 F 
+| [1] "names"     "row.names" "class"    
+| structure(list(b = c("d", "b"), f = structure(1:2, levels = c("u", 
+| "v", "w"), class = "factor"), o = structure(c(3L, 1L), levels = c("1", 
+| "2", "3"), class = c("ordered", "factor")), d = structure(c(19783, 
+| 19781), class = "Date"), t = structure(c(1711852200, 1711845000
+| ), class = c("POSIXct", "POSIXt"), tzone = "Europe/Berlin"), 
+|     u = structure(c(4L, 2L), class = c("POSIXct", "POSIXt")), 
+|     l = c(NA, NA), z = c(Inf, NA)), row.names = c(4L, 2L), class = "data.frame")
+| [1] 2
+| $b
+| NULL
+| 
+| $f
+| [1] "levels" "class" 
+| 
+| $o
+| [1] "levels" "class" 
+| 
+| $d
+| [1] "class"
+| 
+| $t
+| [1] "class" "tzone"
+| 
+| $u
+| [1] "class"
+| 
+| $l
+| NULL
+| 
+| $z
+| NULL
+| 
+| --- D j 6 T 
+| [1] "names"
+| list(b = "c", f = structure(NA_integer_, levels = c("u", "v", 
+| "w"), class = "factor"), o = structure(2L, levels = c("1", "2", 
+| "3"), class = c("ordered", "factor")), d = structure(19782, class = "Date"), 
+|     t = structure(1711848600, class = c("POSIXct", "POSIXt"), tzone = "Europe/Berlin"), 
+|     u = structure(3L, class = c("POSIXct", "POSIXt")), l = TRUE, 
+|     z = NaN)
+| --- D j 7 
+| [1] "names"     "row.names" "class"    
+| structure(list(l = c(NA, NA), z = c(Inf, NA)), row.names = c(4L, 
+| 2L), class = "data.frame")
+| [1] 2
+| $l
+| NULL
+| 
+| $z
+| NULL
+| 
+| --- D j 7 F 
+| [1] "names"     "row.names" "class"    
+| structure(list(l = c(NA, NA), z = c(Inf, NA)), row.names = c(4L, 
+| 2L), class = "data.frame")
+| [1] 2
+| $l
+| NULL
+| 
+| $z
+| NULL
+| 
+| --- D j 7 T 
+| [1] "names"
+| list(l = TRUE, z = NaN)
+| --- D j 8 
+| [1] "names"     "row.names" "class"    
+| structure(list(), names = character(0), row.names = c(4L, 2L), class = "data.frame")
+| [1] 2
+| named list()
+| --- D j 8 F 
+| [1] "names"     "row.names" "class"    
+| structure(list(), names = character(0), row.names = c(4L, 2L), class = "data.frame")
+| [1] 2
+| named list()
+| --- D j 8 T 
+| [1] "names"     "row.names" "class"    
+| structure(list(), names = character(0), row.names = 3L, class = "data.frame")
+| [1] 1
+| named list()
+| --- D j 9 
+| [1] "names"     "row.names" "class"    
+| structure(list(a = c(4L, 2L), a.1 = c(4L, 2L)), row.names = c(4L, 
+| 2L), class = "data.frame")
+| [1] 2
+| $a
+| NULL
+| 
+| $a.1
+| NULL
+| 
+| --- D j 9 F 
+| [1] "names"     "row.names" "class"    
+| structure(list(a = c(4L, 2L), a.1 = c(4L, 2L)), row.names = c(4L, 
+| 2L), class = "data.frame")
+| [1] 2
+| $a
+| NULL
+| 
+| $a.1
+| NULL
+| 
+| --- D j 9 T 
+| [1] "names"
+| list(a = 3L, a = 3L)
+| --- D j 10 
+| NULL
+| NULL
+| --- D j 10 F 
+| <simpleError in `[.data.frame`(X, c(4, 2), j, drop = FALSE): undefined columns selected>
+| --- D j 10 T 
+| NULL
+| NULL
+| --- D j 11 
+| <simpleError in `[.data.frame`(X, c(4, 2), j): undefined columns selected>
+| --- D j 11 F 
+| <simpleError in `[.data.frame`(X, c(4, 2), j, drop = FALSE): undefined columns selected>
+| --- D j 11 T 
+| <simpleError in `[.data.frame`(X, 3, j, drop = TRUE): undefined columns selected>
+| --- D j 12 
+| [1] "names"     "row.names" "class"    
+| structure(list(a = c(4L, 2L), b = c("d", "b"), f = structure(1:2, levels = c("u", 
+| "v", "w"), class = "factor"), o = structure(c(3L, 1L), levels = c("1", 
+| "2", "3"), class = c("ordered", "factor")), d = structure(c(19783, 
+| 19781), class = "Date"), t = structure(c(1711852200, 1711845000
+| ), class = c("POSIXct", "POSIXt"), tzone = "Europe/Berlin"), 
+|     u = structure(c(4L, 2L), class = c("POSIXct", "POSIXt")), 
+|     l = c(NA, NA), z = c(Inf, NA)), row.names = c(4L, 2L), class = "data.frame")
+| [1] 2
+| $a
+| NULL
+| 
+| $b
+| NULL
+| 
+| $f
+| [1] "levels" "class" 
+| 
+| $o
+| [1] "levels" "class" 
+| 
+| $d
+| [1] "class"
+| 
+| $t
+| [1] "class" "tzone"
+| 
+| $u
+| [1] "class"
+| 
+| $l
+| NULL
+| 
+| $z
+| NULL
+| 
+| --- D j 12 F 
+| [1] "names"     "row.names" "class"    
+| structure(list(a = c(4L, 2L), b = c("d", "b"), f = structure(1:2, levels = c("u", 
+| "v", "w"), class = "factor"), o = structure(c(3L, 1L), levels = c("1", 
+| "2", "3"), class = c("ordered", "factor")), d = structure(c(19783, 
+| 19781), class = "Date"), t = structure(c(1711852200, 1711845000
+| ), class = c("POSIXct", "POSIXt"), tzone = "Europe/Berlin"), 
+|     u = structure(c(4L, 2L), class = c("POSIXct", "POSIXt")), 
+|     l = c(NA, NA), z = c(Inf, NA)), row.names = c(4L, 2L), class = "data.frame")
+| [1] 2
+| $a
+| NULL
+| 
+| $b
+| NULL
+| 
+| $f
+| [1] "levels" "class" 
+| 
+| $o
+| [1] "levels" "class" 
+| 
+| $d
+| [1] "class"
+| 
+| $t
+| [1] "class" "tzone"
+| 
+| $u
+| [1] "class"
+| 
+| $l
+| NULL
+| 
+| $z
+| NULL
+| 
+| --- D j 12 T 
+| [1] "names"
+| list(a = 3L, b = "c", f = structure(NA_integer_, levels = c("u", 
+| "v", "w"), class = "factor"), o = structure(2L, levels = c("1", 
+| "2", "3"), class = c("ordered", "factor")), d = structure(19782, class = "Date"), 
+|     t = structure(1711848600, class = c("POSIXct", "POSIXt"), tzone = "Europe/Berlin"), 
+|     u = structure(3L, class = c("POSIXct", "POSIXt")), l = TRUE, 
+|     z = NaN)
+| --- D j 13 
+| <simpleError in `[.data.frame`(X, c(4, 2), j): undefined columns selected>
+| --- D j 13 F 
+| <simpleError in `[.data.frame`(X, c(4, 2), j, drop = FALSE): undefined columns selected>
+| --- D j 13 T 
+| <simpleError in `[.data.frame`(X, 3, j, drop = TRUE): undefined columns selected>
+| --- D j 14 
+| [1] "names"     "row.names" "class"    
+| structure(list(), names = character(0), row.names = c(4L, 2L), class = "data.frame")
+| [1] 2
+| named list()
+| --- D j 14 F 
+| [1] "names"     "row.names" "class"    
+| structure(list(), names = character(0), row.names = c(4L, 2L), class = "data.frame")
+| [1] 2
+| named list()
+| --- D j 14 T 
+| [1] "names"     "row.names" "class"    
+| structure(list(), names = character(0), row.names = 3L, class = "data.frame")
+| [1] 1
+| named list()
+| --- D j 15 
+| <simpleError in `[.data.frame`(X, c(4, 2), j): undefined columns selected>
+| --- D j 15 F 
+| <simpleError in `[.data.frame`(X, c(4, 2), j, drop = FALSE): undefined columns selected>
+| --- D j 15 T 
+| <simpleError in `[.data.frame`(X, 3, j, drop = TRUE): undefined columns selected>
+| --- D j 16 
+| NULL
+| NULL
+| --- D j 16 F 
+| <simpleError in `[.data.frame`(X, c(4, 2), j, drop = FALSE): undefined columns selected>
+| --- D j 16 T 
+| NULL
+| NULL
+| --- D j 17 
+| NULL
+| c(4L, 2L)
+| --- D j 17 F 
+| [1] "names"     "row.names" "class"    
+| structure(list(a = c(4L, 2L)), row.names = c(4L, 2L), class = "data.frame")
+| [1] 2
+| $a
+| NULL
+| 
+| --- D j 17 T 
+| NULL
+| 3L
+| --- D j 18 
+| <simpleError in x[j]: only 0's may be mixed with negative subscripts>
+| --- D j 18 F 
+| <simpleError in x[j]: only 0's may be mixed with negative subscripts>
+| --- D j 18 T 
+| <simpleError in x[j]: only 0's may be mixed with negative subscripts>
+| --- D j 19 
+| NULL
+| c(4L, 2L)
+| --- D j 19 F 
+| [1] "names"     "row.names" "class"    
+| structure(list(a = c(4L, 2L)), row.names = c(4L, 2L), class = "data.frame")
+| [1] 2
+| $a
+| NULL
+| 
+| --- D j 19 T 
+| NULL
+| 3L
+| --- D j 20 
+| [1] "class"
+| structure(c(19783, 19781), class = "Date")
+| --- D j 20 F 
+| [1] "names"     "row.names" "class"    
+| structure(list(d = structure(c(19783, 19781), class = "Date")), row.names = c(4L, 
+| 2L), class = "data.frame")
+| [1] 2
+| $d
+| [1] "class"
+| 
+| --- D j 20 T 
+| [1] "class"
+| structure(19782, class = "Date")
+| --- S j 1 
+| [1] "names"     "row.names" "class"    
+| structure(list(a = c(4L, 2L), b = c("d", "b"), f = structure(1:2, levels = c("u", 
+| "v", "w"), class = "factor")), row.names = c("r3", "r5"), class = "data.frame")
+| [1] 2
+| $a
+| NULL
+| 
+| $b
+| NULL
+| 
+| $f
+| [1] "levels" "class" 
+| 
+| --- S j 1 F 
+| [1] "names"     "row.names" "class"    
+| structure(list(a = c(4L, 2L), b = c("d", "b"), f = structure(1:2, levels = c("u", 
+| "v", "w"), class = "factor")), row.names = c("r3", "r5"), class = "data.frame")
+| [1] 2
+| $a
+| NULL
+| 
+| $b
+| NULL
+| 
+| $f
+| [1] "levels" "class" 
+| 
+| --- S j 1 T 
+| [1] "names"
+| list(a = 3L, b = "c", f = structure(NA_integer_, levels = c("u", 
+| "v", "w"), class = "factor"))
+| --- S j 2 
+| [1] "names"     "row.names" "class"    
+| structure(list(f = structure(1:2, levels = c("u", "v", "w"), class = "factor"), 
+|     b = c("d", "b"), a = c(4L, 2L)), row.names = c("r3", "r5"
+| ), class = "data.frame")
+| [1] 2
+| $f
+| [1] "levels" "class" 
+| 
+| $b
+| NULL
+| 
+| $a
+| NULL
+| 
+| --- S j 2 F 
+| [1] "names"     "row.names" "class"    
+| structure(list(f = structure(1:2, levels = c("u", "v", "w"), class = "factor"), 
+|     b = c("d", "b"), a = c(4L, 2L)), row.names = c("r3", "r5"
+| ), class = "data.frame")
+| [1] 2
+| $f
+| [1] "levels" "class" 
+| 
+| $b
+| NULL
+| 
+| $a
+| NULL
+| 
+| --- S j 2 T 
+| [1] "names"
+| list(f = structure(NA_integer_, levels = c("u", "v", "w"), class = "factor"), 
+|     b = "c", a = 3L)
+| --- S j 3 
+| [1] "names"     "row.names" "class"    
+| structure(list(b = c("d", "b"), u = structure(c(4L, 2L), class = c("POSIXct", 
+| "POSIXt"))), row.names = c("r3", "r5"), class = "data.frame")
+| [1] 2
+| $b
+| NULL
+| 
+| $u
+| [1] "class"
+| 
+| --- S j 3 F 
+| [1] "names"     "row.names" "class"    
+| structure(list(b = c("d", "b"), u = structure(c(4L, 2L), class = c("POSIXct", 
+| "POSIXt"))), row.names = c("r3", "r5"), class = "data.frame")
+| [1] 2
+| $b
+| NULL
+| 
+| $u
+| [1] "class"
+| 
+| --- S j 3 T 
+| [1] "names"
+| list(b = "c", u = structure(3L, class = c("POSIXct", "POSIXt"
+| )))
+| --- S j 4 
+| [1] "levels" "class" 
+| structure(1:2, levels = c("u", "v", "w"), class = "factor")
+| --- S j 4 F 
+| [1] "names"     "row.names" "class"    
+| structure(list(f = structure(1:2, levels = c("u", "v", "w"), class = "factor")), row.names = c("r3", 
+| "r5"), class = "data.frame")
+| [1] 2
+| $f
+| [1] "levels" "class" 
+| 
+| --- S j 4 T 
+| [1] "levels" "class" 
+| structure(NA_integer_, levels = c("u", "v", "w"), class = "factor")
+| --- S j 5 
+| [1] "names"     "row.names" "class"    
+| structure(list(t = structure(c(1711852200, 1711845000), class = c("POSIXct", 
+| "POSIXt"), tzone = "Europe/Berlin"), a = c(4L, 2L)), row.names = c("r3", 
+| "r5"), class = "data.frame")
+| [1] 2
+| $t
+| [1] "class" "tzone"
+| 
+| $a
+| NULL
+| 
+| --- S j 5 F 
+| [1] "names"     "row.names" "class"    
+| structure(list(t = structure(c(1711852200, 1711845000), class = c("POSIXct", 
+| "POSIXt"), tzone = "Europe/Berlin"), a = c(4L, 2L)), row.names = c("r3", 
+| "r5"), class = "data.frame")
+| [1] 2
+| $t
+| [1] "class" "tzone"
+| 
+| $a
+| NULL
+| 
+| --- S j 5 T 
+| [1] "names"
+| list(t = structure(1711848600, class = c("POSIXct", "POSIXt"), tzone = "Europe/Berlin"), 
+|     a = 3L)
+| --- S j 6 
+| [1] "names"     "row.names" "class"    
+| structure(list(b = c("d", "b"), f = structure(1:2, levels = c("u", 
+| "v", "w"), class = "factor"), o = structure(c(3L, 1L), levels = c("1", 
+| "2", "3"), class = c("ordered", "factor")), d = structure(c(19783, 
+| 19781), class = "Date"), t = structure(c(1711852200, 1711845000
+| ), class = c("POSIXct", "POSIXt"), tzone = "Europe/Berlin"), 
+|     u = structure(c(4L, 2L), class = c("POSIXct", "POSIXt")), 
+|     l = c(NA, NA), z = c(Inf, NA)), row.names = c("r3", "r5"), class = "data.frame")
+| [1] 2
+| $b
+| NULL
+| 
+| $f
+| [1] "levels" "class" 
+| 
+| $o
+| [1] "levels" "class" 
+| 
+| $d
+| [1] "class"
+| 
+| $t
+| [1] "class" "tzone"
+| 
+| $u
+| [1] "class"
+| 
+| $l
+| NULL
+| 
+| $z
+| NULL
+| 
+| --- S j 6 F 
+| [1] "names"     "row.names" "class"    
+| structure(list(b = c("d", "b"), f = structure(1:2, levels = c("u", 
+| "v", "w"), class = "factor"), o = structure(c(3L, 1L), levels = c("1", 
+| "2", "3"), class = c("ordered", "factor")), d = structure(c(19783, 
+| 19781), class = "Date"), t = structure(c(1711852200, 1711845000
+| ), class = c("POSIXct", "POSIXt"), tzone = "Europe/Berlin"), 
+|     u = structure(c(4L, 2L), class = c("POSIXct", "POSIXt")), 
+|     l = c(NA, NA), z = c(Inf, NA)), row.names = c("r3", "r5"), class = "data.frame")
+| [1] 2
+| $b
+| NULL
+| 
+| $f
+| [1] "levels" "class" 
+| 
+| $o
+| [1] "levels" "class" 
+| 
+| $d
+| [1] "class"
+| 
+| $t
+| [1] "class" "tzone"
+| 
+| $u
+| [1] "class"
+| 
+| $l
+| NULL
+| 
+| $z
+| NULL
+| 
+| --- S j 6 T 
+| [1] "names"
+| list(b = "c", f = structure(NA_integer_, levels = c("u", "v", 
+| "w"), class = "factor"), o = structure(2L, levels = c("1", "2", 
+| "3"), class = c("ordered", "factor")), d = structure(19782, class = "Date"), 
+|     t = structure(1711848600, class = c("POSIXct", "POSIXt"), tzone = "Europe/Berlin"), 
+|     u = structure(3L, class = c("POSIXct", "POSIXt")), l = TRUE, 
+|     z = NaN)
+| --- S j 7 
+| [1] "names"     "row.names" "class"    
+| structure(list(l = c(NA, NA), z = c(Inf, NA)), row.names = c("r3", 
+| "r5"), class = "data.frame")
+| [1] 2
+| $l
+| NULL
+| 
+| $z
+| NULL
+| 
+| --- S j 7 F 
+| [1] "names"     "row.names" "class"    
+| structure(list(l = c(NA, NA), z = c(Inf, NA)), row.names = c("r3", 
+| "r5"), class = "data.frame")
+| [1] 2
+| $l
+| NULL
+| 
+| $z
+| NULL
+| 
+| --- S j 7 T 
+| [1] "names"
+| list(l = TRUE, z = NaN)
+| --- S j 8 
+| [1] "names"     "row.names" "class"    
+| structure(list(), names = character(0), row.names = c("r3", "r5"
+| ), class = "data.frame")
+| [1] 2
+| named list()
+| --- S j 8 F 
+| [1] "names"     "row.names" "class"    
+| structure(list(), names = character(0), row.names = c("r3", "r5"
+| ), class = "data.frame")
+| [1] 2
+| named list()
+| --- S j 8 T 
+| [1] "names"     "row.names" "class"    
+| structure(list(), names = character(0), row.names = "r4", class = "data.frame")
+| [1] 1
+| named list()
+| --- S j 9 
+| [1] "names"     "row.names" "class"    
+| structure(list(a = c(4L, 2L), a.1 = c(4L, 2L)), row.names = c("r3", 
+| "r5"), class = "data.frame")
+| [1] 2
+| $a
+| NULL
+| 
+| $a.1
+| NULL
+| 
+| --- S j 9 F 
+| [1] "names"     "row.names" "class"    
+| structure(list(a = c(4L, 2L), a.1 = c(4L, 2L)), row.names = c("r3", 
+| "r5"), class = "data.frame")
+| [1] 2
+| $a
+| NULL
+| 
+| $a.1
+| NULL
+| 
+| --- S j 9 T 
+| [1] "names"
+| list(a = 3L, a = 3L)
+| --- S j 10 
+| NULL
+| NULL
+| --- S j 10 F 
+| <simpleError in `[.data.frame`(X, c(4, 2), j, drop = FALSE): undefined columns selected>
+| --- S j 10 T 
+| NULL
+| NULL
+| --- S j 11 
+| <simpleError in `[.data.frame`(X, c(4, 2), j): undefined columns selected>
+| --- S j 11 F 
+| <simpleError in `[.data.frame`(X, c(4, 2), j, drop = FALSE): undefined columns selected>
+| --- S j 11 T 
+| <simpleError in `[.data.frame`(X, 3, j, drop = TRUE): undefined columns selected>
+| --- S j 12 
+| [1] "names"     "row.names" "class"    
+| structure(list(a = c(4L, 2L), b = c("d", "b"), f = structure(1:2, levels = c("u", 
+| "v", "w"), class = "factor"), o = structure(c(3L, 1L), levels = c("1", 
+| "2", "3"), class = c("ordered", "factor")), d = structure(c(19783, 
+| 19781), class = "Date"), t = structure(c(1711852200, 1711845000
+| ), class = c("POSIXct", "POSIXt"), tzone = "Europe/Berlin"), 
+|     u = structure(c(4L, 2L), class = c("POSIXct", "POSIXt")), 
+|     l = c(NA, NA), z = c(Inf, NA)), row.names = c("r3", "r5"), class = "data.frame")
+| [1] 2
+| $a
+| NULL
+| 
+| $b
+| NULL
+| 
+| $f
+| [1] "levels" "class" 
+| 
+| $o
+| [1] "levels" "class" 
+| 
+| $d
+| [1] "class"
+| 
+| $t
+| [1] "class" "tzone"
+| 
+| $u
+| [1] "class"
+| 
+| $l
+| NULL
+| 
+| $z
+| NULL
+| 
+| --- S j 12 F 
+| [1] "names"     "row.names" "class"    
+| structure(list(a = c(4L, 2L), b = c("d", "b"), f = structure(1:2, levels = c("u", 
+| "v", "w"), class = "factor"), o = structure(c(3L, 1L), levels = c("1", 
+| "2", "3"), class = c("ordered", "factor")), d = structure(c(19783, 
+| 19781), class = "Date"), t = structure(c(1711852200, 1711845000
+| ), class = c("POSIXct", "POSIXt"), tzone = "Europe/Berlin"), 
+|     u = structure(c(4L, 2L), class = c("POSIXct", "POSIXt")), 
+|     l = c(NA, NA), z = c(Inf, NA)), row.names = c("r3", "r5"), class = "data.frame")
+| [1] 2
+| $a
+| NULL
+| 
+| $b
+| NULL
+| 
+| $f
+| [1] "levels" "class" 
+| 
+| $o
+| [1] "levels" "class" 
+| 
+| $d
+| [1] "class"
+| 
+| $t
+| [1] "class" "tzone"
+| 
+| $u
+| [1] "class"
+| 
+| $l
+| NULL
+| 
+| $z
+| NULL
+| 
+| --- S j 12 T 
+| [1] "names"
+| list(a = 3L, b = "c", f = structure(NA_integer_, levels = c("u", 
+| "v", "w"), class = "factor"), o = structure(2L, levels = c("1", 
+| "2", "3"), class = c("ordered", "factor")), d = structure(19782, class = "Date"), 
+|     t = structure(1711848600, class = c("POSIXct", "POSIXt"), tzone = "Europe/Berlin"), 
+|     u = structure(3L, class = c("POSIXct", "POSIXt")), l = TRUE, 
+|     z = NaN)
+| --- S j 13 
+| <simpleError in `[.data.frame`(X, c(4, 2), j): undefined columns selected>
+| --- S j 13 F 
+| <simpleError in `[.data.frame`(X, c(4, 2), j, drop = FALSE): undefined columns selected>
+| --- S j 13 T 
+| <simpleError in `[.data.frame`(X, 3, j, drop = TRUE): undefined columns selected>
+| --- S j 14 
+| [1] "names"     "row.names" "class"    
+| structure(list(), names = character(0), row.names = c("r3", "r5"
+| ), class = "data.frame")
+| [1] 2
+| named list()
+| --- S j 14 F 
+| [1] "names"     "row.names" "class"    
+| structure(list(), names = character(0), row.names = c("r3", "r5"
+| ), class = "data.frame")
+| [1] 2
+| named list()
+| --- S j 14 T 
+| [1] "names"     "row.names" "class"    
+| structure(list(), names = character(0), row.names = "r4", class = "data.frame")
+| [1] 1
+| named list()
+| --- S j 15 
+| <simpleError in `[.data.frame`(X, c(4, 2), j): undefined columns selected>
+| --- S j 15 F 
+| <simpleError in `[.data.frame`(X, c(4, 2), j, drop = FALSE): undefined columns selected>
+| --- S j 15 T 
+| <simpleError in `[.data.frame`(X, 3, j, drop = TRUE): undefined columns selected>
+| --- S j 16 
+| NULL
+| NULL
+| --- S j 16 F 
+| <simpleError in `[.data.frame`(X, c(4, 2), j, drop = FALSE): undefined columns selected>
+| --- S j 16 T 
+| NULL
+| NULL
+| --- S j 17 
+| NULL
+| c(4L, 2L)
+| --- S j 17 F 
+| [1] "names"     "row.names" "class"    
+| structure(list(a = c(4L, 2L)), row.names = c("r3", "r5"), class = "data.frame")
+| [1] 2
+| $a
+| NULL
+| 
+| --- S j 17 T 
+| NULL
+| 3L
+| --- S j 18 
+| <simpleError in x[j]: only 0's may be mixed with negative subscripts>
+| --- S j 18 F 
+| <simpleError in x[j]: only 0's may be mixed with negative subscripts>
+| --- S j 18 T 
+| <simpleError in x[j]: only 0's may be mixed with negative subscripts>
+| --- S j 19 
+| NULL
+| c(4L, 2L)
+| --- S j 19 F 
+| [1] "names"     "row.names" "class"    
+| structure(list(a = c(4L, 2L)), row.names = c("r3", "r5"), class = "data.frame")
+| [1] 2
+| $a
+| NULL
+| 
+| --- S j 19 T 
+| NULL
+| 3L
+| --- S j 20 
+| [1] "class"
+| structure(c(19783, 19781), class = "Date")
+| --- S j 20 F 
+| [1] "names"     "row.names" "class"    
+| structure(list(d = structure(c(19783, 19781), class = "Date")), row.names = c("r3", 
+| "r5"), class = "data.frame")
+| [1] 2
+| $d
+| [1] "class"
+| 
+| --- S j 20 T 
+| [1] "class"
+| structure(19782, class = "Date")
+| --- N 
+| [1] "names"     "row.names" "class"    
+| structure(list(a = c(3L, 1L), b = c("c", "a"), f = structure(c(NA, 
+| 1L), levels = c("u", "v", "w"), class = "factor"), o = structure(2:3, levels = c("1", 
+| "2", "3"), class = c("ordered", "factor")), d = structure(c(19782, 
+| 19780), class = "Date"), t = structure(c(1711848600, 1711841400
+| ), class = c("POSIXct", "POSIXt"), tzone = "Europe/Berlin"), 
+|     u = structure(c(3L, 1L), class = c("POSIXct", "POSIXt")), 
+|     l = c(TRUE, TRUE), z = c(NaN, 1.5)), row.names = c("y", "x"
+| ), class = "data.frame")
+| [1] 2
+| $a
+| NULL
+| 
+| $b
+| NULL
+| 
+| $f
+| [1] "levels" "class" 
+| 
+| $o
+| [1] "levels" "class" 
+| 
+| $d
+| [1] "class"
+| 
+| $t
+| [1] "class" "tzone"
+| 
+| $u
+| [1] "class"
+| 
+| $l
+| NULL
+| 
+| $z
+| NULL
+| 
+| --- N all 
+| [1] "names"     "row.names" "class"    
+| structure(list(a = 1:6, b = c("a", "b", "c", "d", "e", "f"), 
+|     f = structure(c(1L, 2L, NA, 1L, 3L, 2L), levels = c("u", 
+|     "v", "w"), class = "factor"), o = structure(c(3L, 1L, 2L, 
+|     3L, 1L, 2L), levels = c("1", "2", "3"), class = c("ordered", 
+|     "factor")), d = structure(c(19780, 19781, 19782, 19783, 19784, 
+|     19785), class = "Date"), t = structure(c(1711841400, 1711845000, 
+|     1711848600, 1711852200, 1711855800, 1711859400), class = c("POSIXct", 
+|     "POSIXt"), tzone = "Europe/Berlin"), u = structure(1:6, class = c("POSIXct", 
+|     "POSIXt")), l = c(TRUE, NA, TRUE, NA, TRUE, NA), z = c(1.5, 
+|     NA, NaN, Inf, -0, 2)), row.names = c("x", "x.1", "y", "NA", 
+| "NA.1", "z"), class = "data.frame")
+| [1] 6
+| $a
+| NULL
+| 
+| $b
+| NULL
+| 
+| $f
+| [1] "levels" "class" 
+| 
+| $o
+| [1] "levels" "class" 
+| 
+| $d
+| [1] "class"
+| 
+| $t
+| [1] "class" "tzone"
+| 
+| $u
+| [1] "class"
+| 
+| $l
+| NULL
+| 
+| $z
+| NULL
+| 
+| --- N j 
+| NULL
+| 4:5
+| --- N jj 
+| [1] "names"     "row.names" "class"    
+| structure(list(b = c("b", "a"), a = 2:1), row.names = c("x", 
+| "x.1"), class = "data.frame")
+| [1] 2
+| $b
+| NULL
+| 
+| $a
+| NULL
+| 
+| --- N ff 
+| [1] "names"     "row.names" "class"    
+| structure(list(b = c("a", "b", "c", "d", "e", "f")), row.names = c("x", 
+| "x.1", "y", "NA", "NA.1", "z"), class = "data.frame")
+| [1] 6
+| $b
+| NULL
+| 
+| --- M 
+| [1] "names"     "row.names" "class"    
+| structure(list(a = c(3L, 1L), b = c("c", "a"), f = structure(c(NA, 
+| 1L), levels = c("u", "v", "w"), class = "factor"), o = structure(2:3, levels = c("1", 
+| "2", "3"), class = c("ordered", "factor")), d = structure(c(19782, 
+| 19780), class = "Date"), t = structure(c(1711848600, 1711841400
+| ), class = c("POSIXct", "POSIXt"), tzone = "Europe/Berlin"), 
+|     u = structure(c(3L, 1L), class = c("POSIXct", "POSIXt")), 
+|     l = c(TRUE, TRUE), z = c(NaN, 1.5), m = structure(c(3L, 1L, 
+|     9L, 7L), dim = c(2L, 2L))), row.names = c(3L, 1L), class = "data.frame")
+| [1] 2
+| $a
+| NULL
+| 
+| $b
+| NULL
+| 
+| $f
+| [1] "levels" "class" 
+| 
+| $o
+| [1] "levels" "class" 
+| 
+| $d
+| [1] "class"
+| 
+| $t
+| [1] "class" "tzone"
+| 
+| $u
+| [1] "class"
+| 
+| $l
+| NULL
+| 
+| $z
+| NULL
+| 
+| $m
+| [1] "dim"
+| 
+| --- M all 
+| [1] "names"     "row.names" "class"    
+| structure(list(a = 1:6, b = c("a", "b", "c", "d", "e", "f"), 
+|     f = structure(c(1L, 2L, NA, 1L, 3L, 2L), levels = c("u", 
+|     "v", "w"), class = "factor"), o = structure(c(3L, 1L, 2L, 
+|     3L, 1L, 2L), levels = c("1", "2", "3"), class = c("ordered", 
+|     "factor")), d = structure(c(19780, 19781, 19782, 19783, 19784, 
+|     19785), class = "Date"), t = structure(c(1711841400, 1711845000, 
+|     1711848600, 1711852200, 1711855800, 1711859400), class = c("POSIXct", 
+|     "POSIXt"), tzone = "Europe/Berlin"), u = structure(1:6, class = c("POSIXct", 
+|     "POSIXt")), l = c(TRUE, NA, TRUE, NA, TRUE, NA), z = c(1.5, 
+|     NA, NaN, Inf, -0, 2), m = structure(1:12, dim = c(6L, 2L))), row.names = c(NA, 
+| 6L), class = "data.frame")
+| [1] 6
+| $a
+| NULL
+| 
+| $b
+| NULL
+| 
+| $f
+| [1] "levels" "class" 
+| 
+| $o
+| [1] "levels" "class" 
+| 
+| $d
+| [1] "class"
+| 
+| $t
+| [1] "class" "tzone"
+| 
+| $u
+| [1] "class"
+| 
+| $l
+| NULL
+| 
+| $z
+| NULL
+| 
+| $m
+| [1] "dim"
+| 
+| --- M j 
+| NULL
+| 4:5
+| --- M jj 
+| [1] "names"     "row.names" "class"    
+| structure(list(b = c("b", "a"), a = 2:1), row.names = 2:1, class = "data.frame")
+| [1] 2
+| $b
+| NULL
+| 
+| $a
+| NULL
+| 
+| --- M ff 
+| [1] "names"     "row.names" "class"    
+| structure(list(b = c("a", "b", "c", "d", "e", "f")), row.names = c(NA, 
+| 6L), class = "data.frame")
+| [1] 6
+| $b
+| NULL
+| 
+| --- I 
+| [1] "names"     "row.names" "class"    
+| structure(list(a = c(3L, 1L), i = structure(c(3L, 1L), class = "AsIs")), row.names = c(3L, 
+| 1L), class = "data.frame")
+| [1] 2
+| $a
+| NULL
+| 
+| $i
+| [1] "class"
+| 
+| --- I all 
+| [1] "names"     "row.names" "class"    
+| structure(list(a = 1:6, i = structure(1:6, class = "AsIs")), row.names = c(NA, 
+| 6L), class = "data.frame")
+| [1] 6
+| $a
+| NULL
+| 
+| $i
+| [1] "class"
+| 
+| --- I j 
+| NULL
+| 4:5
+| --- I jj 
+| [1] "names"     "row.names" "class"    
+| structure(list(i = structure(2:1, class = "AsIs"), a = 2:1), row.names = 2:1, class = "data.frame")
+| [1] 2
+| $i
+| [1] "class"
+| 
+| $a
+| NULL
+| 
+| --- I ff 
+| [1] "names"     "row.names" "class"    
+| structure(list(i = structure(1:6, class = "AsIs")), row.names = c(NA, 
+| 6L), class = "data.frame")
+| [1] 6
+| $i
+| [1] "class"
+| 
+| --- L 
+| [1] "names"     "row.names" "class"    
+| structure(list(a = c(3L, 1L), l = list(3L, 1L)), row.names = c(3L, 
+| 1L), class = "data.frame")
+| [1] 2
+| $a
+| NULL
+| 
+| $l
+| NULL
+| 
+| --- L all 
+| [1] "names"     "row.names" "class"    
+| structure(list(a = 1:6, l = list(1L, 2L, 3L, 4L, 5L, 6L)), row.names = c(NA, 
+| 6L), class = "data.frame")
+| [1] 6
+| $a
+| NULL
+| 
+| $l
+| NULL
+| 
+| --- L j 
+| NULL
+| 4:5
+| --- L jj 
+| [1] "names"     "row.names" "class"    
+| structure(list(l = list(2L, 1L), a = 2:1), row.names = 2:1, class = "data.frame")
+| [1] 2
+| $l
+| NULL
+| 
+| $a
+| NULL
+| 
+| --- L ff 
+| [1] "names"     "row.names" "class"    
+| structure(list(l = list(1L, 2L, 3L, 4L, 5L, 6L)), row.names = c(NA, 
+| 6L), class = "data.frame")
+| [1] 6
+| $l
+| NULL
+| 
+| --- dup names 
+| NULL
+| list(structure(list(a = 2:1, a = c("b", "a"), b = structure(2:1, levels = c("u", 
+| "v", "w"), class = "factor")), row.names = 2:1, class = "data.frame"), 
+|     structure(list(a = 2:1, a.1 = c("b", "a")), row.names = 2:1, class = "data.frame"), 
+|     structure(list(a = c("b", "a"), b = structure(2:1, levels = c("u", 
+|     "v", "w"), class = "factor")), row.names = 2:1, class = "data.frame"), 
+|     2:1, structure(1:2, levels = c("u", "v", "w"), class = "factor"))
+| --- na names 
+| NULL
+| list(structure(list(2:1, c("b", "a"), structure(2:1, levels = c("u", 
+| "v", "w"), class = "factor")), names = c("a", NA, "b"), row.names = 2:1, class = "data.frame"), 
+|     structure(list(2:1, c("b", "a")), names = c("a", NA), row.names = 2:1, class = "data.frame"), 
+|     structure(list(a = 2:1, b = structure(2:1, levels = c("u", 
+|     "v", "w"), class = "factor")), row.names = 2:1, class = "data.frame"))
+| --- extra 
+| NULL
+| list(structure(list(a = 1:2, b = c("a", "b")), note = 1, row.names = 1:2, class = "data.frame"), 
+|     1:2)
+| --- sub 
+| [1] "names"     "row.names" "class"    
+| structure(list(b = c("b", "a"), a = 2:1), row.names = 2:1, class = c("k", 
+| "data.frame"))
+| [1] 2
+| $b
+| NULL
+| 
+| $a
+| NULL
+| 
+| --- one col 
+| NULL
+| 2:1
+| --- one col F 
+| [1] "names"     "row.names" "class"    
+| structure(list(f = structure(2:1, levels = c("u", "v", "w"), class = "factor")), row.names = 2:1, class = "data.frame")
+| [1] 2
+| $f
+| [1] "levels" "class" 
+| 
+| warning: named arguments other than 'drop' are discouraged 
+| --- named i 
+| [1] "names"     "row.names" "class"    
+| structure(list(a = 2L, b = "b", f = structure(2L, levels = c("u", 
+| "v", "w"), class = "factor"), o = structure(1L, levels = c("1", 
+| "2", "3"), class = c("ordered", "factor")), d = structure(19781, class = "Date"), 
+|     t = structure(1711845000, class = c("POSIXct", "POSIXt"), tzone = "Europe/Berlin"), 
+|     u = structure(2L, class = c("POSIXct", "POSIXt")), l = NA, 
+|     z = NA_real_), row.names = 2L, class = "data.frame")
+| [1] 1
+| $a
+| NULL
+| 
+| $b
+| NULL
+| 
+| $f
+| [1] "levels" "class" 
+| 
+| $o
+| [1] "levels" "class" 
+| 
+| $d
+| [1] "class"
+| 
+| $t
+| [1] "class" "tzone"
+| 
+| $u
+| [1] "class"
+| 
+| $l
+| NULL
+| 
+| $z
+| NULL
+| 
+| warning: named arguments other than 'drop' are discouraged 
+| --- named j 
+| NULL
+| 2L
+| --- drop var 
+| [1] "names"     "row.names" "class"    
+| structure(list(a = 2:1), row.names = 2:1, class = "data.frame")
+| [1] 2
+| $a
+| NULL
+| 
+| --- drop num 
+| [1] "names"     "row.names" "class"    
+| structure(list(a = 2:1), row.names = 2:1, class = "data.frame")
+| [1] 2
+| $a
+| NULL
+| 
+| --- drop NA 
+| <simpleError in if (drop && length(x) == 1L) {    if (is.character(i)) {        rows <- attr(xx, "row.names")        i <- pmatch(i, rows, duplicates.ok = TRUE)    }    xj <- .subset2(.subset(xx, j), 1L)    return(if (length(dim(xj)) != 2L) xj[i] else xj[i, , drop = FALSE])}: missing value where TRUE/FALSE needed>
+| --- drop 2 
+| [1] "names"
+| list(a = 2L, b = "b")
+| warning: 'drop' argument will be ignored 
+| --- i drop 
+| [1] "names"     "row.names" "class"    
+| structure(list(b = c("a", "b", "c", "d", "e", "f")), row.names = c(NA, 
+| -6L), class = "data.frame")
+| [1] -6
+| $b
+| NULL
+| 
+| --- missing j 
+| [1] "names"     "row.names" "class"    
+| structure(list(a = 2:3, b = c("b", "c")), row.names = 2:3, class = "data.frame")
+| [1] 2
+| $a
+| NULL
+| 
+| $b
+| NULL
+| 
+| --- missing i 
+| NULL
+| 1:6
+| eval j 
+| eval i 
+| --- order 
+| [1] "names"     "row.names" "class"    
+| structure(list(a = 2:1, b = c("b", "a")), row.names = 2:1, class = "data.frame")
+| [1] 2
+| $a
+| NULL
+| 
+| $b
+| NULL
+| 
+| eval j 
+| eval i 
+| --- order F 
+| [1] "names"     "row.names" "class"    
+| structure(list(a = 2:1), row.names = 2:1, class = "data.frame")
+| [1] 2
+| $a
+| NULL
+| 
+| eval j 
+| eval i 
+| --- order err 
+| NULL
+| NULL
+| eval j 
+| eval i 
+| --- order bad 
+| [1] "names"     "row.names" "class"    
+| structure(list(a = c(NA_integer_, NA_integer_, NA_integer_, NA_integer_, 
+| NA_integer_, NA_integer_), b = c(NA_character_, NA_character_, 
+| NA_character_, NA_character_, NA_character_, NA_character_)), row.names = c("NA", 
+| "NA.1", "NA.2", "NA.3", "NA.4", "NA.5"), class = "data.frame")
+| [1] 6
+| $a
+| NULL
+| 
+| $b
+| NULL
+| 
+| [1] 1 2 3 4 5 6
+| [1] 1 2 3 4 5 6
+| [1] "u" "v" "w"
+|   a          d
+| 6 6 2024-03-03
+| 5 5 2024-03-02
+| 4 4 2024-03-01
+| 3 3 2024-02-29
+| 2 2 2024-02-28
+| 1 1 2024-02-27
+|   a b f o          d                   t                   u    l   z
+| 4 4 d u 3 2024-03-01 2024-03-31 04:30:00 1970-01-01 00:00:04   NA Inf
+| 5 5 e w 1 2024-03-02 2024-03-31 05:30:00 1970-01-01 00:00:05 TRUE   0
+| 6 6 f v 2 2024-03-03 2024-03-31 06:30:00 1970-01-01 00:00:06   NA   2
+| --- contrasts 
+| [1] "names"     "row.names" "class"    
+| structure(list(f = structure(2:1, contrasts = structure(c(1, 
+| 0, -1, 0, 1, -1), dim = 3:2, dimnames = list(c("u", "v", "w"), 
+|     NULL)), levels = c("u", "v", "w"), class = "factor"), a = 2:1), row.names = 2:1, class = "data.frame")
+| [1] 2
+| $f
+| [1] "contrasts" "levels"    "class"    
+| 
+| $a
+| NULL
+| 
+[messages]
+[warnings]
+[errors]
+[value]
+list
+| list(f = c("contrasts", "levels", "class"), a = NULL)

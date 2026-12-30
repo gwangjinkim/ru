@@ -180,6 +180,15 @@ fn paste<'s>(
             separator.is_some_and(|separator| separator.read(context).has_mark(gp::ENCODING));
         with_byte_buffer(|bytes| {
             for row in 0..count {
+                if let [column] = &columns[..] {
+                    let chars = column.get(context, row);
+                    let same =
+                        !chars.has_mark(gp::ENCODING) || handles::encoding(chars) == Encoding::Utf8;
+                    if same && !handles::is_na(chars) {
+                        result.set(context, row, chars);
+                        continue;
+                    }
+                }
                 bytes.clear();
                 let encoding = if !marked_separator
                     && join_unmarked_row(context, bytes, &columns, separator, row)
@@ -440,6 +449,19 @@ fn do_nzchar<'s>(context: &mut Cx<'s>, arguments: &Args<'_, 's>) -> R<Local<'s>>
     let keep_na = matched[1].is_some_and(|value| is_true(context, value));
     if handles::inherits(context, x, "factor") {
         return Err(error("'nzchar()' requires a character vector"));
+    }
+    // A number spells at least one character, and only NA needs a look.
+    if !keep_na
+        && matches!(
+            x.r_type(),
+            SexpType::Logical | SexpType::Integer | SexpType::Real
+        )
+        && !handles::is_object(x)
+    {
+        let count = handles::length(context, x);
+        let mut result = context.alloc::<Logical>(count)?;
+        result.as_mut_slice().fill(1);
+        return Ok(result.finish().value());
     }
     let text = handles::character_vector(context, x)?;
     let mut result = context.alloc::<Logical>(text.len())?;
@@ -2296,7 +2318,7 @@ fn do_make_names<'s>(context: &mut Cx<'s>, arguments: &Args<'_, 's>) -> R<Local<
     Ok(result.finish().value())
 }
 
-fn do_make_unique<'s>(context: &mut Cx<'s>, arguments: &Args<'_, 's>) -> R<Local<'s>> {
+pub(crate) fn do_make_unique<'s>(context: &mut Cx<'s>, arguments: &Args<'_, 's>) -> R<Local<'s>> {
     let Some(names) = handles::dense::<Str>(context, arguments.value(0))? else {
         return Err(error("'names' must be a character vector"));
     };

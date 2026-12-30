@@ -1,0 +1,1764 @@
+[stdout]
+| --- plain 
+| [1] "names"     "row.names" "class"    
+| structure(list(x = 1:4, y = c("a", NA, "c", "d"), z = c(1.5, 
+| NA, NaN, -0)), row.names = c(NA, -4L), class = "data.frame")
+| [1] -4
+| $x
+| NULL
+| 
+| $y
+| NULL
+| 
+| $z
+| NULL
+| 
+|   x    y   z
+| 1 1    a 1.5
+| 2 2 <NA>  NA
+| 3 3    c NaN
+| 4 4    d 0.0
+| --- one 
+| [1] "names"     "row.names" "class"    
+| structure(list(x = 1:2, y = c("a", NA), z = c(1.5, NA)), row.names = c(NA, 
+| -2L), class = "data.frame")
+| [1] -2
+| $x
+| NULL
+| 
+| $y
+| NULL
+| 
+| $z
+| NULL
+| 
+|   x    y   z
+| 1 1    a 1.5
+| 2 2 <NA>  NA
+| --- null 
+| [1] "names"     "row.names" "class"    
+| structure(list(x = 1:4, y = c("a", NA, "c", "d"), z = c(1.5, 
+| NA, NaN, -0)), row.names = c(NA, -4L), class = "data.frame")
+| [1] -4
+| $x
+| NULL
+| 
+| $y
+| NULL
+| 
+| $z
+| NULL
+| 
+|   x    y   z
+| 1 1    a 1.5
+| 2 2 <NA>  NA
+| 3 3    c NaN
+| 4 4    d 0.0
+| --- allnull 
+| [1] "names"     "class"     "row.names"
+| structure(list(), names = character(0), class = "data.frame", row.names = integer(0))
+| [1] 0
+| named list()
+| data frame with 0 columns and 0 rows
+| --- names 
+| [1] "names"     "row.names" "class"    
+| structure(list(x = c(1L, 2L, 3L, 4L, 3L), y = c("a", NA, "c", 
+| "d", "c"), z = c(1.5, NA, NaN, -0, NaN)), row.names = c("k.1", 
+| "k.2", "1", "2", "m"), class = "data.frame")
+| [1] 5
+| $x
+| NULL
+| 
+| $y
+| NULL
+| 
+| $z
+| NULL
+| 
+|     x    y   z
+| k.1 1    a 1.5
+| k.2 2 <NA>  NA
+| 1   3    c NaN
+| 2   4    d 0.0
+| m   3    c NaN
+| --- name one 
+| [1] "names"     "row.names" "class"    
+| structure(list(x = c(4L, 1L), y = c("d", "a"), z = c(-0, 1.5)), row.names = c("k", 
+| "1"), class = "data.frame")
+| [1] 2
+| $x
+| NULL
+| 
+| $y
+| NULL
+| 
+| $z
+| NULL
+| 
+|   x y   z
+| k 4 d 0.0
+| 1 1 a 1.5
+| --- order 
+| [1] "names"     "row.names" "class"    
+| structure(list(x = 1:4, y = c("a", NA, "c", "d"), z = c(1.5, 
+| NA, NaN, -0)), row.names = c(NA, -4L), class = "data.frame")
+| [1] -4
+| $x
+| NULL
+| 
+| $y
+| NULL
+| 
+| $z
+| NULL
+| 
+|   x    y   z
+| 1 1    a 1.5
+| 2 2 <NA>  NA
+| 3 3    c NaN
+| 4 4    d 0.0
+| --- order rows 
+| [1] "names"     "row.names" "class"    
+| structure(list(x = c(2L, 1L, 4L), y = c(NA, "a", "d"), z = c(NA, 
+| 1.5, -0)), row.names = c("2", "1", "21"), class = "data.frame")
+| [1] 3
+| $x
+| NULL
+| 
+| $y
+| NULL
+| 
+| $z
+| NULL
+| 
+|    x    y   z
+| 2  2 <NA>  NA
+| 1  1    a 1.5
+| 21 4    d 0.0
+| --- bad names 
+| <simpleError in match.names(clabs, names(xi)): names do not match previous names>
+| --- fewer 
+| <simpleError in rbind(deparse.level, ...): numbers of columns of arguments do not match>
+| --- dup names 
+| [1] "names"     "row.names" "class"    
+| structure(list(x = 1:4, x = c("a", NA, "c", "d"), z = c(1.5, 
+| NA, NaN, -0)), row.names = c(NA, -4L), class = "data.frame")
+| [1] -4
+| $x
+| NULL
+| 
+| $x
+| NULL
+| 
+| $z
+| NULL
+| 
+|   x    x   z
+| 1 1    a 1.5
+| 2 2 <NA>  NA
+| 3 3    c NaN
+| 4 4    d 0.0
+| --- dup names 2 
+| [1] "names"     "row.names" "class"    
+| structure(list(x = c("1", "2", "c", "d"), x = c("a", NA, "NaN", 
+| "0"), z = c(1.5, NA, 3, 4)), row.names = c(NA, -4L), class = "data.frame")
+| [1] -4
+| $x
+| NULL
+| 
+| $x
+| NULL
+| 
+| $z
+| NULL
+| 
+|   x    x   z
+| 1 1    a 1.5
+| 2 2 <NA>  NA
+| 3 c  NaN 3.0
+| 4 d    0 4.0
+| --- factor 
+| [1] "names"     "row.names" "class"    
+| structure(list(f = structure(c(1L, 2L, NA, 3L, 1L), levels = c("u", 
+| "v", "w", "zz"), class = "factor"), x = c(1L, 2L, 3L, 9L, 8L)), row.names = c(NA, 
+| -5L), class = "data.frame")
+| [1] -5
+| $f
+| [1] "levels" "class" 
+| 
+| $x
+| NULL
+| 
+|      f x
+| 1    u 1
+| 2    v 2
+| 3 <NA> 3
+| 4    w 9
+| 5    u 8
+| --- factor same 
+| [1] "names"     "row.names" "class"    
+| structure(list(f = structure(c(1L, 2L, NA, 1L, 2L, NA), levels = c("u", 
+| "v"), class = "factor"), x = c(1L, 2L, 3L, 1L, 2L, 3L)), row.names = c(NA, 
+| -6L), class = "data.frame")
+| [1] -6
+| $f
+| [1] "levels" "class" 
+| 
+| $x
+| NULL
+| 
+|      f x
+| 1    u 1
+| 2    v 2
+| 3 <NA> 3
+| 4    u 1
+| 5    v 2
+| 6 <NA> 3
+| --- factor chr 
+| [1] "names"     "row.names" "class"    
+| structure(list(f = structure(c(1L, 2L, NA, 3L, 1L), levels = c("u", 
+| "v", "q"), class = "factor"), x = c(1L, 2L, 3L, 0L, 0L)), row.names = c(NA, 
+| -5L), class = "data.frame")
+| [1] -5
+| $f
+| [1] "levels" "class" 
+| 
+| $x
+| NULL
+| 
+|      f x
+| 1    u 1
+| 2    v 2
+| 3 <NA> 3
+| 4    q 0
+| 5    u 0
+| --- chr factor 
+| [1] "names"     "row.names" "class"    
+| structure(list(f = c("q", "u", "u", "v", NA), x = c(0L, 0L, 1L, 
+| 2L, 3L)), row.names = c(NA, -5L), class = "data.frame")
+| [1] -5
+| $f
+| NULL
+| 
+| $x
+| NULL
+| 
+|      f x
+| 1    q 0
+| 2    u 0
+| 3    u 1
+| 4    v 2
+| 5 <NA> 3
+| --- ordered 
+| [1] "names"     "row.names" "class"    
+| structure(list(f = structure(c(1L, 2L, NA, 3L, 1L), levels = c("u", 
+| "v", "w", "zz"), class = "factor"), x = c(1L, 2L, 3L, 9L, 8L)), row.names = c(NA, 
+| -5L), class = "data.frame")
+| [1] -5
+| $f
+| [1] "levels" "class" 
+| 
+| $x
+| NULL
+| 
+|      f x
+| 1    u 1
+| 2    v 2
+| 3 <NA> 3
+| 4    w 9
+| 5    u 8
+| --- NA level 
+| [1] "names"     "row.names" "class"    
+| structure(list(f = structure(c(1L, 2L, 3L, 2L), levels = c("a", 
+| NA, "b"), class = "factor")), row.names = c(NA, -4L), class = "data.frame")
+| [1] -4
+| $f
+| [1] "levels" "class" 
+| 
+|      f
+| 1    a
+| 2 <NA>
+| 3    b
+| 4 <NA>
+| --- exclude 
+| [1] "names"     "row.names" "class"    
+| structure(list(f = structure(c(1L, 2L, NA, 3L, 1L), levels = c("u", 
+| "v", "w", "zz"), class = "factor"), x = c(1L, 2L, 3L, 9L, 8L)), row.names = c(NA, 
+| -5L), class = "data.frame")
+| [1] -5
+| $f
+| [1] "levels" "class" 
+| 
+| $x
+| NULL
+| 
+|      f x
+| 1    u 1
+| 2    v 2
+| 3 <NA> 3
+| 4    w 9
+| 5    u 8
+| --- empty levels 
+| [1] "names"     "row.names" "class"    
+| structure(list(f = structure(c(NA, NA, 1L), levels = "a", class = "factor")), row.names = c(NA, 
+| -3L), class = "data.frame")
+| [1] -3
+| $f
+| [1] "levels" "class" 
+| 
+|      f
+| 1 <NA>
+| 2 <NA>
+| 3    a
+| --- mixed num 
+| [1] "names"     "row.names" "class"    
+| structure(list(v = c(1, 2, 3.5)), row.names = c(NA, -3L), class = "data.frame")
+| [1] -3
+| $v
+| NULL
+| 
+|     v
+| 1 1.0
+| 2 2.0
+| 3 3.5
+| --- mixed num 2 
+| [1] "names"     "row.names" "class"    
+| structure(list(v = c(0.10000000000000001, NA, 7)), row.names = c(NA, 
+| -3L), class = "data.frame")
+| [1] -3
+| $v
+| NULL
+| 
+|     v
+| 1 0.1
+| 2  NA
+| 3 7.0
+| --- mixed chr 
+| [1] "names"     "row.names" "class"    
+| structure(list(v = c("1", "2", "s")), row.names = c(NA, -3L), class = "data.frame")
+| [1] -3
+| $v
+| NULL
+| 
+|   v
+| 1 1
+| 2 2
+| 3 s
+| --- chr num 
+| [1] "names"     "row.names" "class"    
+| structure(list(v = c("s", "0.333333333333333")), row.names = c(NA, 
+| -2L), class = "data.frame")
+| [1] -2
+| $v
+| NULL
+| 
+|                   v
+| 1                 s
+| 2 0.333333333333333
+| --- lgl NA chr 
+| [1] "names"     "row.names" "class"    
+| structure(list(v = c(NA, "s")), row.names = c(NA, -2L), class = "data.frame")
+| [1] -2
+| $v
+| NULL
+| 
+|      v
+| 1 <NA>
+| 2    s
+| --- cplx 
+| [1] "names"     "row.names" "class"    
+| structure(list(v = c(0+1i, 0+2i)), row.names = c(NA, -2L), class = "data.frame")
+| [1] -2
+| $v
+| NULL
+| 
+|      v
+| 1 0+1i
+| 2 0+2i
+| --- cplx num 
+| [1] "names"     "row.names" "class"    
+| structure(list(v = c(1+0i, 0+2i)), row.names = c(NA, -2L), class = "data.frame")
+| [1] -2
+| $v
+| NULL
+| 
+|      v
+| 1 1+0i
+| 2 0+2i
+| --- raw 
+| [1] "names"     "row.names" "class"    
+| structure(list(v = as.raw(c(0x01, 0x02))), row.names = c(NA, 
+| -2L), class = "data.frame")
+| [1] -2
+| $v
+| NULL
+| 
+|    v
+| 1 01
+| 2 02
+| --- list 
+| [1] "names"     "row.names" "class"    
+| structure(list(i = 1:3, l = list(1, NULL, "z")), row.names = c(NA, 
+| -3L), class = "data.frame")
+| [1] -3
+| $i
+| NULL
+| 
+| $l
+| NULL
+| 
+|   i    l
+| 1 1    1
+| 2 2 NULL
+| 3 3    z
+| --- I 
+| [1] "names"     "row.names" "class"    
+| structure(list(v = structure(1:3, class = "AsIs")), row.names = c(NA, 
+| -3L), class = "data.frame")
+| [1] -3
+| $v
+| [1] "class"
+| 
+|   v
+| 1 1
+| 2 2
+| 3 3
+| --- AsIs list 
+| [1] "names"     "row.names" "class"    
+| structure(list(v = structure(list(1, 2, "a"), class = "AsIs")), row.names = c(NA, 
+| -3L), class = "data.frame")
+| [1] -3
+| $v
+| [1] "class"
+| 
+|   v
+| 1 1
+| 2 2
+| 3 a
+| --- dates 
+| [1] "names"     "row.names" "class"    
+| structure(list(d = structure(c(19781, 19782, 20000), class = "Date"), 
+|     t = structure(c(1711848600, 1711848601, 1704063600), class = c("POSIXct", 
+|     "POSIXt"), tzone = "UTC")), row.names = c(NA, -3L), class = "data.frame")
+| [1] -3
+| $d
+| [1] "class"
+| 
+| $t
+| [1] "class" "tzone"
+| 
+|            d                   t
+| 1 2024-02-28 2024-03-31 01:30:00
+| 2 2024-02-29 2024-03-31 01:30:01
+| 3 2024-10-04 2023-12-31 23:00:00
+| --- dates 2 
+| [1] "names"     "row.names" "class"    
+| structure(list(d = structure(c(20000, 19781, 19782), class = "Date"), 
+|     t = structure(c(1704063600, 1711848600, 1711848601), class = c("POSIXct", 
+|     "POSIXt"), tzone = "Europe/Berlin")), row.names = c(NA, -3L
+| ), class = "data.frame")
+| [1] -3
+| $d
+| [1] "class"
+| 
+| $t
+| [1] "class" "tzone"
+| 
+|            d                   t
+| 1 2024-10-04 2024-01-01 00:00:00
+| 2 2024-02-28 2024-03-31 03:30:00
+| 3 2024-02-29 2024-03-31 03:30:01
+| --- int date 
+| [1] "names"     "row.names" "class"    
+| structure(list(d = structure(5:6, class = "Date")), row.names = c(NA, 
+| -2L), class = "data.frame")
+| [1] -2
+| $d
+| [1] "class"
+| 
+|            d
+| 1 1970-01-06
+| 2 1970-01-07
+| --- date num 
+| [1] "names"     "row.names" "class"    
+| structure(list(d = structure(c(19781, 19782, 3), class = "Date")), row.names = c(NA, 
+| -3L), class = "data.frame")
+| [1] -3
+| $d
+| [1] "class"
+| 
+|            d
+| 1 2024-02-28
+| 2 2024-02-29
+| 3 1970-01-04
+| --- no tz 
+| [1] "names"     "row.names" "class"    
+| structure(list(t = structure(c(1, 1704063600), class = c("POSIXct", 
+| "POSIXt"))), row.names = c(NA, -2L), class = "data.frame")
+| [1] -2
+| $t
+| [1] "class"
+| 
+|                     t
+| 1 1970-01-01 00:00:01
+| 2 2023-12-31 23:00:00
+| --- difftime 
+| [1] "names"     "row.names" "class"    
+| structure(list(v = structure(c(1, 60), class = "difftime", units = "mins")), row.names = c(NA, 
+| -2L), class = "data.frame")
+| [1] -2
+| $v
+| [1] "class" "units"
+| 
+|         v
+| 1  1 mins
+| 2 60 mins
+| --- lt 
+| [1] "names"     "row.names" "class"    
+| structure(list(t = c(1, 2)), row.names = c(NA, -2L), class = "data.frame")
+| [1] -2
+| $t
+| NULL
+| 
+|   t
+| 1 1
+| 2 2
+| --- chr rows 
+| [1] "names"     "row.names" "class"    
+| structure(list(v = c(1L, 2L, 1L, 2L)), row.names = c("r1", "r2", 
+| "r11", "r21"), class = "data.frame")
+| [1] 4
+| $v
+| NULL
+| 
+|     v
+| r1  1
+| r2  2
+| r11 1
+| r21 2
+| --- chr rows 2 
+| [1] "names"     "row.names" "class"    
+| structure(list(x = c(1L, 2L, 1L, 2L)), row.names = c("1", "2", 
+| "r1", "r2"), class = "data.frame")
+| [1] 4
+| $x
+| NULL
+| 
+|    x
+| 1  1
+| 2  2
+| r1 1
+| r2 2
+| --- chr rows 3 
+| [1] "names"     "row.names" "class"    
+| structure(list(x = c(1L, 2L, 1L, 2L, 1L, 2L)), row.names = c("r1", 
+| "r2", "1", "2", "11", "21"), class = "data.frame")
+| [1] 6
+| $x
+| NULL
+| 
+|    x
+| r1 1
+| r2 2
+| 1  1
+| 2  2
+| 11 1
+| 21 2
+| --- named chr 
+| [1] "names"     "row.names" "class"    
+| structure(list(v = c(1L, 2L, 1L, 2L)), row.names = c("A.r1", 
+| "A.r2", "B.r1", "B.r2"), class = "data.frame")
+| [1] 4
+| $v
+| NULL
+| 
+|      v
+| A.r1 1
+| A.r2 2
+| B.r1 1
+| B.r2 2
+| --- no rows names 
+| [1] "names"     "row.names" "class"    
+| structure(list(v = c(1L, 2L, 1L, 2L)), row.names = c(NA, -4L), class = "data.frame")
+| [1] -4
+| $v
+| NULL
+| 
+|   v
+| 1 1
+| 2 2
+| 3 1
+| 4 2
+| --- int rows 
+| [1] "names"     "row.names" "class"    
+| structure(list(x = c(2L, 2L, 3L, 4L), y = c(NA, NA, "c", "d"), 
+|     z = c(NA, NA, NaN, -0)), row.names = c("2", "21", "1", "22"
+| ), class = "data.frame")
+| [1] 4
+| $x
+| NULL
+| 
+| $y
+| NULL
+| 
+| $z
+| NULL
+| 
+|    x    y   z
+| 2  2 <NA>  NA
+| 21 2 <NA>  NA
+| 1  3    c NaN
+| 22 4    d   0
+| --- int rows 2 
+| [1] "names"     "row.names" "class"    
+| structure(list(x = c(2L, 1L, 3L, 4L), y = c(NA, "a", "c", "d"
+| ), z = c(NA, 1.5, NaN, -0)), row.names = c("2", "1", "11", "21"
+| ), class = "data.frame")
+| [1] 4
+| $x
+| NULL
+| 
+| $y
+| NULL
+| 
+| $z
+| NULL
+| 
+|    x    y   z
+| 2  2 <NA>  NA
+| 1  1    a 1.5
+| 11 3    c NaN
+| 21 4    d 0.0
+| --- rows cont 
+| [1] "names"     "row.names" "class"    
+| structure(list(x = c(1L, 2L, 4L, 3L, 1L, 2L), y = c("a", NA, 
+| "d", "c", "a", NA), z = c(1.5, NA, -0, NaN, 1.5, NA)), row.names = c("1", 
+| "2", "21", "11", "12", "22"), class = "data.frame")
+| [1] 6
+| $x
+| NULL
+| 
+| $y
+| NULL
+| 
+| $z
+| NULL
+| 
+|    x    y   z
+| 1  1    a 1.5
+| 2  2 <NA>  NA
+| 21 4    d 0.0
+| 11 3    c NaN
+| 12 1    a 1.5
+| 22 2 <NA>  NA
+| --- names dup 
+| [1] "names"     "row.names" "class"    
+| structure(list(x = 1:4, y = c("a", NA, "c", "d"), z = c(1.5, 
+| NA, NaN, -0)), row.names = c("k.1", "k.2", "k.11", "k.21"), class = "data.frame")
+| [1] 4
+| $x
+| NULL
+| 
+| $y
+| NULL
+| 
+| $z
+| NULL
+| 
+|      x    y   z
+| k.1  1    a 1.5
+| k.2  2 <NA>  NA
+| k.11 3    c NaN
+| k.21 4    d 0.0
+| --- utf8 
+| [1] "names"     "row.names" "class"    
+| structure(list(x = 1:4, y = c("a", NA, "c", "d"), z = c(1.5, 
+| NA, NaN, -0)), row.names = c("é.1", "é.2", "1", "2"), class = "data.frame")
+| [1] 4
+| $x
+| NULL
+| 
+| $y
+| NULL
+| 
+| $z
+| NULL
+| 
+|     x    y   z
+| é.1 1    a 1.5
+| é.2 2 <NA>  NA
+| 1   3    c NaN
+| 2   4    d 0.0
+| --- utf8 one 
+| [1] "names"     "row.names" "class"    
+| structure(list(x = c(1L, 3L, 4L), y = c("a", "c", "d"), z = c(1.5, 
+| NaN, -0)), row.names = c("é", "1", "2"), class = "data.frame")
+| [1] 3
+| $x
+| NULL
+| 
+| $y
+| NULL
+| 
+| $z
+| NULL
+| 
+|   x y   z
+| é 1 a 1.5
+| 1 3 c NaN
+| 2 4 d 0.0
+| --- compact pos 
+| [1] "names"     "row.names" "class"    
+| structure(list(x = c(1L, 2L, 1L, 2L), y = c("a", NA, "a", NA), 
+|     z = c(1.5, NA, 1.5, NA)), row.names = c(NA, -4L), class = "data.frame")
+| [1] -4
+| $x
+| NULL
+| 
+| $y
+| NULL
+| 
+| $z
+| NULL
+| 
+|   x    y   z
+| 1 1    a 1.5
+| 2 2 <NA>  NA
+| 3 1    a 1.5
+| 4 2 <NA>  NA
+| --- compact 5 
+| [1] "names"     "row.names" "class"    
+| structure(list(v = c(1L, 2L, 3L, 4L, 5L, 1L, 2L, 3L, 4L, 5L)), row.names = c(NA, 
+| -10L), class = "data.frame")
+| [1] -10
+| $v
+| NULL
+| 
+|    v
+| 1  1
+| 2  2
+| 3  3
+| 4  4
+| 5  5
+| 6  1
+| 7  2
+| 8  3
+| 9  4
+| 10 5
+| --- rows 1:3 
+| [1] "names"     "row.names" "class"    
+| structure(list(v = c(1, 2, 3, 9)), row.names = c(NA, -4L), class = "data.frame")
+| [1] -4
+| $v
+| NULL
+| 
+|   v
+| 1 1
+| 2 2
+| 3 3
+| 4 9
+| --- zero rows 
+| [1] "names"     "row.names" "class"    
+| structure(list(x = 3:4, y = c("c", "d"), z = c(NaN, -0)), row.names = c(NA, 
+| -2L), class = "data.frame")
+| [1] -2
+| $x
+| NULL
+| 
+| $y
+| NULL
+| 
+| $z
+| NULL
+| 
+|   x y   z
+| 1 3 c NaN
+| 2 4 d   0
+| --- zero rows 2 
+| [1] "names"     "row.names" "class"    
+| structure(list(x = 1:2, y = c("a", NA), z = c(1.5, NA)), row.names = c(NA, 
+| -2L), class = "data.frame")
+| [1] -2
+| $x
+| NULL
+| 
+| $y
+| NULL
+| 
+| $z
+| NULL
+| 
+|   x    y   z
+| 1 1    a 1.5
+| 2 2 <NA>  NA
+| --- all zero 
+| [1] "names"     "row.names" "class"    
+| structure(list(x = integer(0), y = character(0), z = numeric(0)), row.names = integer(0), class = "data.frame")
+| [1] 0
+| $x
+| NULL
+| 
+| $y
+| NULL
+| 
+| $z
+| NULL
+| 
+| [1] x y z
+| <0 rows> (or 0-length row.names)
+| --- no cols 
+| [1] "names"     "row.names" "class"    
+| structure(list(x = 1:2, y = c("a", NA), z = c(1.5, NA)), row.names = c(NA, 
+| -2L), class = "data.frame")
+| [1] -2
+| $x
+| NULL
+| 
+| $y
+| NULL
+| 
+| $z
+| NULL
+| 
+|   x    y   z
+| 1 1    a 1.5
+| 2 2 <NA>  NA
+| --- no cols rows 
+| [1] "names"     "row.names" "class"    
+| structure(list(x = 1:2, y = c("a", NA), z = c(1.5, NA)), row.names = c(NA, 
+| -2L), class = "data.frame")
+| [1] -2
+| $x
+| NULL
+| 
+| $y
+| NULL
+| 
+| $z
+| NULL
+| 
+|   x    y   z
+| 1 1    a 1.5
+| 2 2 <NA>  NA
+| --- list arg 
+| [1] "names"     "row.names" "class"    
+| structure(list(x = c(1L, 2L, 9L), y = c("a", NA, "q"), z = c(1.5, 
+| NA, 0)), row.names = c(NA, -3L), class = "data.frame")
+| [1] -3
+| $x
+| NULL
+| 
+| $y
+| NULL
+| 
+| $z
+| NULL
+| 
+|   x    y   z
+| 1 1    a 1.5
+| 2 2 <NA>  NA
+| 3 9    q 0.0
+| --- vector arg 
+| [1] "names"     "row.names" "class"    
+| structure(list(x = c("1", "2", "9"), y = c("a", NA, "q"), z = c("1.5", 
+| NA, "0")), row.names = c(NA, -3L), class = "data.frame")
+| [1] -3
+| $x
+| NULL
+| 
+| $y
+| NULL
+| 
+| $z
+| NULL
+| 
+|   x    y    z
+| 1 1    a  1.5
+| 2 2 <NA> <NA>
+| 3 9    q    0
+| --- matrix arg 
+| [1] "names"     "row.names" "class"    
+| structure(list(V1 = c(1, 1, 2), V2 = c(2, 3, 4)), row.names = c(NA, 
+| -3L), class = "data.frame")
+| [1] -3
+| $V1
+| NULL
+| 
+| $V2
+| NULL
+| 
+|   V1 V2
+| 1  1  2
+| 2  1  3
+| 3  2  4
+| --- matrix col 
+| [1] "names"     "row.names" "class"    
+| structure(list(i = c(1L, 2L, 1L, 2L), m = structure(c(1L, 2L, 
+| 1L, 2L, 3L, 4L, 3L, 4L), dim = c(4L, 2L), dimnames = list(NULL, 
+|     NULL))), row.names = c(NA, -4L), class = "data.frame")
+| [1] -4
+| $i
+| NULL
+| 
+| $m
+| [1] "dim"      "dimnames"
+| 
+|   i m.1 m.2
+| 1 1   1   3
+| 2 2   2   4
+| 3 1   1   3
+| 4 2   2   4
+| --- named col 
+| [1] "names"     "row.names" "class"    
+| structure(list(x = c(1L, 2L, 1L, 2L), y = c("a", NA, "a", NA), 
+|     z = c(1.5, NA, 1.5, NA)), row.names = c(NA, -4L), class = "data.frame")
+| [1] -4
+| $x
+| NULL
+| 
+| $y
+| NULL
+| 
+| $z
+| NULL
+| 
+|   x    y   z
+| 1 1    a 1.5
+| 2 2 <NA>  NA
+| 3 1    a 1.5
+| 4 2 <NA>  NA
+| --- extra attr 
+| [1] "names"     "row.names" "note"      "class"    
+| structure(list(x = 1:4, y = c("a", NA, "c", "d"), z = c(1.5, 
+| NA, NaN, -0)), row.names = c(NA, -4L), note = "hi", class = "data.frame")
+| [1] -4
+| $x
+| NULL
+| 
+| $y
+| NULL
+| 
+| $z
+| NULL
+| 
+|   x    y   z
+| 1 1    a 1.5
+| 2 2 <NA>  NA
+| 3 3    c NaN
+| 4 4    d 0.0
+| --- extra attr 2 
+| [1] "names"     "row.names" "class"    
+| structure(list(x = c(3L, 4L, 1L, 2L), y = c("c", "d", "a", NA
+| ), z = c(NaN, -0, 1.5, NA)), row.names = c(NA, -4L), class = "data.frame")
+| [1] -4
+| $x
+| NULL
+| 
+| $y
+| NULL
+| 
+| $z
+| NULL
+| 
+|   x    y   z
+| 1 3    c NaN
+| 2 4    d 0.0
+| 3 1    a 1.5
+| 4 2 <NA>  NA
+| --- subclass 
+| [1] "names"     "row.names" "class"    
+| structure(list(x = 1:4, y = c("a", NA, "c", "d"), z = c(1.5, 
+| NA, NaN, -0)), row.names = c(NA, -4L), class = c("mine", "data.frame"
+| ))
+| [1] -4
+| $x
+| NULL
+| 
+| $y
+| NULL
+| 
+| $z
+| NULL
+| 
+|   x    y   z
+| 1 1    a 1.5
+| 2 2 <NA>  NA
+| 3 3    c NaN
+| 4 4    d 0.0
+| warning: invalid factor level, NA generated 
+| --- factor int 
+| [1] "names"     "row.names" "class"    
+| structure(list(f = structure(c(1L, 2L, NA, NA), levels = c("u", 
+| "v"), class = "factor"), x = c(1L, 2L, 3L, 1L)), row.names = c(NA, 
+| -4L), class = "data.frame")
+| [1] -4
+| $f
+| [1] "levels" "class" 
+| 
+| $x
+| NULL
+| 
+|      f x
+| 1    u 1
+| 2    v 2
+| 3 <NA> 3
+| 4 <NA> 1
+| warning: number of items to replace is not a multiple of replacement length 
+| --- long 
+| [1] "names"     "row.names" "class"    
+| structure(list(x = c(1L, 2L, 1L, 2L), y = c("a", NA, "a", "a"
+| ), z = c(1.5, NA, 1, 1)), row.names = c(NA, -4L), class = "data.frame")
+| [1] -4
+| $x
+| NULL
+| 
+| $y
+| NULL
+| 
+| $z
+| NULL
+| 
+|   x    y   z
+| 1 1    a 1.5
+| 2 2 <NA>  NA
+| 3 1    a 1.0
+| 4 2    a 1.0
+| --- deparse 
+| [1] "names"     "row.names" "class"    
+| structure(list(x = 1:4, y = c("a", NA, "c", "d"), z = c(1.5, 
+| NA, NaN, -0)), row.names = c(NA, -4L), class = "data.frame")
+| [1] -4
+| $x
+| NULL
+| 
+| $y
+| NULL
+| 
+| $z
+| NULL
+| 
+|   x    y   z
+| 1 1    a 1.5
+| 2 2 <NA>  NA
+| 3 3    c NaN
+| 4 4    d 0.0
+| --- strings 
+| [1] "names"     "row.names" "class"    
+| structure(list(x = 1:4, y = c("a", NA, "c", "d"), z = c(1.5, 
+| NA, NaN, -0)), row.names = c(NA, -4L), class = "data.frame")
+| [1] -4
+| $x
+| NULL
+| 
+| $y
+| NULL
+| 
+| $z
+| NULL
+| 
+|   x    y   z
+| 1 1    a 1.5
+| 2 2 <NA>  NA
+| 3 3    c NaN
+| 4 4    d 0.0
+| --- bad flag 
+| <simpleError in if (make.row.names) {    rlabs <- rows    autoRnms <- TRUE    Make.row.names <- function(nmi, ri, ni, nrow) {        if (nzchar(nmi)) {            if (autoRnms)                 autoRnms <<- FALSE            if (ni == 0L)                 character()            else if (ni > 1L)                 paste(nmi, ri, sep = ".")            else nmi        }        else if (autoRnms && nrow > 0L && identical(ri, seq_len(ni)))             as.integer(seq.int(from = nrow + 1L, length.out = ni))        else {            if (autoRnms && (nrow > 0L || !identical(ri, seq_len(ni))))                 autoRnms <<- FALSE            ri        }    }}: missing value where TRUE/FALSE needed>
+| --- do.call 
+| [1] "names"     "row.names" "class"    
+| structure(list(x = c(1L, 4L, 2L, 5L, 3L, 6L), g = c("a", "a", 
+| "b", "b", "c", "c")), row.names = c("a.1", "a.4", "b.2", "b.5", 
+| "c.3", "c.6"), class = "data.frame")
+| [1] 6
+| $x
+| NULL
+| 
+| $g
+| NULL
+| 
+|     x g
+| a.1 1 a
+| a.4 4 a
+| b.2 2 b
+| b.5 5 b
+| c.3 3 c
+| c.6 6 c
+| --- do.call 1 
+| [1] "names"     "row.names" "class"    
+| structure(list(f = structure(1:2, levels = c("u", "v"), class = "factor"), 
+|     x = 1:2), row.names = c("u", "v"), class = "data.frame")
+| [1] 2
+| $f
+| [1] "levels" "class" 
+| 
+| $x
+| NULL
+| 
+|   f x
+| u u 1
+| v v 2
+| --- do.call 2 
+| [1] "names"     "row.names" "class"    
+| structure(list(i = 1:12, s = c("a", "b", "c", "d", "e", "f", 
+| "g", "h", "i", "j", "k", "l")), row.names = c(NA, -12L), class = "data.frame")
+| [1] -12
+| $i
+| NULL
+| 
+| $s
+| NULL
+| 
+|     i s
+| 1   1 a
+| 2   2 b
+| 3   3 c
+| 4   4 d
+| 5   5 e
+| 6   6 f
+| 7   7 g
+| 8   8 h
+| 9   9 i
+| 10 10 j
+| 11 11 k
+| 12 12 l
+| --- rbind fun 
+| [1] "names"     "row.names" "class"    
+| structure(list(x = c(1L, 2L, 3L, 4L, 1L, 2L), y = c("a", NA, 
+| "c", "d", "a", NA), z = c(1.5, NA, NaN, -0, 1.5, NA)), row.names = c(NA, 
+| -6L), class = "data.frame")
+| [1] -6
+| $x
+| NULL
+| 
+| $y
+| NULL
+| 
+| $z
+| NULL
+| 
+|   x    y   z
+| 1 1    a 1.5
+| 2 2 <NA>  NA
+| 3 3    c NaN
+| 4 4    d 0.0
+| 5 1    a 1.5
+| 6 2 <NA>  NA
+| --- merge FALSE FALSE TRUE 
+| [1] "names"     "row.names" "class"    
+| structure(list(k = c(2L, 3L, 3L, 3L, 3L, NA), v.x = c(3L, 1L, 
+| 1L, 4L, 4L, 5L), s = c("c", "a", "a", "d", "d", "e"), v.y = c(13L, 
+| 11L, 12L, 11L, 12L, 14L), w = c("C", "A", "B", "A", "B", "D")), row.names = c(NA, 
+| -6L), class = "data.frame")
+| [1] -6
+| $k
+| NULL
+| 
+| $v.x
+| NULL
+| 
+| $s
+| NULL
+| 
+| $v.y
+| NULL
+| 
+| $w
+| NULL
+| 
+|    k v.x s v.y w
+| 1  2   3 c  13 C
+| 2  3   1 a  11 A
+| 3  3   1 a  12 B
+| 4  3   4 d  11 A
+| 5  3   4 d  12 B
+| 6 NA   5 e  14 D
+| --- merge FALSE FALSE FALSE 
+| [1] "names"     "class"     "row.names"
+| structure(list(k = c(3L, 3L, 3L, 3L, 2L, NA), v.x = c(1L, 1L, 
+| 4L, 4L, 3L, 5L), s = c("a", "a", "d", "d", "c", "e"), v.y = c(11L, 
+| 12L, 11L, 12L, 13L, 14L), w = c("A", "B", "A", "B", "C", "D")), class = "data.frame", row.names = c(NA, 
+| -6L))
+| [1] -6
+| $k
+| NULL
+| 
+| $v.x
+| NULL
+| 
+| $s
+| NULL
+| 
+| $v.y
+| NULL
+| 
+| $w
+| NULL
+| 
+|    k v.x s v.y w
+| 1  3   1 a  11 A
+| 2  3   1 a  12 B
+| 3  3   4 d  11 A
+| 4  3   4 d  12 B
+| 5  2   3 c  13 C
+| 6 NA   5 e  14 D
+| --- merge TRUE FALSE TRUE 
+| [1] "names"     "row.names" "class"    
+| structure(list(k = c(1L, 2L, 3L, 3L, 3L, 3L, 7L, NA), v.x = c(2L, 
+| 3L, 1L, 1L, 4L, 4L, 6L, 5L), s = c("b", "c", "a", "a", "d", "d", 
+| "f", "e"), v.y = c(NA, 13L, 11L, 12L, 11L, 12L, NA, 14L), w = c(NA, 
+| "C", "A", "B", "A", "B", NA, "D")), row.names = c(NA, -8L), class = "data.frame")
+| [1] -8
+| $k
+| NULL
+| 
+| $v.x
+| NULL
+| 
+| $s
+| NULL
+| 
+| $v.y
+| NULL
+| 
+| $w
+| NULL
+| 
+|    k v.x s v.y    w
+| 1  1   2 b  NA <NA>
+| 2  2   3 c  13    C
+| 3  3   1 a  11    A
+| 4  3   1 a  12    B
+| 5  3   4 d  11    A
+| 6  3   4 d  12    B
+| 7  7   6 f  NA <NA>
+| 8 NA   5 e  14    D
+| --- merge TRUE FALSE FALSE 
+| [1] "names"     "class"     "row.names"
+| structure(list(k = c(3L, 3L, 3L, 3L, 2L, NA, 1L, 7L), v.x = c(1L, 
+| 1L, 4L, 4L, 3L, 5L, 2L, 6L), s = c("a", "a", "d", "d", "c", "e", 
+| "b", "f"), v.y = c(11L, 12L, 11L, 12L, 13L, 14L, NA, NA), w = c("A", 
+| "B", "A", "B", "C", "D", NA, NA)), class = "data.frame", row.names = c(NA, 
+| -8L))
+| [1] -8
+| $k
+| NULL
+| 
+| $v.x
+| NULL
+| 
+| $s
+| NULL
+| 
+| $v.y
+| NULL
+| 
+| $w
+| NULL
+| 
+|    k v.x s v.y    w
+| 1  3   1 a  11    A
+| 2  3   1 a  12    B
+| 3  3   4 d  11    A
+| 4  3   4 d  12    B
+| 5  2   3 c  13    C
+| 6 NA   5 e  14    D
+| 7  1   2 b  NA <NA>
+| 8  7   6 f  NA <NA>
+| --- merge FALSE TRUE TRUE 
+| [1] "names"     "row.names" "class"    
+| structure(list(k = c(2L, 3L, 3L, 3L, 3L, 9L, NA), v.x = c(3L, 
+| 1L, 1L, 4L, 4L, NA, 5L), s = c("c", "a", "a", "d", "d", NA, "e"
+| ), v.y = c(13L, 11L, 12L, 11L, 12L, 15L, 14L), w = c("C", "A", 
+| "B", "A", "B", "E", "D")), row.names = c(NA, -7L), class = "data.frame")
+| [1] -7
+| $k
+| NULL
+| 
+| $v.x
+| NULL
+| 
+| $s
+| NULL
+| 
+| $v.y
+| NULL
+| 
+| $w
+| NULL
+| 
+|    k v.x    s v.y w
+| 1  2   3    c  13 C
+| 2  3   1    a  11 A
+| 3  3   1    a  12 B
+| 4  3   4    d  11 A
+| 5  3   4    d  12 B
+| 6  9  NA <NA>  15 E
+| 7 NA   5    e  14 D
+| --- merge FALSE TRUE FALSE 
+| [1] "names"     "class"     "row.names"
+| structure(list(k = c(3L, 3L, 3L, 3L, 2L, NA, 9L), v.x = c(1L, 
+| 1L, 4L, 4L, 3L, 5L, NA), s = c("a", "a", "d", "d", "c", "e", 
+| NA), v.y = c(11L, 12L, 11L, 12L, 13L, 14L, 15L), w = c("A", "B", 
+| "A", "B", "C", "D", "E")), class = "data.frame", row.names = c(NA, 
+| -7L))
+| [1] -7
+| $k
+| NULL
+| 
+| $v.x
+| NULL
+| 
+| $s
+| NULL
+| 
+| $v.y
+| NULL
+| 
+| $w
+| NULL
+| 
+|    k v.x    s v.y w
+| 1  3   1    a  11 A
+| 2  3   1    a  12 B
+| 3  3   4    d  11 A
+| 4  3   4    d  12 B
+| 5  2   3    c  13 C
+| 6 NA   5    e  14 D
+| 7  9  NA <NA>  15 E
+| --- merge TRUE TRUE TRUE 
+| [1] "names"     "row.names" "class"    
+| structure(list(k = c(1L, 2L, 3L, 3L, 3L, 3L, 7L, 9L, NA), v.x = c(2L, 
+| 3L, 1L, 1L, 4L, 4L, 6L, NA, 5L), s = c("b", "c", "a", "a", "d", 
+| "d", "f", NA, "e"), v.y = c(NA, 13L, 11L, 12L, 11L, 12L, NA, 
+| 15L, 14L), w = c(NA, "C", "A", "B", "A", "B", NA, "E", "D")), row.names = c(NA, 
+| -9L), class = "data.frame")
+| [1] -9
+| $k
+| NULL
+| 
+| $v.x
+| NULL
+| 
+| $s
+| NULL
+| 
+| $v.y
+| NULL
+| 
+| $w
+| NULL
+| 
+|    k v.x    s v.y    w
+| 1  1   2    b  NA <NA>
+| 2  2   3    c  13    C
+| 3  3   1    a  11    A
+| 4  3   1    a  12    B
+| 5  3   4    d  11    A
+| 6  3   4    d  12    B
+| 7  7   6    f  NA <NA>
+| 8  9  NA <NA>  15    E
+| 9 NA   5    e  14    D
+| --- merge TRUE TRUE FALSE 
+| [1] "names"     "class"     "row.names"
+| structure(list(k = c(3L, 3L, 3L, 3L, 2L, NA, 1L, 7L, 9L), v.x = c(1L, 
+| 1L, 4L, 4L, 3L, 5L, 2L, 6L, NA), s = c("a", "a", "d", "d", "c", 
+| "e", "b", "f", NA), v.y = c(11L, 12L, 11L, 12L, 13L, 14L, NA, 
+| NA, 15L), w = c("A", "B", "A", "B", "C", "D", NA, NA, "E")), class = "data.frame", row.names = c(NA, 
+| -9L))
+| [1] -9
+| $k
+| NULL
+| 
+| $v.x
+| NULL
+| 
+| $s
+| NULL
+| 
+| $v.y
+| NULL
+| 
+| $w
+| NULL
+| 
+|    k v.x    s v.y    w
+| 1  3   1    a  11    A
+| 2  3   1    a  12    B
+| 3  3   4    d  11    A
+| 4  3   4    d  12    B
+| 5  2   3    c  13    C
+| 6 NA   5    e  14    D
+| 7  1   2    b  NA <NA>
+| 8  7   6    f  NA <NA>
+| 9  9  NA <NA>  15    E
+| --- merge default 
+| [1] "names"     "row.names" "class"    
+| structure(list(k = integer(0), v = integer(0), s = character(0), 
+|     w = character(0)), row.names = integer(0), class = "data.frame")
+| [1] 0
+| $k
+| NULL
+| 
+| $v
+| NULL
+| 
+| $s
+| NULL
+| 
+| $w
+| NULL
+| 
+| [1] k v s w
+| <0 rows> (or 0-length row.names)
+| --- merge distinct 
+| [1] "names"     "row.names" "class"    
+| structure(list(k = 2:3, v.x = c(3L, 1L), s = c("c", "a"), v.y = c(13L, 
+| 11L), w = c("C", "A")), row.names = c(NA, -2L), class = "data.frame")
+| [1] -2
+| $k
+| NULL
+| 
+| $v.x
+| NULL
+| 
+| $s
+| NULL
+| 
+| $v.y
+| NULL
+| 
+| $w
+| NULL
+| 
+|   k v.x s v.y w
+| 1 2   3 c  13 C
+| 2 3   1 a  11 A
+| --- merge distinct left 
+| [1] "names"     "class"     "row.names"
+| structure(list(k = c(2L, 3L, 1L), v.x = c(3L, 1L, 2L), s = c("c", 
+| "a", "b"), v.y = c(13L, NA, NA), w = c("C", NA, NA)), class = "data.frame", row.names = c(NA, 
+| -3L))
+| [1] -3
+| $k
+| NULL
+| 
+| $v.x
+| NULL
+| 
+| $s
+| NULL
+| 
+| $v.y
+| NULL
+| 
+| $w
+| NULL
+| 
+|   k v.x s v.y    w
+| 1 2   3 c  13    C
+| 2 3   1 a  NA <NA>
+| 3 1   2 b  NA <NA>
+| --- merge none 
+| [1] "names"     "row.names" "class"    
+| structure(list(k = integer(0), v.x = integer(0), s = character(0), 
+|     v.y = integer(0), w = character(0)), row.names = integer(0), class = "data.frame")
+| [1] 0
+| $k
+| NULL
+| 
+| $v.x
+| NULL
+| 
+| $s
+| NULL
+| 
+| $v.y
+| NULL
+| 
+| $w
+| NULL
+| 
+| [1] k   v.x s   v.y w  
+| <0 rows> (or 0-length row.names)
+| --- merge cross 
+| [1] "names"     "class"     "row.names"
+| structure(list(k = c(3L, 1L, 3L, 1L), v.x = c(1L, 2L, 1L, 2L), 
+|     v.y = c(11L, 11L, 12L, 12L), w = c("A", "A", "B", "B")), class = "data.frame", row.names = c(NA, 
+| -4L))
+| [1] -4
+| $k
+| NULL
+| 
+| $v.x
+| NULL
+| 
+| $v.y
+| NULL
+| 
+| $w
+| NULL
+| 
+|   k v.x v.y w
+| 1 3   1  11 A
+| 2 1   2  11 A
+| 3 3   1  12 B
+| 4 1   2  12 B
+| --- merge two 
+| [1] "names"     "row.names" "class"    
+| structure(list(k = c(2L, 3L, 3L, NA), s = c("c", "a", "d", "e"
+| ), v.x = c(3L, 1L, 4L, 5L), v.y = c(13L, 11L, 12L, 14L), w = c("C", 
+| "A", "B", "D")), row.names = c(NA, -4L), class = "data.frame")
+| [1] -4
+| $k
+| NULL
+| 
+| $s
+| NULL
+| 
+| $v.x
+| NULL
+| 
+| $v.y
+| NULL
+| 
+| $w
+| NULL
+| 
+|    k s v.x v.y w
+| 1  2 c   3  13 C
+| 2  3 a   1  11 A
+| 3  3 d   4  12 B
+| 4 NA e   5  14 D
+| --- merge rows 
+| [1] "names"     "row.names" "class"    
+| structure(list(Row.names = c("1", "2", "3"), k.x = c(3L, 1L, 
+| 2L), v.x = 1:3, s = c("a", "b", "c"), k.y = c(3L, 3L, 2L), v.y = 11:13, 
+|     w = c("A", "B", "C")), row.names = c(NA, -3L), class = "data.frame")
+| [1] -3
+| $Row.names
+| NULL
+| 
+| $k.x
+| NULL
+| 
+| $v.x
+| NULL
+| 
+| $s
+| NULL
+| 
+| $k.y
+| NULL
+| 
+| $v.y
+| NULL
+| 
+| $w
+| NULL
+| 
+|   Row.names k.x v.x s k.y v.y w
+| 1         1   3   1 a   3  11 A
+| 2         2   1   2 b   3  12 B
+| 3         3   2   3 c   2  13 C
+| --- merge incomp 
+| [1] "names"     "row.names" "class"    
+| structure(list(k = c(2L, 3L, 3L, 3L, 3L), v.x = c(3L, 1L, 1L, 
+| 4L, 4L), s = c("c", "a", "a", "d", "d"), v.y = c(13L, 11L, 12L, 
+| 11L, 12L), w = c("C", "A", "B", "A", "B")), row.names = c(NA, 
+| -5L), class = "data.frame")
+| [1] -5
+| $k
+| NULL
+| 
+| $v.x
+| NULL
+| 
+| $s
+| NULL
+| 
+| $v.y
+| NULL
+| 
+| $w
+| NULL
+| 
+|   k v.x s v.y w
+| 1 2   3 c  13 C
+| 2 3   1 a  11 A
+| 3 3   1 a  12 B
+| 4 3   4 d  11 A
+| 5 3   4 d  12 B
+| --- merge factor 
+| [1] "names"     "row.names" "class"    
+| structure(list(k = structure(c(1L, 3L), levels = c("a", "b", 
+| "c", "d", "e", "f"), class = "factor"), v = c(1L, 3L), s = c("a", 
+| "c"), u = 1:2), row.names = c(NA, -2L), class = "data.frame")
+| [1] -2
+| $k
+| [1] "levels" "class" 
+| 
+| $v
+| NULL
+| 
+| $s
+| NULL
+| 
+| $u
+| NULL
+| 
+|   k v s u
+| 1 a 1 a 1
+| 2 c 3 c 2
+| [1]       474         3 538085687
+| [1]       474         3 538085687
+| [1]       474         3 560229590
+| [1] 1375336
+| [1] 0
+| [1] 0
+| [1]       43        3 10264149
+| [1] 86  3 NA
+| [1] 67  3 NA
+| [1] 207334
+| [1] 5200
+| [1] 0
+| [1] 0 3 0
+| [1] 100   3  NA
+| [1] 50  3 NA
+| [1] 0
+| [1] 44200
+| [1] 0
+| [1]        29906            3 927194531128
+| [1]        29906            3 927194531128
+| [1]        29906            3 792973788799
+| [1] 77491012390
+| [1] 0
+| [1] 0
+| [1]        3066           3 20695296362
+| [1] 5275    3   NA
+| [1] 4182    3   NA
+| [1] 30172255948
+| [1] 348773082
+| [1] 0
+| [1]      8      3 238320
+| [1] 5992    3   NA
+| [1] 3000    3   NA
+| [1] 7680
+| [1] 2468076585
+| [1] 0
+| [1]         3000            3 471644881459
+| [1]         4488            2 111172387296
+|        id                  a
+| 3001 1520 -0.785940814769468
+| 3002 2103 -0.165231772455277
+| 3003  534 -0.255997893158203
+| --- agg formula 
+| [1] "names"     "row.names" "class"    
+| structure(list(k = c(1L, 2L, 3L, 7L), v = c(2L, 3L, 5L, 6L)), row.names = c(NA, 
+| -4L), class = "data.frame")
+| [1] -4
+| $k
+| NULL
+| 
+| $v
+| NULL
+| 
+|   k v
+| 1 1 2
+| 2 2 3
+| 3 3 5
+| 4 7 6
+| --- agg list 
+| [1] "names"     "row.names" "class"    
+| structure(list(g = c(0L, 1L, 1L), s = c(FALSE, FALSE, TRUE), 
+|     v = c(3, 1.5, 5)), row.names = c(NA, -3L), class = "data.frame")
+| [1] -3
+| $g
+| NULL
+| 
+| $s
+| NULL
+| 
+| $v
+| NULL
+| 
+|   g     s   v
+| 1 0 FALSE 3.0
+| 2 1 FALSE 1.5
+| 3 1  TRUE 5.0
+| --- agg drop 
+| [1] "names"     "row.names" "class"    
+| structure(list(g = c(1L, 2L, 3L, 7L, 1L, 2L, 3L, 7L, 1L, 2L, 
+| 3L, 7L, 1L, 2L, 3L, 7L, 1L, 2L, 3L, 7L), s = c("a", "a", "a", 
+| "a", "b", "b", "b", "b", "c", "c", "c", "c", "d", "d", "d", "d", 
+| "f", "f", "f", "f"), v = c(NA, NA, 1L, NA, 2L, NA, NA, NA, NA, 
+| 3L, NA, NA, NA, NA, 4L, NA, NA, NA, NA, 6L)), row.names = c(NA, 
+| -20L), class = "data.frame")
+| [1] -20
+| $g
+| NULL
+| 
+| $s
+| NULL
+| 
+| $v
+| NULL
+| 
+|    g s  v
+| 1  1 a NA
+| 2  2 a NA
+| 3  3 a  1
+| 4  7 a NA
+| 5  1 b  2
+| 6  2 b NA
+| 7  3 b NA
+| 8  7 b NA
+| 9  1 c NA
+| 10 2 c  3
+| 11 3 c NA
+| 12 7 c NA
+| 13 1 d NA
+| 14 2 d NA
+| 15 3 d  4
+| 16 7 d NA
+| 17 1 f NA
+| 18 2 f NA
+| 19 3 f NA
+| 20 7 f  6
+| --- agg many 
+| [1] "names"     "row.names" "class"    
+| structure(list(s = c("a", "b", "c", "d", "f"), v = structure(c(1L, 
+| 2L, 3L, 4L, 6L, 1L, 2L, 3L, 4L, 6L), dim = c(5L, 2L)), k = structure(c(3L, 
+| 1L, 2L, 3L, 7L, 3L, 1L, 2L, 3L, 7L), dim = c(5L, 2L))), row.names = c(NA, 
+| -5L), class = "data.frame")
+| [1] -5
+| $s
+| NULL
+| 
+| $v
+| [1] "dim"
+| 
+| $k
+| [1] "dim"
+| 
+|   s v.1 v.2 k.1 k.2
+| 1 a   1   1   3   3
+| 2 b   2   2   1   1
+| 3 c   3   3   2   2
+| 4 d   4   4   3   3
+| 5 f   6   6   7   7
+| [1] TRUE TRUE
+| [1] TRUE   NA
+| [1] TRUE
+| logical(0)
+| [1] TRUE
+| [1] TRUE
+| [1] "a"  "NA" "é"  ""  
+| [1] "UTF-8"   "UTF-8"   "unknown"
+| [1] "bytes"
+| [1] FALSE
+| [1] "x"
+[messages]
+[warnings]
+[errors]
+[value]
+character
+| "x"

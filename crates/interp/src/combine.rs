@@ -30,7 +30,7 @@ pub unsafe fn combine_args(args: &[Arg], recursive: bool, use_names: bool) -> R<
     combine_items(Items::Args(args), recursive, use_names)
 }
 
-unsafe fn do_c(call: &Call<'_>) -> R<Sexp> {
+pub(crate) unsafe fn do_c(call: &Call<'_>) -> R<Sexp> {
     let symbols = symbols();
     let mut recursive = false;
     let mut use_names = true;

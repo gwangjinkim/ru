@@ -316,3 +316,4 @@ Column types for `data.frame`, S3 dispatch in the checker, traits, and stubs gen
 - `Killing locked device` is not warned after a drawing callback fails.
 - A home assembled by ry does not carry GNU R's own BLAS library, so packages that link `libRblas` need the system's.
 - Calls in one-line functions get no source references when `keep.source` is switched on inside a script.
+- `rbind()` and `cbind()` evaluate every argument before they look for a method, where GNU R stops at the first one with a method and calls it as `rbind(deparse.level, ...)`. It shows in the call of an error raised by a later argument.
