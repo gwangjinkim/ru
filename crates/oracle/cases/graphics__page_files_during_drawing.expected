@@ -1,0 +1,38 @@
+[stdout]
+| png  
+| png a1 FALSE 
+| png a1 TRUE a2 FALSE 
+| png a1 TRUE a2 TRUE a3 FALSE 
+| png a1 TRUE a2 TRUE a3 TRUE 
+| svg a1 FALSE 
+| svg a1 FALSE 
+| svg a1 TRUE a2 FALSE 
+| svg a1 TRUE a2 TRUE a3 FALSE 
+| svg a1 TRUE a2 TRUE a3 TRUE 
+| jpeg  
+| jpeg a1 FALSE 
+| jpeg a1 TRUE a2 FALSE 
+| jpeg a1 TRUE a2 TRUE a3 FALSE 
+| jpeg a1 TRUE a2 TRUE a3 TRUE 
+| tiff  
+| tiff  
+| tiff a1 TRUE 
+| tiff a1 TRUE a2 TRUE 
+| tiff a1 TRUE a2 TRUE a3 TRUE 
+| bmp  
+| bmp a1 FALSE 
+| bmp a1 TRUE a2 FALSE 
+| bmp a1 TRUE a2 TRUE a3 FALSE 
+| bmp a1 TRUE a2 TRUE a3 TRUE 
+| cairo_pdf a1 FALSE 
+| cairo_pdf a1 FALSE 
+| cairo_pdf a1 TRUE a2 FALSE 
+| cairo_pdf a1 TRUE a2 TRUE a3 FALSE 
+| cairo_pdf a1 TRUE a2 TRUE a3 TRUE 
+[messages]
+[warnings]
+- Group definition failed (in drawDetails.GridGroup(x, recording = FALSE))
+[errors]
+[value]
+integer
+| c("null device" = 1L)

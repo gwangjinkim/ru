@@ -3220,6 +3220,9 @@ pub struct DeviceSpec {
     pub file: Option<String>,
     /// What closing the device writes; a device with none (`xfig`, `pictex`) writes nothing.
     pub format: Option<Format>,
+    /// Whether each page of a PDF or cairo PostScript device goes to its own file
+    /// (`onefile = FALSE`). SVG and bitmap devices always write one file per page.
+    pub file_per_page: bool,
     /// Width and height in inches.
     pub size: [f64; 2],
     /// The size of a device unit in inches: a big point for vector devices, a pixel for
@@ -3239,6 +3242,10 @@ pub struct DeviceSpec {
 struct RenderDevice {
     format: Option<Format>,
     file: Option<String>,
+    /// Whether each page goes to its own file, which is written as soon as the page ends.
+    file_per_page: bool,
+    /// How many of the drawing's pages are written already. Their marks are dropped.
+    written: usize,
     size: [f64; 2],
     unit_inches: f64,
     y_down: bool,
@@ -3278,7 +3285,7 @@ pub unsafe fn open_device(spec: DeviceSpec) -> R<()> {
         return Err(error(format!("unable to start {} device", spec.name)));
     }
     check_device_available()?;
-    let bitmap = spec.format.is_some_and(Format::is_raster) || spec.y_down;
+    let bitmap = spec.format.is_none_or(Format::is_raster) && spec.y_down;
     if !bitmap
         && let Some(path) = spec
             .file
@@ -3406,6 +3413,15 @@ pub unsafe fn open_device(spec: DeviceSpec) -> R<()> {
     d.device_specific = Box::into_raw(Box::new(RenderDevice {
         format: spec.format,
         file: spec.file.clone(),
+        file_per_page: spec.file_per_page
+            || spec.format.is_some_and(|format| {
+                format.is_raster()
+                    || matches!(
+                        format,
+                        Format::Svg | Format::Postscript { onefile: false, .. }
+                    )
+            }),
+        written: 0,
         size: spec.size,
         unit_inches: unit,
         y_down: spec.y_down,
@@ -3435,6 +3451,62 @@ unsafe fn render_device<'a>(dd: *mut DevDesc) -> &'a mut RenderDevice {
 }
 
 impl RenderDevice {
+    /// Whether this is `pdf(NULL)`, which writes nothing. As in GNU R, it defines no patterns,
+    /// clipping paths, masks or groups and never runs their drawing functions.
+    fn is_offline(&self) -> bool {
+        self.format == Some(Format::Pdf) && self.file.is_none()
+    }
+
+    /// Writes every page not yet written to its own file, as GNU R does when a page ends, so a
+    /// script can read the file of one page while it draws the next.
+    fn write_ended_pages(&mut self) -> std::io::Result<()> {
+        let (Some(format), Some(file)) = (self.format, self.file.as_deref()) else {
+            return Ok(());
+        };
+        if file.starts_with('|') {
+            return Ok(());
+        }
+        while let Some(page) = self.drawing.pages.get_mut(self.written) {
+            let page = Page {
+                background: page.background,
+                items: std::mem::take(&mut page.items),
+            };
+            let single = Drawing {
+                pages: vec![page],
+                definitions: std::mem::take(&mut self.drawing.definitions),
+            };
+            let rendered = render_files(
+                format,
+                &single,
+                self.size,
+                1.0 / self.unit_inches,
+                &self.title,
+                self.quality,
+            );
+            self.drawing.definitions = single.definitions;
+            for bytes in rendered? {
+                std::fs::write(file_for_page(file, self.written + 1), bytes)?;
+            }
+            self.written += 1;
+        }
+        Ok(())
+    }
+
+    /// Creates the empty file of the page that starts, as GNU R's devices do. The TIFF device
+    /// alone creates its file when the page ends.
+    fn create_page_file(&self) -> std::io::Result<()> {
+        match self.file.as_deref() {
+            Some(file)
+                if self.file_per_page
+                    && self.format != Some(Format::Tiff)
+                    && !file.starts_with('|') =>
+            {
+                std::fs::File::create(file_for_page(file, self.drawing.pages.len())).map(drop)
+            }
+            _ => Ok(()),
+        }
+    }
+
     fn point(&self, x: f64, y: f64) -> [f64; 2] {
         let y = y * self.unit_inches;
         [
@@ -3650,6 +3722,9 @@ unsafe fn define(dd: *mut DevDesc, definition: Definition) -> Option<Sexp> {
 }
 
 unsafe extern "C" fn device_set_pattern(pattern: Sexp, dd: *mut DevDesc) -> Option<Sexp> {
+    if render_device(dd).is_offline() {
+        return None;
+    }
     match read_pattern(dd, pattern) {
         Ok(pattern) => {
             // GNU R's pdf device warns once for a gradient's colours, and once more for its
@@ -3743,6 +3818,9 @@ unsafe extern "C" fn device_set_clip_path(
     reference: Sexp,
     dd: *mut DevDesc,
 ) -> Option<Sexp> {
+    if render_device(dd).is_offline() {
+        return None;
+    }
     let device = render_device(dd);
     if let Some(index) = device.definition(reference, |definition| {
         matches!(definition, Definition::ClipPath { .. })
@@ -3772,6 +3850,9 @@ unsafe extern "C" fn device_set_mask(
     reference: Sexp,
     dd: *mut DevDesc,
 ) -> Option<Sexp> {
+    if render_device(dd).is_offline() {
+        return (reference != nil()).then_some(reference);
+    }
     let device = render_device(dd);
     if mask == nil() {
         device.mask = None;
@@ -3806,6 +3887,9 @@ unsafe extern "C" fn device_define_group(
     destination: Sexp,
     dd: *mut DevDesc,
 ) -> Option<Sexp> {
+    if render_device(dd).is_offline() {
+        return None;
+    }
     let Some(mut operator) = Operator::from_code(operator) else {
         fail("invalid compositing operator");
         return None;
@@ -3886,6 +3970,9 @@ unsafe extern "C" fn device_fill_stroke(
 /// Draws the outline a path-drawing function builds, filled by `rule` (1 nonzero winding, 2
 /// even-odd) unless `rule` is `None`, and stroked as `gc` says.
 unsafe fn draw_captured(dd: *mut DevDesc, path: Sexp, rule: Option<c_int>, gc: &GEContext) {
+    if render_device(dd).is_offline() {
+        return;
+    }
     let outline = match capture_path(dd, path) {
         Ok(outline) => outline,
         Err(unwind) => return fail_with(unwind),
@@ -4151,26 +4238,31 @@ unsafe extern "C" fn device_clip(x0: f64, x1: f64, y0: f64, y1: f64, dd: *mut De
 /// Renders the pages into the device's file and frees the device's own state; the engine
 /// frees the `DevDesc`.
 unsafe extern "C" fn device_close(dd: *mut DevDesc) {
-    let device = Box::from_raw((*dd).device_specific.cast::<RenderDevice>());
+    let mut device = Box::from_raw((*dd).device_specific.cast::<RenderDevice>());
     (*dd).device_specific = std::ptr::null_mut();
-    let (Some(format), Some(file)) = (device.format, device.file.as_deref()) else {
+    let (Some(format), Some(file)) = (device.format, device.file.clone()) else {
         return;
     };
     if file.starts_with('|') {
         return;
     }
-    if let Err(failure) = write_pages(
-        format,
-        file,
-        &device.drawing,
-        device.size,
-        1.0 / device.unit_inches,
-        &device.title,
-        device.quality,
-    ) {
+    let written = if device.file_per_page && !device.drawing.pages.is_empty() {
+        device.write_ended_pages()
+    } else {
+        write_pages(
+            format,
+            &file,
+            &device.drawing,
+            device.size,
+            1.0 / device.unit_inches,
+            &device.title,
+            device.quality,
+        )
+    };
+    if let Err(failure) = written {
         fail(format!(
             "cannot write file '{}': {failure}",
-            file_for_page(file, 1)
+            file_for_page(&file, device.written + 1)
         ));
     }
 }
@@ -4252,10 +4344,22 @@ unsafe extern "C" fn device_new_page(gc: *const GEContext, dd: *mut DevDesc) {
     // GNU R's PostScript device checks the background against the page it ends, then starts
     // counting afresh.
     device.warned_transparency = false;
+    let ended = if device.file_per_page {
+        device.write_ended_pages()
+    } else {
+        Ok(())
+    };
     device.drawing.pages.push(Page {
         background,
         items: Vec::new(),
     });
+    if let Err(failure) = ended.and_then(|()| device.create_page_file()) {
+        let file = device.file.as_deref().unwrap_or_default();
+        fail(format!(
+            "could not open file '{}': {failure}",
+            file_for_page(file, device.written + 1)
+        ));
+    }
     device.clip = device.whole_page();
     device.mask = None;
     warn(warning);

@@ -1,0 +1,72 @@
+[stdout]
+|  [1] "11"           "1"            "13"           "1"            "1"           
+|  [6] "1"            "2"            "4"            "b.Rmd"        "srcfilealias"
+|  [1] "30"           "1"            "30"           "6"            "1"           
+|  [6] "6"            "6"            "6"            "b.Rmd"        "srcfilealias"
+|  [1] "30"           "9"            "30"           "14"           "9"           
+|  [6] "14"           "6"            "6"            "b.Rmd"        "srcfilealias"
+|  [1] "7"            "1"            "91"           "1"            "1"           
+|  [6] "1"            "8"            "12"           "b.Rmd"        "srcfilealias"
+|  [1] "7"            "6"            "7"            "6"            "6"           
+|  [6] "6"            "8"            "8"            "b.Rmd"        "srcfilealias"
+|  [1] "8"            "3"            "8"            "3"            "3"           
+|  [6] "3"            "9"            "9"            "zz.R"         "srcfilealias"
+|  [1] "90"           "3"            "90"           "3"            "3"           
+|  [6] "3"            "11"           "11"           "b.Rmd"        "srcfilealias"
+|  [1] "1"            "0"            "91"           "1"            "0"           
+|  [6] "1"            "1"            "12"           "b.Rmd"        "srcfilealias"
+|  [1] "1"            "0"            "92"           "0"            "0"           
+|  [6] "0"            "1"            "13"           "b.Rmd"        "srcfilealias"
+| [1] "b.Rmd"
+| [1] 11
+| [1] "filename" "original"
+|    line1 col1 line2 col2                token                    text
+| 1      1    1     1   19       LINE_DIRECTIVE     #line 11 "/a/b.Rmd"
+| 27     2    1     4    1                 expr                        
+| 4      2    1     2    1               SYMBOL                       f
+| 6      2    1     2    1                 expr                        
+| 5      2    3     2    4          LEFT_ASSIGN                      <-
+| 26     2    6     4    1                 expr                        
+| 7      2    6     2   13             FUNCTION                function
+| 8      2   14     2   14                  '('                       (
+| 9      2   15     2   15                  ')'                       )
+| 23     2   17     4    1                 expr                        
+| 10     2   17     2   17                  '{'                       {
+| 17     3    3     3    5                 expr                        
+| 12     3    3     3    3 SYMBOL_FUNCTION_CALL                       g
+| 14     3    3     3    3                 expr                        
+| 13     3    4     3    4                  '('                       (
+| 15     3    5     3    5                  ')'                       )
+| 21     4    1     4    1                  '}'                       }
+| 30     5    1     5    8       LINE_DIRECTIVE                #line 30
+| 39     6    1     6    6                 expr                        
+| 33     6    1     6    1               SYMBOL                       x
+| 35     6    1     6    1                 expr                        
+| 34     6    3     6    4          LEFT_ASSIGN                      <-
+| 36     6    6     6    6            NUM_CONST                       1
+| 37     6    6     6    6                 expr                        
+| 38     6    7     6    7                  ';'                       ;
+| 48     6    9     6   14                 expr                        
+| 42     6    9     6    9               SYMBOL                       y
+| 44     6    9     6    9                 expr                        
+| 43     6   11     6   12          LEFT_ASSIGN                      <-
+| 45     6   14     6   14            NUM_CONST                       2
+| 46     6   14     6   14                 expr                        
+| 51     7    1     7   23       LINE_DIRECTIVE #line 7 "zz.R" trailing
+| 76     8    1    12    1                 expr                        
+| 54     8    1     8    1               SYMBOL                       z
+| 56     8    1     8    1                 expr                        
+| 55     8    3     8    4          LEFT_ASSIGN                      <-
+| 74     8    6    12    1                 expr                        
+| 57     8    6     8    6                  '{'                       {
+| 59     9    3     9    3               SYMBOL                       a
+| 61     9    3     9    3                 expr                        
+| 64    10    1    10   19       LINE_DIRECTIVE     #line 90 "/a/b.Rmd"
+| 67    11    3    11    3               SYMBOL                       b
+| 69    11    3    11    3                 expr                        
+| 72    12    1    12    1                  '}'                       }
+[messages]
+[warnings]
+[errors]
+- <text>:4:10: unexpected symbol\n3: a <- "\n4: #line 9 "s\n            ^ (in parse(text = c(" #line 5 \\"n.R\\"", "#line x", "a <- \\"", "#line 9 \\"s\\"", )
+[value]

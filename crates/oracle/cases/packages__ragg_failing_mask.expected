@@ -1,0 +1,18 @@
+[stdout]
+| [1] "Error in makeContent.failing_grob(x) : boom\n"
+| attr(,"class")
+| [1] "try-error"
+| attr(,"condition")
+| <simpleError in makeContent.failing_grob(x): boom>
+| [1] "Error in makeContent.failing_grob(x) : boom\n"
+| attr(,"class")
+| [1] "try-error"
+| attr(,"condition")
+| <simpleError in makeContent.failing_grob(x): boom>
+| [1] "blue"
+[messages]
+[warnings]
+[errors]
+[value]
+integer
+| c("null device" = 1L)

@@ -50,7 +50,7 @@
 13 crates/interp/src/kernels.rs
 6 crates/interp/src/latex.rs
 104 crates/interp/src/linalg.rs
-40 crates/interp/src/lower.rs
+41 crates/interp/src/lower.rs
 7 crates/interp/src/methods.rs
 2 crates/interp/src/methods_core.rs
 30 crates/interp/src/moves.rs

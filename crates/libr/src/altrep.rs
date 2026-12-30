@@ -1320,6 +1320,8 @@ summary_api!(ALTLOGICAL_SUM, sum);
 struct Builtins {
     compact_intseq: AltrepClass,
     compact_realseq: AltrepClass,
+    expanded_intseq: AltrepClass,
+    expanded_realseq: AltrepClass,
     deferred_string: AltrepClass,
     string_list: AltrepClass,
     wrap_integer: AltrepClass,
@@ -1366,6 +1368,8 @@ unsafe fn builtins() -> ApiResult<Builtins> {
         methods.serialized_state = Method::Builtin(sequence_state);
         methods.unserialize = Method::Builtin(realseq_unserialize);
     }
+    let expanded_intseq = written_class(b"written_intseq", compact_intseq, SexpType::Integer)?;
+    let expanded_realseq = written_class(b"written_realseq", compact_realseq, SexpType::Real)?;
     let deferred_string = make_class(b"deferred_string", b"base", SexpType::String)?;
     {
         let methods = class_methods(deferred_string);
@@ -1429,6 +1433,8 @@ unsafe fn builtins() -> ApiResult<Builtins> {
     let builtins = Builtins {
         compact_intseq,
         compact_realseq,
+        expanded_intseq,
+        expanded_realseq,
         deferred_string,
         string_list,
         wrap_integer: wrapper(b"wrap_integer", SexpType::Integer)?,
@@ -1446,6 +1452,19 @@ unsafe fn builtins() -> ApiResult<Builtins> {
     ];
     interp::interp().deferred_string_class = builtins.deferred_string.pointer;
     Ok(builtins)
+}
+
+/// The class a compact sequence moves to once native code holds a writable pointer to its
+/// expansion: the same name and methods as `class`, but another object, so the interpreter and
+/// compiled code, which compute the elements of the classes in `compact_sequence_classes` from
+/// the length, start and step, read the expansion instead. A package may write through the
+/// pointer (bit64 sorts an `seq_along()` in place), and GNU R shows what it wrote.
+unsafe fn written_class(name: &[u8], class: AltrepClass, kind: SexpType) -> ApiResult<AltrepClass> {
+    let written = make_class(name, b"base", kind)?;
+    *class_methods(written) = *class_methods(class);
+    let shown = class.pointer.attrib().car();
+    runtime().heap.set_car(written.pointer.attrib(), shown);
+    Ok(written)
 }
 
 // Compact sequences. data1 is the double vector (length, first, increment), so a long
@@ -1523,8 +1542,8 @@ unsafe fn new_sequence(
     let sequence = runtime()
         .heap
         .alloc_altrep(kind, class.pointer, info, nil)?;
-    // As in GNU R, a compact sequence is never modified in place, so its expanded data always
-    // agrees with its info and it serializes compactly even after expanding.
+    // As in GNU R, R code never modifies a compact sequence in place, and it serializes
+    // compactly even after native code wrote to its expansion.
     sequence.mark_not_mutable();
     Ok(sequence)
 }
@@ -1585,12 +1604,24 @@ unsafe fn expand_sequence(object: Sexp, kind: SexpType) -> ApiResult<Sexp> {
     Ok(data)
 }
 
-unsafe fn intseq_dataptr(object: Sexp, _writable: bool) -> ApiResult<*mut u8> {
-    Ok(expand_sequence(object, SexpType::Integer)?.data())
+unsafe fn intseq_dataptr(object: Sexp, writable: bool) -> ApiResult<*mut u8> {
+    let data = expand_sequence(object, SexpType::Integer)?;
+    if writable {
+        runtime()
+            .heap
+            .set_tag(object, builtins()?.expanded_intseq.pointer);
+    }
+    Ok(data.data())
 }
 
-unsafe fn realseq_dataptr(object: Sexp, _writable: bool) -> ApiResult<*mut u8> {
-    Ok(expand_sequence(object, SexpType::Real)?.data())
+unsafe fn realseq_dataptr(object: Sexp, writable: bool) -> ApiResult<*mut u8> {
+    let data = expand_sequence(object, SexpType::Real)?;
+    if writable {
+        runtime()
+            .heap
+            .set_tag(object, builtins()?.expanded_realseq.pointer);
+    }
+    Ok(data.data())
 }
 
 unsafe fn sequence_dataptr_or_null(object: Sexp) -> ApiResult<*const c_void> {

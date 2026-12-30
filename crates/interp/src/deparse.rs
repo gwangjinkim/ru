@@ -140,10 +140,10 @@ pub unsafe fn deparse_to_compare(object: Sexp) -> String {
 }
 
 /// `object` on one line, cut to its first ten bytes with `...` after them when there are more, as
-/// `cbind(deparse.level = 2)` names a column.
+/// `cbind(deparse.level = 2)` names a column: with no option, so `1L` reads `1`.
 pub unsafe fn deparse_abbreviated(object: Sexp) -> String {
     const KEPT: usize = 10;
-    let mut text = deparse_lines(object, MAX_CUTOFF, options::SIMPLE)
+    let mut text = deparse_lines(object, MAX_CUTOFF, 0)
         .into_iter()
         .next()
         .unwrap_or_default();

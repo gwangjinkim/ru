@@ -99,9 +99,14 @@ pub unsafe fn lower_script(script: &Script<'_>, srcfile: Sexp) -> R<Sexp> {
         // GNU R reads each line of the text with its newline, so the whole parse ends at the
         // start of the line after the last one.
         let end_line = text.matches('\n').count() as i32 + 2;
-        let whole = srcref_object(source, [1, 0, end_line, 0, 0, 0, 1, end_line])?;
+        let (official_end, last_srcfile) = official_line(source, end_line);
+        let whole = srcref_object(
+            source,
+            last_srcfile,
+            [1, 0, official_end, 0, 0, 0, 1, end_line],
+        )?;
         values::set_attr(result, symbols().srcref, srcrefs)?;
-        values::set_attr(result, symbols().srcfile, srcfile)?;
+        values::set_attr(result, symbols().srcfile, last_srcfile)?;
         values::set_attr(result, symbols().whole_srcref, whole)?;
         // Package loaders and installers turn parse data off; building it costs more than
         // the parse itself on a large file.
@@ -1523,11 +1528,106 @@ pub struct SourceMap<'text> {
     columns_in_bytes: bool,
     first_line: isize,
     srcfile: Sexp,
+    /// The `#line` directives, in order.
+    directives: Vec<LineDirective>,
     /// The `srcref` class vector every srcref of this parse shares.
     class: Sexp,
 }
 
+/// A `#line 12 "file.R"` comment: what the lines after it are called in source references.
+struct LineDirective {
+    /// The srcfile line the directive stands on.
+    line: i32,
+    /// The number of the line after it.
+    number: i32,
+    /// The srcfile from there on: a `srcfilealias` of the file the directive names.
+    srcfile: Sexp,
+}
+
+/// The `#line` directives of `text`, whose first line is line 1 of `srcfile`, as GNU R's lexer
+/// reads them: a comment in the first column, a number and an optional quoted file name.
+unsafe fn line_directives(text: &str, srcfile: Sexp) -> R<Vec<LineDirective>> {
+    let mut directives: Vec<LineDirective> = Vec::new();
+    if !text.starts_with("#line") && !text.contains("\n#line") {
+        return Ok(directives);
+    }
+    let heap = crate::heap();
+    let name_symbol = install("filename")?;
+    let (mut line, mut start) = (1, 0);
+    for token in syntax::lex(text).0 {
+        let source = &text[start..start + usize::from(token.len)];
+        let first_column = start == 0 || text.as_bytes()[start - 1] == b'\n';
+        start += source.len();
+        if let Some(rest) = source.strip_prefix("#line")
+            && first_column
+        {
+            let rest = rest.trim_start_matches([' ', '\t', '\x0c']);
+            let digits = rest.len() - rest.trim_start_matches(|c: char| c.is_ascii_digit()).len();
+            if let Ok(number) = rest[..digits].parse() {
+                let name = rest[digits..]
+                    .trim_start_matches([' ', '\t', '\x0c'])
+                    .strip_prefix('"')
+                    .and_then(|name| name.split_once('"'));
+                let current = directives.last().map_or(srcfile, |last| last.srcfile);
+                let srcfile = match name {
+                    Some((name, _)) => {
+                        let old = crate::eval::find_var_in_frame(name_symbol, current)?;
+                        if old.kind() == SexpType::String
+                            && values::first_string(old).is_some_and(|old| old == name)
+                        {
+                            current
+                        } else {
+                            let alias = values::new_env(values::empty_env())?;
+                            heap.root(alias);
+                            heap.define(alias, name_symbol, values::scalar_string(name)?)?;
+                            heap.define(alias, install("original")?, srcfile)?;
+                            values::set_attr(
+                                alias,
+                                symbols().class,
+                                values::string_vector(&["srcfilealias", "srcfile"])?,
+                            )?;
+                            alias
+                        }
+                    }
+                    None => current,
+                };
+                directives.push(LineDirective {
+                    line,
+                    number,
+                    srcfile,
+                });
+            }
+        }
+        line += source.matches('\n').count() as i32;
+    }
+    Ok(directives)
+}
+
+/// What srcfile line `line` is called after the `#line` directives before it, and the srcfile it
+/// belongs to.
+fn official_line(source: &SourceMap, line: i32) -> (i32, Sexp) {
+    let before = (source.directives).partition_point(|directive| directive.line < line);
+    match before.checked_sub(1).map(|index| &source.directives[index]) {
+        Some(directive) => (
+            directive.number + (line - directive.line - 1),
+            directive.srcfile,
+        ),
+        None => (line, source.srcfile),
+    }
+}
+
 impl<'text> SourceMap<'text> {
+    /// Whether the comment at byte `offset` is a `#line` directive.
+    pub(crate) fn is_line_directive(&self, offset: usize) -> bool {
+        !self.directives.is_empty() && {
+            let (line, byte, _) = position(self, offset);
+            byte == 1
+                && (self.directives)
+                    .binary_search_by_key(&line, |directive| directive.line)
+                    .is_ok()
+        }
+    }
+
     /// `origin` is the offset of column 1 of the srcfile's line `origin_line`: the line it falls
     /// on counts its columns from it, and the lines around it count from `origin_line`.
     unsafe fn new(
@@ -1595,6 +1695,11 @@ impl<'text> SourceMap<'text> {
             columns_in_bytes: !known_utf8,
             first_line,
             srcfile,
+            directives: if origin == 0 && origin_line == 1 {
+                line_directives(text, srcfile)?
+            } else {
+                Vec::new()
+            },
             class: values::scalar_string("srcref")?,
         })
     }
@@ -1618,12 +1723,15 @@ unsafe fn srcref(source: &SourceMap, range: TextRange) -> R<Sexp> {
     let first_byte = first_byte + doubled_bytes_before(source, start);
     let last_byte = last_byte + doubled_bytes_before(source, last);
     let last_column = last_column + trailing_columns(source, end - last);
+    let (first_official, _) = official_line(source, first_line);
+    let (last_official, srcfile) = official_line(source, last_line);
     srcref_object(
         source,
+        srcfile,
         [
-            first_line,
+            first_official,
             first_byte,
-            last_line,
+            last_official,
             last_byte,
             first_column,
             last_column,
@@ -1668,9 +1776,9 @@ fn doubled_bytes_before(source: &SourceMap, offset: usize) -> i32 {
         .sum()
 }
 
-unsafe fn srcref_object(source: &SourceMap, fields: [i32; 8]) -> R<Sexp> {
+unsafe fn srcref_object(source: &SourceMap, srcfile: Sexp, fields: [i32; 8]) -> R<Sexp> {
     let object = values::integer_vector(&fields)?;
-    values::set_attr(object, symbols().srcfile, source.srcfile)?;
+    values::set_attr(object, symbols().srcfile, srcfile)?;
     values::set_attr(object, symbols().class, source.class)?;
     Ok(object)
 }
@@ -2078,12 +2186,17 @@ unsafe fn block_srcrefs(
     let close = srcref(source, range)?;
     let fields = values::ints(close);
     let (last_line, last_byte, last_column) = (fields[2], fields[3], fields[5]);
+    let last_parsed = fields[7];
+    let (_, srcfile) = official_line(source, last_parsed);
+    // GNU R makes the brace's own reference last, against the srcfile current at the close.
+    values::set_attr(srcrefs.element(0), symbols().srcfile, srcfile)?;
     let whole = srcref_object(
         source,
-        [1, 0, last_line, last_byte, 0, last_column, 1, last_line],
+        srcfile,
+        [1, 0, last_line, last_byte, 0, last_column, 1, last_parsed],
     )?;
     values::set_attr(call, symbols().srcref, srcrefs)?;
-    values::set_attr(call, symbols().srcfile, source.srcfile)?;
+    values::set_attr(call, symbols().srcfile, srcfile)?;
     values::set_attr(call, symbols().whole_srcref, whole)?;
     Ok(())
 }

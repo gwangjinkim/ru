@@ -579,6 +579,13 @@ RY_EXPORT void R_ContinueUnwind(SEXP cont)
 RY_EXPORT SEXP R_UnwindProtect(SEXP (*fun)(void *), void *data,
                                void (*cleanfun)(void *, Rboolean), void *cleandata, SEXP cont)
 {
+    /* As in GNU R, a caller may pass no token, as ragg's drawing callbacks do. */
+    if (cont == NULL) {
+        cont = PROTECT(R_MakeUnwindCont());
+        SEXP value = R_UnwindProtect(fun, data, cleanfun, cleandata, cont);
+        UNPROTECT(1);
+        return value;
+    }
     RyContext context;
     ry_context_push(&context);
     if (RY_SETJMP(context.buffer)) {

@@ -190,40 +190,41 @@ unsafe fn read_path_slowly(
 macro_rules! read_cell {
     ($name:ident, $step:ident, $external:expr, $environment:expr) => {
         #[unsafe(no_mangle)]
-        pub unsafe extern "C" fn $name(object: Sexp) -> Sexp {
+        pub unsafe extern "C" fn $name(object: Sexp) -> Option<Sexp> {
             if is_cell(object.kind()) {
-                return object.$step();
+                return Some(object.$step());
             }
-            enter(|| match object.kind() {
-                SexpType::ExternalPtr => {
-                    let read: unsafe fn(Sexp) -> Sexp = $external;
-                    Ok(Pinned(read(object)))
-                }
+            if object.kind() == SexpType::ExternalPtr {
+                let read: unsafe fn(Sexp) -> Option<Sexp> = $external;
+                return read(object);
+            }
+            let cell = enter(|| match object.kind() {
                 SexpType::Environment => {
                     let read: unsafe fn(Sexp) -> ApiResult<Sexp> = $environment;
                     Ok(Pinned(read(object)?))
                 }
                 _ => Ok(Pinned(triple(object, stringify!($name))?.$step())),
-            })
-            .0
+            });
+            Some(cell.0)
         }
     };
 }
 
 // The address is handed back to native code as an opaque word and never dereferenced by ry. A
-// null address has no `Sexp` form, so it reads as `R_NilValue`.
+// cleared pointer reads as null: nanonext's finalizers test for that before they free.
 read_cell!(
     CAR,
     car,
-    |object| unsafe {
-        Sexp::from_raw(object.external_address().cast()).unwrap_or_else(|| runtime().nil())
-    },
+    |object| unsafe { Sexp::from_raw(object.external_address().cast()) },
     |env| unsafe { crate::legacy::frame_pairlist(env) }
 );
 read_cell!(
     CDR,
     cdr,
-    |object| unsafe { object.external_protected() },
+    |object| {
+        let protected = enter(|| Ok(Reachable(object.external_protected())));
+        Some(protected.0)
+    },
     |env| unsafe { Ok(env.enclosure()) }
 );
 
@@ -311,6 +312,12 @@ pub unsafe extern "C" fn SETCDR(object: Sexp, value: Sexp) -> Sexp {
             Some(Reachable(value))
         },
         || {
+            if object.kind() == SexpType::ExternalPtr {
+                // GNU R keeps the protected value where a cell keeps its CDR, and nanonext
+                // sets it that way.
+                runtime().heap.set_external_protected(object, value);
+                return Ok(value);
+            }
             let cell = triple(object, "SETCDR")?;
             if cell == runtime().nil() {
                 return Err(error("bad call to SETCDR"));
@@ -330,6 +337,10 @@ pub unsafe extern "C" fn SET_TAG(object: Sexp, value: Sexp) {
             Some(())
         },
         || {
+            if object.kind() == SexpType::ExternalPtr {
+                runtime().heap.set_external_tag(object, value);
+                return Ok(());
+            }
             let cell = triple(object, "SET_TAG")?;
             if cell == runtime().nil() {
                 return Err(error("bad call to SET_TAG"));

@@ -81,7 +81,7 @@ pub unsafe fn parse_data(root: NodeRef<'_>, source: &SourceMap) -> R<Option<Sexp
             continue;
         }
         let item = &items[index as usize];
-        if item.name == Name::Comment {
+        if matches!(item.name, Name::Comment | Name::LineDirective) {
             if item.reduced_by == NO_ITEM {
                 parents[index as usize] = -next_top_level;
             }
@@ -698,7 +698,12 @@ impl<'a> Replay<'a> {
 
     fn comment(&mut self, start: u32, end: u32) {
         let id = self.allocate();
-        self.push_terminal(id, Name::Comment, true, start, end);
+        let name = if self.source.is_line_directive(start as usize) {
+            Name::LineDirective
+        } else {
+            Name::Comment
+        };
+        self.push_terminal(id, name, true, start, end);
         self.open_comments.push(self.items.len() - 1);
     }
 
@@ -1160,6 +1165,7 @@ enum Name {
     Comma,
     Semicolon,
     Comment,
+    LineDirective,
     SymbolFormals,
     EqFormals,
     EqSub,
@@ -1239,6 +1245,7 @@ const NAMES: [(&str, i32); NAME_COUNT] = [
     ("','", 44),
     ("';'", 59),
     ("COMMENT", 290),
+    ("LINE_DIRECTIVE", 291),
     ("SYMBOL_FORMALS", 292),
     ("EQ_FORMALS", 293),
     ("EQ_SUB", 294),

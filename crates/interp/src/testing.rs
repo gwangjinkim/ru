@@ -1244,6 +1244,9 @@ const IMAGE_BODIES: &[&str] = &[
     // the decoded code must give back the scalar its arm test compares with. Each name below
     // runs a different arm, and the empty alternatives fall through to the next one.
     "pick <- \"integer\"; x <- switch(pick, integer = , double = 1L, logical = 2L, 3L); pick <- \"logical\"; y <- switch(pick, integer = , double = 1L, logical = 2L, 3L); pick <- \"none\"; z <- switch(pick, integer = , double = 1L, logical = 2L, 3L); x * 100L + y * 10L + z",
+    // Two unnamed alternatives mark the table as having duplicate defaults, which a numeric
+    // selector never consults.
+    "pick <- 2; x <- switch(pick, 4L, 5L, 6L); pick <- 3; x * 10L + switch(pick, 4L, 5L, 6L)",
 ];
 
 /// A compiled closure survives the code image's encoding: decoding its code against the same

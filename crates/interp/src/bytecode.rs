@@ -7319,7 +7319,7 @@ unsafe fn valid_switch_table<'a>(
         .all(|&arm| (0..arms).contains(&i64::from(arm)))
         && values::ints(position_arms)
             .iter()
-            .all(|&arm| (-1..arms).contains(&i64::from(arm)))
+            .all(|&arm| (i64::from(SWITCH_DUPLICATE_DEFAULTS)..arms).contains(&i64::from(arm)))
 }
 
 // The interpreter.

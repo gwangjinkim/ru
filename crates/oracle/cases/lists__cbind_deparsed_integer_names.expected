@@ -1,0 +1,15 @@
+[stdout]
+|      a x x + 1 c(1, NA)
+| [1,] 1 1     2        1
+| [2,] 2 2     3       NA
+|       [,1] [,2]
+| x     "1"  "2" 
+| x * 2 "2"  "4" 
+| "s"   "s"  "s" 
+[messages]
+[warnings]
+[errors]
+[value]
+character
+| structure(c("1", "2", "s", "2", "4", "s"), dim = 3:2, dimnames = list(
+|     c("x", "x * 2", "\"s\""), NULL))
