@@ -5,10 +5,11 @@
 1 crates/frames/src/frames.rs
 11 crates/frames/src/viewer.rs
 147 crates/graphics/src/engine.rs
+18 crates/graphics/src/fonts.rs
 3 crates/graphics/src/graphics.rs
 66 crates/graphics/src/plotmath.rs
 51 crates/graphics/src/render.rs
-154 crates/graphics/src/routines.rs
+160 crates/graphics/src/routines.rs
 14 crates/interp/src/ahead.rs
 39 crates/interp/src/annotations.rs
 4 crates/interp/src/apply_results.rs

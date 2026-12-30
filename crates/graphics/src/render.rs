@@ -10,6 +10,7 @@ use {
             DevDesc, GEContext, Rboolean, TRANSPARENT_WHITE, VERSION_GLYPHS, VERSION_GROUP,
             add_device_named, check_device_available, create_device, fail, fail_with,
         },
+        fonts::{DeviceFonts, FontFamily, SYMBOL, SetText},
         plotmath::{adobe_symbol_code, adobe_symbol_text},
         routines::{Colour, SYMBOL_BOX, parse_colour_spec, symbol_metrics, text_width_ems},
     },
@@ -87,6 +88,8 @@ pub enum Mark {
         rotation: f64,
         hadj: f64,
         colour: Colour,
+        /// The text in a font of the device's own, `None` to use Helvetica.
+        set: Option<SetText>,
     },
     /// A [`Definition::Group`] drawn through `transform`.
     Group { group: usize, transform: Affine },
@@ -373,12 +376,14 @@ pub enum Format {
     Bmp,
     Tiff,
     Jpeg,
-    /// The page is centred on `paper`, and turned a quarter anticlockwise when `landscape`;
+    /// The page lies on `paper`, and is turned a quarter anticlockwise when `landscape`;
     /// without paper, the paper is the page itself. `onefile = FALSE` writes each page to its
     /// own file as EPS.
     Postscript {
         onefile: bool,
         paper: Option<Paper>,
+        /// How far, in inches, the drawing lies from the left and bottom of the page.
+        offset: [f64; 2],
         landscape: bool,
     },
 }
@@ -441,10 +446,11 @@ pub fn render_files(
         Format::Postscript {
             onefile: true,
             paper,
+            offset,
             landscape,
         } => {
-            let document =
-                postscript_document(&drawing.pages, size, paper, landscape, false, title);
+            let sheet = (paper, offset, landscape);
+            let document = postscript_document(&drawing.pages, size, sheet, false, title);
             return Ok(vec![document]);
         }
         // Cairo's svg surface exists from the moment the device opens, so GNU R writes an
@@ -479,10 +485,11 @@ pub fn render_files(
             Format::Postscript {
                 onefile: false,
                 paper,
+                offset,
                 landscape,
             } => {
                 let page = std::slice::from_ref(page);
-                postscript_document(page, size, paper, landscape, true, title)
+                postscript_document(page, size, (paper, offset, landscape), true, title)
             }
             Format::Postscript { onefile: true, .. } | Format::Pdf => Vec::new(),
         });
@@ -681,7 +688,8 @@ fn gradient_stops(stops: &[Stop], extend: Extend) -> Vec<Stop> {
 
 const POINTS_PER_INCH: f64 = 72.0;
 
-/// The PDF base fonts for R's font faces 1 to 5. The first four use WinAnsiEncoding.
+/// The PDF base fonts for R's font faces 1 to 5 where a device has no fonts of its own. The
+/// first four use WinAnsiEncoding.
 const PDF_FONTS: [&str; 5] = [
     "Helvetica",
     "Helvetica-Bold",
@@ -690,7 +698,7 @@ const PDF_FONTS: [&str; 5] = [
     "Symbol",
 ];
 
-/// A PDF document of a drawing's pages, each `size` inches, with the standard Helvetica fonts.
+/// A PDF document of a drawing's pages, each `size` inches.
 /// A document without pages is still valid, which is what a device nothing was drawn on writes.
 fn pdf_document(drawing: &Drawing, size: [f64; 2], title: &str) -> Vec<u8> {
     // Objects 1 to 4 are the catalog, the page tree, the shared resources and the document
@@ -807,6 +815,8 @@ struct PdfWriter<'a> {
     written: BTreeMap<(char, usize), usize>,
     /// The object number of each image written so far, also its resource name's suffix.
     images: Vec<usize>,
+    /// The fonts written so far, `/F1` first: a family, or `None` for Helvetica, and a face.
+    fonts: Vec<(Option<Rc<FontFamily>>, usize)>,
 }
 
 impl<'a> PdfWriter<'a> {
@@ -826,7 +836,24 @@ impl<'a> PdfWriter<'a> {
             blend_modes: BTreeSet::new(),
             written: BTreeMap::new(),
             images: Vec::new(),
+            fonts: Vec::new(),
         }
+    }
+
+    /// The number in the resource name of a font.
+    fn font(&mut self, family: Option<&Rc<FontFamily>>, face: usize) -> usize {
+        let known = self.fonts.iter().position(|(known, known_face)| {
+            *known_face == face
+                && match (known, family) {
+                    (Some(known), Some(family)) => Rc::ptr_eq(known, family),
+                    (None, None) => true,
+                    _ => false,
+                }
+        });
+        known.unwrap_or_else(|| {
+            self.fonts.push((family.cloned(), face));
+            self.fonts.len() - 1
+        }) + 1
     }
 
     /// The content stream of one page.
@@ -845,19 +872,12 @@ impl<'a> PdfWriter<'a> {
     }
 
     fn resources(&self) -> String {
-        let fonts: Vec<String> = PDF_FONTS
+        let fonts: Vec<String> = self
+            .fonts
             .iter()
             .enumerate()
-            .map(|(index, name)| {
-                let encoding = if index < 4 {
-                    " /Encoding /WinAnsiEncoding"
-                } else {
-                    ""
-                };
-                format!(
-                    "/F{} << /Type /Font /Subtype /Type1 /BaseFont /{name}{encoding} >>",
-                    index + 1
-                )
+            .map(|(index, (family, face))| {
+                format!("/F{} {}", index + 1, pdf_font(family.as_deref(), *face))
             })
             .collect();
         let mut states: Vec<String> = self
@@ -1032,6 +1052,7 @@ impl<'a> PdfWriter<'a> {
                 rotation,
                 hadj,
                 colour,
+                set,
             } => {
                 let [red, green, blue, a] = channels(*colour);
                 if a == 0 || text.is_empty() {
@@ -1040,12 +1061,19 @@ impl<'a> PdfWriter<'a> {
                 let state = self.opacity(255, a);
                 out.push_str(&format!("q /GS{state} gs\n"));
                 let face = if (1..=5).contains(font) { *font } else { 1 };
-                let width = text_width_ems(text, face) * points / POINTS_PER_INCH;
+                let (number, ems) = match set {
+                    Some(set) => (self.font(Some(&set.family), set.face), set.width()),
+                    None => (
+                        self.font(None, face as usize - 1),
+                        text_width_ems(text, face),
+                    ),
+                };
+                let width = ems * points / POINTS_PER_INCH;
                 let (sin, cos) = rotation.to_radians().sin_cos();
                 let x = origin[0] - hadj * width * cos;
                 let y = origin[1] - hadj * width * sin;
                 out.push_str(&format!(
-                    "BT {} rg /F{face} 1 Tf {:.2} {:.2} {:.2} {:.2} {:.2} {:.2} Tm ({}) Tj ET\n",
+                    "BT {} rg /F{number} 1 Tf {:.2} {:.2} {:.2} {:.2} {:.2} {:.2} Tm ",
                     pdf_rgb(red, green, blue),
                     points * cos,
                     points * sin,
@@ -1053,9 +1081,12 @@ impl<'a> PdfWriter<'a> {
                     points * cos,
                     pt(x),
                     pt(y),
-                    pdf_string(text)
                 ));
-                out.push_str("Q\n");
+                match set {
+                    Some(set) => show(out, set, self.postscript),
+                    None => out.push_str(&format!("({}) Tj", pdf_string(text))),
+                }
+                out.push_str(" ET\nQ\n");
             }
             Mark::Image {
                 pixels,
@@ -1439,6 +1470,125 @@ fn pdf_string(text: &str) -> String {
     out
 }
 
+/// The font dictionary of a face.
+fn pdf_font(family: Option<&FontFamily>, face: usize) -> String {
+    let Some(family) = family else {
+        let name = PDF_FONTS[face];
+        let encoding = if face == SYMBOL {
+            ""
+        } else {
+            " /Encoding /WinAnsiEncoding"
+        };
+        return format!("<< /Type /Font /Subtype /Type1 /BaseFont /{name}{encoding} >>");
+    };
+    let metrics = &family.faces[face];
+    let name = &metrics.name;
+    let mut font = format!("<< /Type /Font /Subtype /Type1 /BaseFont /{name}");
+    if face != SYMBOL {
+        // As GNU R writes them. Its ISO Latin-1 file sets a curly apostrophe for the ASCII one,
+        // which its PDF files leave straight.
+        let (base, differences) = match family.encoding.name.as_str() {
+            "WinAnsiEncoding" => ("WinAnsiEncoding", "45 /minus".to_owned()),
+            "PDFDocEncoding" => ("PDFDocEncoding", "45 /minus".to_owned()),
+            "ISOLatin1Encoding" => (
+                "WinAnsiEncoding",
+                "45 /minus 96 /quoteleft 144 /dotlessi /grave /acute /circumflex /tilde /macron \
+                 /breve /dotaccent /dieresis /.notdef /ring /cedilla /.notdef /hungarumlaut \
+                 /ogonek /caron /space"
+                    .to_owned(),
+            ),
+            _ => (
+                "PDFDocEncoding",
+                format!("0 /{}", family.encoding.glyphs.join(" /")),
+            ),
+        };
+        font.push_str(&format!(
+            " /Encoding << /Type /Encoding /BaseEncoding /{base} /Differences [{differences}] >>"
+        ));
+    }
+    // A viewer knows the widths and looks of the standard fonts only.
+    let standard = name == "Symbol"
+        || ["Helvetica", "Courier", "Times"]
+            .iter()
+            .any(|family| name.split('-').next() == Some(family));
+    if !standard {
+        let widths: Vec<String> = (32..=255)
+            .map(|code| metrics.character_width(code).to_string())
+            .collect();
+        let slanted = face == 2 || face == 3;
+        let sans_serif = ["Helvetica", "Arial", "Sans"]
+            .iter()
+            .any(|kind| name.contains(kind));
+        let flags = if face == SYMBOL {
+            4
+        } else {
+            32 + if slanted { 64 } else { 0 }
+                + i32::from(metrics.fixed_pitch)
+                + if sans_serif { 0 } else { 2 }
+        };
+        let [left, bottom, right, top] = metrics.bounding_box;
+        font.push_str(&format!(
+            " /FirstChar 32 /LastChar 255 /Widths [{}] /FontDescriptor << /Type /FontDescriptor \
+             /FontName /{name} /Flags {flags} /FontBBox [{left} {bottom} {right} {top}] \
+             /CapHeight {} /Ascent {} /Descent {} /ItalicAngle {} /XHeight {} /StemV {} >>",
+            widths.join(" "),
+            metrics.cap_height.unwrap_or(top),
+            metrics.ascender.unwrap_or(top),
+            metrics.descender.unwrap_or(bottom),
+            metrics.italic_angle,
+            metrics.x_height.unwrap_or(0),
+            metrics.stem_width.unwrap_or(if slanted { 140 } else { 83 }),
+        ));
+    }
+    font.push_str(" >>");
+    font
+}
+
+/// Shows a line of text in its font, moving each character by its kerning.
+fn show(out: &mut String, text: &SetText, postscript: bool) {
+    let mut runs: Vec<(String, i16)> = vec![(String::new(), 0)];
+    for (index, &byte) in text.bytes.iter().enumerate() {
+        if let Some((run, _)) = runs.last_mut() {
+            match byte {
+                b'(' | b')' | b'\\' => {
+                    run.push('\\');
+                    run.push(char::from(byte));
+                }
+                b' '..=b'~' => run.push(char::from(byte)),
+                _ => run.push_str(&format!("\\{byte:03o}")),
+            }
+        }
+        match text.adjustments.get(index) {
+            Some(&adjustment) if adjustment != 0 => {
+                if let Some((_, after)) = runs.last_mut() {
+                    *after = adjustment;
+                }
+                runs.push((String::new(), 0));
+            }
+            _ => {}
+        }
+    }
+    if let [(run, _)] = runs.as_slice() {
+        out.push_str(&format!("({run}) Tj"));
+        return;
+    }
+    let last = runs.len() - 1;
+    if !postscript {
+        out.push('[');
+    }
+    for (index, (run, adjustment)) in runs.iter().enumerate() {
+        match (postscript, index == last) {
+            (true, false) => out.push_str(&format!(
+                "({run}) Tj {:.3} 0 rmoveto ",
+                f64::from(*adjustment) / 1000.0
+            )),
+            (true, true) => out.push_str(&format!("({run}) Tj")),
+            (false, false) => out.push_str(&format!("({run}) {} ", -i32::from(*adjustment))),
+            (false, true) => out.push_str(&format!("({run})] TJ")),
+        }
+    }
+}
+
 /// Procedures named after the PDF content operators that [`PdfWriter`] writes, so that a page's
 /// PDF content stream is also a PostScript program. PDF keeps separate stroke and fill colours
 /// where PostScript has one current colour, so `RG` and `rg` store theirs and each painting
@@ -1463,11 +1613,33 @@ const POSTSCRIPT_PROLOG: &str = "\
 /Tf { exch findfont exch scalefont setfont } bind def
 /Tm { 6 array astore concat 0 0 moveto } bind def
 /Tj { FillColor aload pop setrgbcolor show } bind def
-/reencode { findfont dup length dict begin { 1 index /FID ne { def } { pop pop } ifelse } forall
-  /Encoding ISOLatin1Encoding def currentdict end definefont pop } bind def
-/F1 /Helvetica reencode /F2 /Helvetica-Bold reencode /F3 /Helvetica-Oblique reencode
-/F4 /Helvetica-BoldOblique reencode /F5 /Symbol findfont definefont pop
+/reencode { exch findfont dup length dict begin
+  { 1 index /FID ne { def } { pop pop } ifelse } forall
+  /Encoding exch def currentdict end definefont pop } bind def
 ";
+
+/// The PostScript that names the fonts a document's pages use, `/F1` first.
+fn postscript_fonts(fonts: &[(Option<Rc<FontFamily>>, usize)]) -> String {
+    let mut out = String::new();
+    for (index, (family, face)) in fonts.iter().enumerate() {
+        let name = font_name(family.as_deref(), *face);
+        let number = index + 1;
+        if *face == SYMBOL {
+            out.push_str(&format!("/F{number} /{name} findfont definefont pop\n"));
+            continue;
+        }
+        let encoding = match family {
+            Some(family) => format!("[ /{} ]", family.encoding.glyphs.join(" /")),
+            None => "ISOLatin1Encoding".to_owned(),
+        };
+        out.push_str(&format!("/F{number} /{name} {encoding} reencode\n"));
+    }
+    out
+}
+
+fn font_name(family: Option<&FontFamily>, face: usize) -> &str {
+    family.map_or(PDF_FONTS[face], |family| &family.faces[face].name)
+}
 
 /// Writes a raster image into the unit square of a PostScript page's current space. PostScript
 /// has no alpha, so the image is drawn opaque, and no interpolation, so an image that asks for
@@ -1573,15 +1745,13 @@ fn interpolate_raster(pixels: &[Colour], from: [usize; 2], to: [usize; 2]) -> Ve
 }
 
 /// A PostScript document of `pages`, each `size` inches, placed on `paper` as
-/// [`Format::Postscript`] describes. An `encapsulated` document is EPS, which leaves out the
-/// media and orientation comments. Text uses the standard Helvetica fonts in the ISO Latin-1
-/// encoding, which matches the escapes `pdf_string` writes for it. The PostScript device makes
-/// no definitions, so the pages need none.
+/// [`Format::Postscript`] describes with `(paper, offset, landscape)`. An `encapsulated` document is EPS, which leaves out the
+/// media and orientation comments. The PostScript device makes no definitions, so the pages need
+/// none.
 fn postscript_document(
     pages: &[Page],
     size: [f64; 2],
-    paper: Option<Paper>,
-    landscape: bool,
+    (paper, offset, landscape): (Option<Paper>, [f64; 2], bool),
     encapsulated: bool,
     title: &str,
 ) -> Vec<u8> {
@@ -1597,16 +1767,14 @@ fn postscript_document(
         ),
     };
     let [paper_width, paper_height] = paper.size.map(|inches| inches * POINTS_PER_INCH);
+    let [x, y] = offset.map(|inches| inches * POINTS_PER_INCH);
     let (bounding_box, placement) = if landscape {
-        let x = (paper_width - height) / 2.0;
-        let y = (paper_height - width) / 2.0;
+        let right = paper_width - y;
         (
-            [x, y, x + height, y + width],
-            format!("{paper_width:.2} 0 translate 90 rotate {y:.2} {x:.2} translate\n"),
+            [right - height, x, right, x + width],
+            format!("{paper_width:.2} 0 translate 90 rotate {x:.2} {y:.2} translate\n"),
         )
     } else {
-        let x = (paper_width - width) / 2.0;
-        let y = (paper_height - height) / 2.0;
         (
             [x, y, x + width, y + height],
             format!("{x:.2} {y:.2} translate\n"),
@@ -1627,21 +1795,33 @@ fn postscript_document(
         }
     }
     let [left, bottom, right, top] = bounding_box.map(f64::round);
+    let mut writer = PdfWriter::new(&[], size, 0, true);
+    let mut body = String::new();
+    for (index, page) in pages.iter().enumerate() {
+        body.push_str(&format!("%%Page: {0} {0}\ngsave\n{placement}", index + 1));
+        body.push_str(&writer.page(page));
+        body.push_str("grestore\nshowpage\n");
+    }
+    let names: BTreeSet<&str> = writer
+        .fonts
+        .iter()
+        .map(|(family, face)| font_name(family.as_deref(), *face))
+        .collect();
+    let needed = if names.is_empty() {
+        String::new()
+    } else {
+        let names: Vec<&str> = names.into_iter().collect();
+        format!("%%DocumentNeededResources: font {}\n", names.join(" "))
+    };
     let mut out = format!(
-        "%!PS-Adobe-3.0{}\n%%DocumentNeededResources: font Helvetica Helvetica-Bold \
-         Helvetica-Oblique Helvetica-BoldOblique Symbol\n{comments}%%Title: {}\n\
-         %%Creator: R (ry)\n%%Pages: {}\n%%BoundingBox: {left} {bottom} {right} {top}\n\
-         %%EndComments\n%%BeginProlog\n{POSTSCRIPT_PROLOG}%%EndProlog\n",
+        "%!PS-Adobe-3.0{}\n{needed}{comments}%%Title: {}\n%%Creator: R (ry)\n%%Pages: {}\n\
+         %%BoundingBox: {left} {bottom} {right} {top}\n%%EndComments\n%%BeginProlog\n\
+         {POSTSCRIPT_PROLOG}{}%%EndProlog\n{body}",
         if encapsulated { " EPSF-3.0" } else { "" },
         title.replace(['\n', '\r'], " "),
         pages.len(),
+        postscript_fonts(&writer.fonts),
     );
-    let mut writer = PdfWriter::new(&[], size, 0, true);
-    for (index, page) in pages.iter().enumerate() {
-        out.push_str(&format!("%%Page: {0} {0}\ngsave\n{placement}", index + 1));
-        out.push_str(&writer.page(page));
-        out.push_str("grestore\nshowpage\n");
-    }
     out.push_str("%%EOF\n");
     out.into_bytes()
 }
@@ -1810,6 +1990,7 @@ impl SvgWriter<'_> {
                 rotation,
                 hadj,
                 colour,
+                ..
             } => {
                 if alpha(*colour) == 0 || text.is_empty() {
                     return;
@@ -2469,6 +2650,7 @@ fn draw_mark(
             rotation,
             hadj,
             colour,
+            ..
         } => {
             if alpha(*colour) == 0 {
                 return;
@@ -3218,16 +3400,21 @@ fn jpeg(pixmap: &tiny_skia::Pixmap, resolution: f64, quality: u8) -> std::io::Re
 pub struct DeviceSpec {
     pub name: &'static str,
     pub file: Option<String>,
-    /// What closing the device writes; a device with none (`xfig`, `pictex`) writes nothing.
+    /// What closing the device writes; a device with none (`pictex`) writes nothing.
     pub format: Option<Format>,
     /// Whether each page of a PDF or cairo PostScript device goes to its own file
     /// (`onefile = FALSE`). SVG and bitmap devices always write one file per page.
     pub file_per_page: bool,
-    /// Width and height in inches.
+    /// The fonts of a PDF or PostScript device.
+    pub fonts: Option<DeviceFonts>,
+    /// The width and height of what is written, in inches.
     pub size: [f64; 2],
-    /// The size of a device unit in inches: a big point for vector devices, a pixel for
-    /// bitmap ones.
-    pub unit_inches: f64,
+    /// The left, right, bottom and top of the area to draw in, in device units: big points for
+    /// vector devices, pixels for bitmap ones.
+    pub area: [f64; 4],
+    /// Where in device space, in inches, the bottom-left corner of what is written lies.
+    pub origin: [f64; 2],
+    pub units_per_inch: f64,
     /// Whether device y coordinates grow downwards, as in a bitmap.
     pub y_down: bool,
     pub pointsize: f64,
@@ -3246,8 +3433,10 @@ struct RenderDevice {
     file_per_page: bool,
     /// How many of the drawing's pages are written already. Their marks are dropped.
     written: usize,
+    fonts: Option<Rc<DeviceFonts>>,
     size: [f64; 2],
-    unit_inches: f64,
+    origin: [f64; 2],
+    units_per_inch: f64,
     y_down: bool,
     drawing: Drawing,
     clip: Clip,
@@ -3299,30 +3488,32 @@ pub unsafe fn open_device(spec: DeviceSpec) -> R<()> {
     if dev.is_null() {
         return Err(error(format!("unable to start {} device", spec.name)));
     }
-    let unit = spec.unit_inches;
-    let [width, height] = spec.size.map(|inches| inches / unit);
-    let (bottom, top) = if spec.y_down {
-        (height, 0.0)
-    } else {
-        (0.0, height)
-    };
+    let unit = 1.0 / spec.units_per_inch;
+    let [left, right, bottom, top] = spec.area;
     let d = &mut *dev;
-    d.left = 0.0;
-    d.right = width;
+    d.left = left;
+    d.right = right;
     d.bottom = bottom;
     d.top = top;
-    d.clip_left = 0.0;
-    d.clip_right = width;
+    d.clip_left = left;
+    d.clip_right = right;
     d.clip_bottom = bottom;
     d.clip_top = top;
-    d.x_char_offset = 0.4900;
-    d.y_char_offset = 0.3333;
-    d.y_line_bias = 0.2;
+    // `pictex` leaves the placing of text to TeX.
+    if spec.format.is_some() {
+        d.x_char_offset = 0.4900;
+        d.y_char_offset = 0.3333;
+        d.y_line_bias = 0.2;
+    }
     d.ipr = [unit, unit];
-    d.cra = [
-        0.9 * spec.pointsize / 72.0 / unit,
-        1.2 * spec.pointsize / 72.0 / unit,
-    ];
+    d.cra = [0.9, 1.2].map(|ems| {
+        let points = ems * spec.pointsize;
+        if spec.y_down {
+            points * spec.units_per_inch / 72.0
+        } else {
+            points
+        }
+    });
     d.gamma = 1.0;
     d.can_clip = 1;
     d.can_change_gamma = 0;
@@ -3422,8 +3613,10 @@ pub unsafe fn open_device(spec: DeviceSpec) -> R<()> {
                     )
             }),
         written: 0,
+        fonts: spec.fonts.map(Rc::new),
         size: spec.size,
-        unit_inches: unit,
+        origin: spec.origin,
+        units_per_inch: spec.units_per_inch,
         y_down: spec.y_down,
         drawing: Drawing {
             pages: Vec::new(),
@@ -3479,7 +3672,7 @@ impl RenderDevice {
                 format,
                 &single,
                 self.size,
-                1.0 / self.unit_inches,
+                self.units_per_inch,
                 &self.title,
                 self.quality,
             );
@@ -3508,20 +3701,22 @@ impl RenderDevice {
     }
 
     fn point(&self, x: f64, y: f64) -> [f64; 2] {
-        let y = y * self.unit_inches;
-        [
-            x * self.unit_inches,
-            if self.y_down { self.size[1] - y } else { y },
-        ]
+        let [x, y] = [x, y].map(|units| units / self.units_per_inch);
+        if self.y_down {
+            [x, self.size[1] - y]
+        } else {
+            [x - self.origin[0], y - self.origin[1]]
+        }
     }
 
     /// The map from device units to inches.
     fn device_to_inches(&self) -> Affine {
-        let unit = self.unit_inches;
+        let unit = 1.0 / self.units_per_inch;
         if self.y_down {
             Affine([unit, 0.0, 0.0, -unit, 0.0, self.size[1]])
         } else {
-            Affine([unit, 0.0, 0.0, unit, 0.0, 0.0])
+            let [x, y] = self.origin;
+            Affine([unit, 0.0, 0.0, unit, -x, -y])
         }
     }
 
@@ -3775,7 +3970,7 @@ unsafe fn read_pattern(dd: *mut DevDesc, pattern: Sexp) -> R<Pattern> {
         return Err(error("invalid pattern"));
     }
     let device = render_device(dd);
-    let unit = device.unit_inches;
+    let unit = 1.0 / device.units_per_inch;
     Ok(match values::as_integer_scalar(element(0)) {
         1 => Pattern::Linear {
             start: device.point(number(1), number(2)),
@@ -4184,7 +4379,7 @@ unsafe fn fill(dd: *mut DevDesc, gc: &GEContext) -> Option<Fill> {
 fn text_points(device: &RenderDevice, gc: &GEContext) -> f64 {
     let points = gc.ps * gc.cex;
     match device.format {
-        Some(Format::Pdf | Format::Postscript { .. }) => (points + 0.5).floor().max(1.0),
+        Some(Format::Pdf | Format::Postscript { .. }) => (points + 0.5).floor(),
         _ => points,
     }
 }
@@ -4218,7 +4413,7 @@ unsafe fn draw_line(dd: *mut DevDesc, outline: Outline, gc: &GEContext) {
 
 unsafe extern "C" fn device_circle(x: f64, y: f64, r: f64, gc: *const GEContext, dd: *mut DevDesc) {
     let device = render_device(dd);
-    let outline = circle_outline(device.point(x, y), r * device.unit_inches);
+    let outline = circle_outline(device.point(x, y), r / device.units_per_inch);
     draw_outline(dd, outline, FillRule::Winding, &*gc);
 }
 
@@ -4254,7 +4449,7 @@ unsafe extern "C" fn device_close(dd: *mut DevDesc) {
             &file,
             &device.drawing,
             device.size,
-            1.0 / device.unit_inches,
+            device.units_per_inch,
             &device.title,
             device.quality,
         )
@@ -4292,8 +4487,20 @@ unsafe extern "C" fn device_metric_info(
 ) {
     let device = render_device(dd);
     let gc = &*gc;
+    if let Some(fonts) = device.fonts.clone() {
+        let points = text_points(device, gc);
+        match fonts.extent(c, &gc.family(), gc.fontface) {
+            Ok(extent) => {
+                *ascent = points * extent.ascent;
+                *descent = points * extent.descent;
+                *width = points * extent.width;
+            }
+            Err(unwind) => fail_with(unwind),
+        }
+        return;
+    }
     let bold = gc.fontface == 2 || gc.fontface == 4;
-    let scale = text_points(device, gc) / 72.0 / device.unit_inches / 1000.0;
+    let scale = text_points(device, gc) / 72.0 * device.units_per_inch / 1000.0;
     let code = c.unsigned_abs();
     let (up, down, across) = if gc.fontface == 5 {
         // A negative character is Unicode, a positive one an Adobe Symbol code.
@@ -4519,8 +4726,20 @@ unsafe extern "C" fn device_str_width(
     dd: *mut DevDesc,
 ) -> f64 {
     let device = render_device(dd);
-    let text = device_text_string(CStr::from_ptr(text), (*gc).fontface);
-    text_width_ems(&text, (*gc).fontface) * text_points(device, &*gc) / 72.0 / device.unit_inches
+    let gc = &*gc;
+    let text = CStr::from_ptr(text);
+    let points = text_points(device, gc);
+    if let Some(fonts) = device.fonts.clone() {
+        return match fonts.width(text.to_bytes(), &gc.family(), gc.fontface) {
+            Ok(width) => points * width,
+            Err(unwind) => {
+                fail_with(unwind);
+                0.0
+            }
+        };
+    }
+    text_width_ems(&device_text_string(text, gc.fontface), gc.fontface) * points / 72.0
+        * device.units_per_inch
 }
 
 unsafe extern "C" fn device_text(
@@ -4534,20 +4753,34 @@ unsafe extern "C" fn device_text(
 ) {
     let device = render_device(dd);
     let origin = device.point(x, y);
-    let text = device_text_string(CStr::from_ptr(text), (*gc).fontface);
     let gc = &*gc;
+    let points = text_points(device, gc);
+    if points <= 0.0 {
+        return;
+    }
+    let bytes = CStr::from_ptr(text).to_bytes();
+    let text = device_text_string(CStr::from_ptr(text), gc.fontface);
     let (colour, warning) = device.checked(gc.col);
+    let fonts = device.fonts.clone().filter(|_| !device.is_offline());
     warn(warning);
+    let set = match fonts {
+        Some(fonts) if alpha(colour) > 0 => match fonts.set(bytes, &gc.family(), gc.fontface) {
+            Ok(set) => set,
+            Err(unwind) => return fail_with(unwind),
+        },
+        _ => None,
+    };
     draw(
         dd,
         Mark::Text {
             origin,
             text,
-            points: text_points(device, gc),
+            points,
             font: gc.fontface,
             rotation: rot,
             hadj,
             colour,
+            set,
         },
     );
 }

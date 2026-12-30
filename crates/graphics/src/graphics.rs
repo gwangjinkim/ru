@@ -29,6 +29,8 @@
 )]
 
 pub mod engine;
+pub mod fonts;
+pub mod geometry;
 pub mod plotmath;
 pub mod render;
 pub mod routines;

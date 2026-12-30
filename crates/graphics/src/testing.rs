@@ -26,11 +26,13 @@ pub fn check_render_drawing(entropy: &mut impl Entropy) {
         Format::Postscript {
             onefile: true,
             paper: None,
+            offset: [0.0; 2],
             landscape: false,
         },
         Format::Postscript {
             onefile: false,
             paper: None,
+            offset: [0.0; 2],
             landscape: true,
         },
     ];
@@ -297,6 +299,7 @@ fn mark(entropy: &mut impl Entropy, defined: usize) -> Mark {
             rotation: entropy.below(360) as f64,
             hadj: entropy.below(3) as f64 / 2.0,
             colour: colour(entropy),
+            set: None,
         },
         4 => {
             let (columns, rows) = (1 + entropy.below(4), 1 + entropy.below(4));

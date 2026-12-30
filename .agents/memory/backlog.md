@@ -331,4 +331,9 @@ Column types for `data.frame`, S3 dispatch in the checker, traits, and stubs gen
 - `crates/numeric/src/rmath.rs` 5 to 6: a Mac's C library has its own `cospi`, `sinpi` and `tanpi`. They take and return numbers only.
 - `crates/stats/src/arima.rs` 15 to 17: GNU R's `getQ0` and `KalmanSmooth` are entry points, which get their arguments as `Sexp`s.
 - `crates/stats/src/fisher.rs` 0 to 1: `Fexact` is an entry point, which gets its arguments as `Sexp`s. It moved out of `hypothesis_tests.rs`.
+- `crates/graphics/src/fonts.rs` 0 to 18: the fonts of the PDF and PostScript devices read R's font database and raise warnings, which take `Sexp`s.
+- `crates/graphics/src/routines.rs` 154 to 160: `par`'s vectors, paper names and fonts are arguments of entry points, which get them as `Sexp`s.
 - `NaN + NA_integer_` and `log(NaN, NA_real_)` of single numbers depend in GNU R on whether the code was compiled. ry always gives one answer.
+- Text on the svg and bitmap devices is measured in Helvetica. GNU R measures it with the fonts Cairo, or Quartz on a Mac, finds on the computer.
+- The Hershey vector fonts (`vfont`, `family = "HersheySans"`) are missing: such text is drawn in the device's own font.
+- Text in a CID-keyed family (`Japan1`, `Korea1`, ...) has GNU R's width but is not written to the file.

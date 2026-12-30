@@ -24,7 +24,9 @@
 
 use {
     crate::{
-        engine::{self, DevDesc, Event, GEContext, GEDevDesc, Unit, guarded, guarded_sexp},
+        engine::{self, DevDesc, Event, GEContext, GEDevDesc, guarded, guarded_sexp},
+        fonts::{self, Database, DeviceFonts},
+        geometry::{Geometry, Layout, Respect, Source, TextSizes, Unit, UserAxis, decades},
         plotmath::{adobe_symbol_code, adobe_symbol_text},
         render::{self, Format, Paper, Rect, Stroke},
     },
@@ -69,8 +71,8 @@ pub const GRDEVICES_ROUTINES: &[(&str, NativeFn)] = &[
     ("cairoFT", |_| unsafe { scalar_string("") }),
     ("bmVersion", do_bitmap_versions),
     ("makeQuartzDefault", |_| unsafe { scalar_bool(false) }),
-    ("Type1FontInUse", |_| unsafe { scalar_bool(false) }),
-    ("CIDFontInUse", |_| unsafe { scalar_bool(false) }),
+    ("Type1FontInUse", |call| unsafe { font_in_use(call, false) }),
+    ("CIDFontInUse", |call| unsafe { font_in_use(call, true) }),
     ("devcur", do_dev_cur),
     ("devnext", do_dev_next),
     ("devprev", do_dev_prev),
@@ -81,7 +83,6 @@ pub const GRDEVICES_ROUTINES: &[(&str, NativeFn)] = &[
     ("getGraphicsEventEnv", |_| Ok(nil())),
     ("PicTeX", do_pictex),
     ("PostScript", do_postscript),
-    ("XFig", do_xfig),
     ("PDF", do_pdf),
     ("devCairo", do_cairo),
     ("Quartz", |_| {
@@ -238,131 +239,21 @@ struct Pars {
     srt: f64,
     tck: f64,
     tcl: f64,
-    usr: [f64; 4],
-    /// The plot region, in figure fractions, that `usr` was mapped onto when it was last set
-    /// (GNU R's `win2fig`). User coordinates go through it rather than the current plot
-    /// region, so changing the margins or the layout after `plot.window` moves the plot region
-    /// without moving what is drawn in user coordinates until the next `plot.window`.
-    window: [f64; 4],
     xaxp: [f64; 3],
     xaxs: char,
     xaxt: char,
-    xlog: bool,
     xpd: i32,
     yaxp: [f64; 3],
     yaxs: char,
     yaxt: char,
     ylbias: f64,
-    ylog: bool,
-    outer: OuterMargins,
-    margins: Margins,
-    plot_region: PlotRegion,
-    figure_region: FigureRegion,
-    layout: Layout,
-    /// The character expansion that turns margin lines into inches (`par("csi")`). `plot.new`
-    /// and the layout functions set it from `cex`; setting `cex` alone leaves it.
-    margin_cex: f64,
-    /// Whether the plot region is square, which `pty = "s"` asks for from the next
-    /// `plot.new` or region change on.
-    square: bool,
+    geometry: Geometry,
 }
 
 #[derive(Clone, PartialEq, Encode, Decode)]
 enum Pch {
     Code(i32),
     Text(String),
-}
-
-/// The outer margins in the unit they were last set in: lines (`oma`), inches (`omi`) or the
-/// inner region as a fraction of the device (`omd`).
-#[derive(Clone, Copy, Encode, Decode)]
-enum OuterMargins {
-    Lines([f64; 4]),
-    Inches([f64; 4]),
-    Inner([f64; 4]),
-}
-
-/// The figure margins in the unit they were last set in: lines (`mar`) or inches (`mai`).
-#[derive(Clone, Copy, Encode, Decode)]
-enum Margins {
-    Lines([f64; 4]),
-    Inches([f64; 4]),
-}
-
-/// How the plot region is placed in the figure: inside the margins, at a fraction of the
-/// figure (`plt`), or centred with a size in inches (`pin`).
-#[derive(Clone, Copy, Encode, Decode)]
-enum PlotRegion {
-    Margins,
-    Fraction([f64; 4]),
-    Size([f64; 2]),
-}
-
-/// How the figure region is placed in the inner region: the current cell of the layout, a
-/// fraction of the inner region (`fig`), or centred in the layout cell with a size in inches
-/// (`fin`).
-#[derive(Clone, Copy, Encode, Decode)]
-enum FigureRegion {
-    Layout,
-    Fraction([f64; 4]),
-    Size([f64; 2]),
-}
-
-/// An array of figures from `mfrow`, `mfcol` or `layout`. `cells` holds the figure number of
-/// each cell, row by row.
-#[derive(Clone, Encode, Decode)]
-struct Layout {
-    rows: usize,
-    columns: usize,
-    cells: Vec<usize>,
-    figures: usize,
-    widths: Vec<f64>,
-    heights: Vec<f64>,
-    cm_widths: Vec<bool>,
-    cm_heights: Vec<bool>,
-    respect: bool,
-    /// The figure being drawn, from 1; the last one before the first plot, so that the
-    /// next `plot.new` starts a page.
-    current: usize,
-}
-
-impl Layout {
-    #[contraction::contract]
-    fn grid(rows: usize, columns: usize, by_column: bool) -> Self {
-        let cells = (0..rows * columns)
-            .map(|cell| {
-                let (row, column) = (cell / columns, cell % columns);
-                if by_column {
-                    column * rows + row + 1
-                } else {
-                    cell + 1
-                }
-            })
-            .collect();
-        Layout {
-            rows,
-            columns,
-            cells,
-            figures: rows * columns,
-            widths: vec![1.0; columns],
-            heights: vec![1.0; rows],
-            cm_widths: vec![false; columns],
-            cm_heights: vec![false; rows],
-            respect: false,
-            current: rows * columns,
-        }
-    }
-}
-
-/// The text size reduction GNU R applies to an array of figures.
-fn layout_cex(rows: usize, columns: usize) -> f64 {
-    if rows >= 3 || columns >= 3 {
-        0.66
-    } else if rows == 2 && columns == 2 {
-        0.83
-    } else {
-        1.0
-    }
 }
 
 const BLACK: Colour = 0xFF00_0000;
@@ -383,11 +274,12 @@ const LINE_TYPES: [(&str, u32); 7] = [
 ];
 
 impl Pars {
-    fn new(pointsize: f64, bg: Colour, fg: Colour) -> Self {
+    fn new(dev: &DevDesc) -> Self {
+        let fg = dev.startcol as Colour;
         Pars {
             adj: 0.5,
             ann: true,
-            bg,
+            bg: dev.startfill as Colour,
             bty: 'o',
             cex: 1.0,
             inline_cex: 1.0,
@@ -422,31 +314,21 @@ impl Pars {
             mkh: 0.001,
             new: false,
             pch: Pch::Code(1),
-            ps: pointsize.round() as i32,
+            ps: dev.startps.round() as i32,
             pty: 'm',
             smo: 1.0,
             srt: 0.0,
             tck: values::na_real(),
             tcl: -0.5,
-            usr: [0.0, 1.0, 0.0, 1.0],
-            window: [0.0, 1.0, 0.0, 1.0],
             xaxp: [0.0, 1.0, 5.0],
             xaxs: 'r',
             xaxt: 's',
-            xlog: false,
             xpd: 0,
             yaxp: [0.0, 1.0, 5.0],
             yaxs: 'r',
             yaxt: 's',
-            ylbias: 0.2,
-            ylog: false,
-            outer: OuterMargins::Lines([0.0; 4]),
-            margins: Margins::Lines([5.1, 4.1, 4.1, 2.1]),
-            plot_region: PlotRegion::Margins,
-            figure_region: FigureRegion::Layout,
-            layout: Layout::grid(1, 1, false),
-            margin_cex: 1.0,
-            square: false,
+            ylbias: dev.y_line_bias,
+            geometry: Geometry::new(dev, &TextSizes { cex: 1.0, mex: 1.0 }),
         }
     }
 }
@@ -463,14 +345,24 @@ impl Device {
         unsafe { &*(*self.dd).dev }
     }
 
-    /// The device's width and height in inches.
-    #[contraction::contract]
+    /// Lays the regions out again after a layout parameter changed or a figure started.
+    fn lay_out(&mut self) {
+        let sizes = TextSizes {
+            cex: self.pars.cex,
+            mex: self.pars.mex,
+        };
+        // SAFETY: base graphics' state lives as long as its device.
+        let dev = unsafe { &*(*self.dd).dev };
+        self.pars.geometry.lay_out(dev, &sizes);
+    }
+
+    /// `par("din")`: the device's width and height in inches.
     fn size(&self) -> [f64; 2] {
-        let dev = self.dev();
-        [
-            (dev.right - dev.left).abs() * dev.ipr[0],
-            (dev.top - dev.bottom).abs() * dev.ipr[1],
-        ]
+        [0, 1].map(|axis| {
+            self.pars
+                .geometry
+                .length(axis, 1.0, Unit::Page, Unit::Inches)
+        })
     }
 
     /// The size of a horizontal device unit in inches.
@@ -484,154 +376,30 @@ impl Device {
         [dev.cra[0] * dev.ipr[0], dev.cra[1] * dev.ipr[1]]
     }
 
-    /// `par("csi")`: the height of a margin line in inches, before `mex`.
+    /// The height of a margin line in inches.
     fn line_inches(&self) -> f64 {
-        self.char_inches()[1] * self.pars.margin_cex
+        self.pars.geometry.length(1, 1.0, Unit::Lines, Unit::Inches)
     }
 
-    #[contraction::contract]
-    fn outer_inches(&self) -> [f64; 4] {
-        let [width, height] = self.size();
-        match self.pars.outer {
-            OuterMargins::Lines(lines) => {
-                lines.map(|line| line * self.pars.mex * self.line_inches())
-            }
-            OuterMargins::Inches(inches) => inches,
-            OuterMargins::Inner([x0, x1, y0, y1]) => [
-                y0 * height,
-                x0 * width,
-                (1.0 - y1) * height,
-                (1.0 - x1) * width,
-            ],
-        }
-    }
-
-    /// `par("omd")`: the inner region as a fraction of the device.
-    fn inner_region(&self) -> [f64; 4] {
-        let [width, height] = self.size();
-        let [bottom, left, top, right] = self.outer_inches();
-        [
-            left / width,
-            1.0 - right / width,
-            bottom / height,
-            1.0 - top / height,
-        ]
-    }
-
-    #[contraction::contract]
-    fn inner_size(&self) -> [f64; 2] {
-        let [x0, x1, y0, y1] = self.inner_region();
-        [(x1 - x0) * self.size()[0], (y1 - y0) * self.size()[1]]
-    }
-
-    /// `par("fig")`: the figure region as a fraction of the inner region.
-    fn figure_region(&self) -> [f64; 4] {
-        let inner = self.inner_size();
-        let cell = layout_region(&self.pars.layout, inner);
-        match self.pars.figure_region {
-            FigureRegion::Layout => cell,
-            FigureRegion::Fraction(region) => region,
-            FigureRegion::Size([width, height]) => {
-                let centre = [(cell[0] + cell[1]) / 2.0, (cell[2] + cell[3]) / 2.0];
-                let half = [width / inner[0] / 2.0, height / inner[1] / 2.0];
-                [
-                    centre[0] - half[0],
-                    centre[0] + half[0],
-                    centre[1] - half[1],
-                    centre[1] + half[1],
-                ]
-            }
-        }
-    }
-
-    /// `par("fin")`.
-    #[contraction::contract]
-    fn figure_size(&self) -> [f64; 2] {
-        let [x0, x1, y0, y1] = self.figure_region();
-        let inner = self.inner_size();
-        [(x1 - x0) * inner[0], (y1 - y0) * inner[1]]
-    }
-
-    /// `par("mai")`.
-    fn margin_inches(&self) -> [f64; 4] {
-        match self.pars.margins {
-            Margins::Lines(lines) => lines.map(|line| line * self.pars.mex * self.line_inches()),
-            Margins::Inches(inches) => inches,
-        }
-    }
-
-    /// `par("plt")`: the plot region as a fraction of the figure region.
-    #[contraction::contract]
-    fn plot_region(&self) -> [f64; 4] {
-        let [width, height] = self.figure_size();
-        let region = match self.pars.plot_region {
-            PlotRegion::Fraction(region) => region,
-            PlotRegion::Size(size) => {
-                let half = [size[0] / width / 2.0, size[1] / height / 2.0];
-                [0.5 - half[0], 0.5 + half[0], 0.5 - half[1], 0.5 + half[1]]
-            }
-            PlotRegion::Margins => {
-                let [bottom, left, top, right] = self.margin_inches();
-                [
-                    left / width,
-                    1.0 - right / width,
-                    bottom / height,
-                    1.0 - top / height,
-                ]
-            }
-        };
-        if !self.pars.square {
-            return region;
-        }
-        let plot = [
-            (region[1] - region[0]) * width,
-            (region[3] - region[2]) * height,
-        ];
-        let side = plot[0].min(plot[1]);
-        let centre = [(region[0] + region[1]) / 2.0, (region[2] + region[3]) / 2.0];
-        let half = [side / width / 2.0, side / height / 2.0];
-        [
-            centre[0] - half[0],
-            centre[0] + half[0],
-            centre[1] - half[1],
-            centre[1] + half[1],
-        ]
-    }
-
-    /// `par("pin")`.
-    #[contraction::contract]
-    fn plot_size(&self) -> [f64; 2] {
-        let [x0, x1, y0, y1] = self.plot_region();
-        let figure = self.figure_size();
-        [(x1 - x0) * figure[0], (y1 - y0) * figure[1]]
-    }
-
-    /// The width of the user coordinate range of each axis, in data units rather than
-    /// decades on a log axis, as `par("cxy")` measures it.
-    fn user_extent(&self) -> [f64; 2] {
-        let usr = self.pars.usr;
-        let extent = |low: f64, high: f64, log: bool| {
-            if log {
-                10f64.powf(high) - 10f64.powf(low)
-            } else {
-                high - low
-            }
-        };
-        [
-            extent(usr[0], usr[1], self.pars.xlog),
-            extent(usr[2], usr[3], self.pars.ylog),
-        ]
+    /// `par("cxy")`: the default character cell in data units, linear even on a log axis.
+    fn character_extent(&self) -> [f64; 2] {
+        let cell = self.char_inches();
+        let Geometry { usr, pin, .. } = self.pars.geometry;
+        // Halved, limits at both ends of the double range have a finite difference.
+        [0, 1].map(|axis| {
+            let half = usr[2 * axis + 1] * 0.5 - usr[2 * axis] * 0.5;
+            cell[axis] / pin[axis] * half * 2.0
+        })
     }
 
     /// Whether the next `plot.new` starts a new page (`par("page")`).
     fn page(&self) -> bool {
-        !self.pars.new && self.pars.layout.current == self.pars.layout.figures
-    }
-
-    /// The device coordinates of the corners of the device.
-    fn device_extent(&self) -> [f64; 4] {
-        let dev = self.dev();
-        [dev.left, dev.right, dev.bottom, dev.top]
+        let layout = &self.pars.geometry.layout;
+        if self.pars.new {
+            !self.started
+        } else {
+            layout.current >= layout.figures
+        }
     }
 
     /// A point in inches from the device's bottom-left corner in device units.
@@ -642,94 +410,6 @@ impl Device {
         let y = dev.bottom + y / dev.ipr[1] * (dev.top - dev.bottom).signum();
         [x, y]
     }
-}
-
-/// The region of the layout's current figure as a fraction of an inner region of `inner`
-/// inches. Centimetre widths and heights are absolute; the others share the rest in
-/// proportion, at the same scale in both directions when the layout respects them.
-#[contraction::contract]
-fn layout_region(layout: &Layout, inner: [f64; 2]) -> [f64; 4] {
-    let absolute = |sizes: &[f64], cm: &[bool]| -> f64 {
-        sizes
-            .iter()
-            .zip(cm)
-            .filter(|(_, cm)| **cm)
-            .map(|(size, _)| size / 2.54)
-            .sum()
-    };
-    let relative = |sizes: &[f64], cm: &[bool]| -> f64 {
-        sizes
-            .iter()
-            .zip(cm)
-            .filter(|(_, cm)| !**cm)
-            .map(|(size, _)| *size)
-            .sum()
-    };
-    let fixed = [
-        absolute(&layout.widths, &layout.cm_widths),
-        absolute(&layout.heights, &layout.cm_heights),
-    ];
-    let shares = [
-        relative(&layout.widths, &layout.cm_widths),
-        relative(&layout.heights, &layout.cm_heights),
-    ];
-    let mut scale = [0, 1].map(|axis| {
-        if shares[axis] > 0.0 {
-            (inner[axis] - fixed[axis]).max(0.0) / shares[axis]
-        } else {
-            0.0
-        }
-    });
-    if layout.respect {
-        let common = scale[0].min(scale[1]);
-        scale = [common, common];
-    }
-    let inches = |sizes: &[f64], cm: &[bool], scale: f64| -> Vec<f64> {
-        sizes
-            .iter()
-            .zip(cm)
-            .map(|(size, cm)| if *cm { size / 2.54 } else { size * scale })
-            .collect()
-    };
-    let widths = inches(&layout.widths, &layout.cm_widths, scale[0]);
-    let heights = inches(&layout.heights, &layout.cm_heights, scale[1]);
-    let offset = [
-        (inner[0] - widths.iter().sum::<f64>()) / 2.0,
-        (inner[1] - heights.iter().sum::<f64>()) / 2.0,
-    ];
-    let mut rows = (usize::MAX, 0);
-    let mut columns = (usize::MAX, 0);
-    for (cell, figure) in layout.cells.iter().enumerate() {
-        if *figure == layout.current {
-            let (row, column) = (cell / layout.columns, cell % layout.columns);
-            rows = (rows.0.min(row), rows.1.max(row));
-            columns = (columns.0.min(column), columns.1.max(column));
-        }
-    }
-    if rows.0 == usize::MAX {
-        return [0.0, 1.0, 0.0, 1.0];
-    }
-    let left = offset[0] + widths[..columns.0].iter().sum::<f64>();
-    let right = left + widths[columns.0..=columns.1].iter().sum::<f64>();
-    let top = offset[1] + heights[..rows.0].iter().sum::<f64>();
-    let bottom = top + heights[rows.0..=rows.1].iter().sum::<f64>();
-    [
-        left / inner[0],
-        right / inner[0],
-        1.0 - bottom / inner[1],
-        1.0 - top / inner[1],
-    ]
-}
-
-/// The row and column of the top-left cell of the layout's current figure, from 1.
-fn current_cell(layout: &Layout) -> [usize; 2] {
-    layout
-        .cells
-        .iter()
-        .position(|figure| *figure == layout.current)
-        .map_or([1, 1], |cell| {
-            [cell / layout.columns + 1, cell % layout.columns + 1]
-        })
 }
 
 // Base graphics as a graphics system of the engine.
@@ -795,7 +475,7 @@ unsafe fn base_event(event: c_int, dd: *mut GEDevDesc, data: Sexp) -> R<Sexp> {
     let state = (*descriptor).system_specific.cast::<Device>();
     if event == Event::InitState as c_int {
         let dev = &*(*dd).dev;
-        let pars = Pars::new(dev.startps, dev.startfill as Colour, dev.startcol as Colour);
+        let pars = Pars::new(dev);
         let device = Device {
             dd,
             started: false,
@@ -852,6 +532,7 @@ fn restore_saved(device: &mut Device) {
     device.pars = device.saved.pars.clone();
     device.started = device.saved.started;
     device.clip = None;
+    device.lay_out();
 }
 
 /// Base graphics' part of a `recordPlot()` snapshot: the saved state encoded into a raw vector
@@ -872,7 +553,7 @@ unsafe fn snapshot_state(saved: &Saved) -> R<Sexp> {
 }
 
 /// Marks a graphics state ry encoded, since a snapshot GNU R saved holds its own raw layout.
-const SNAPSHOT_MAGIC: &[u8; 8] = b"ry-base\x01";
+const SNAPSHOT_MAGIC: &[u8; 8] = b"ry-base\x02";
 
 /// The base graphics state in a snapshot's list of system states, which follow its display
 /// list. A state ry did not record, such as one from a snapshot GNU R saved, is skipped.
@@ -897,48 +578,133 @@ unsafe fn snapshot_saved(snapshot: Sexp) -> R<Option<Saved>> {
 
 // grDevices: opening devices.
 
-/// The paper sizes `postscript`, `xfig` and `pdf` know, in inches.
+/// A paper size by the name GNU R knows it by, upright.
 fn paper_size(paper: &str) -> Option<Paper> {
     let a4 = [21.0 / 2.54, 29.7 / 2.54];
-    let (name, size) = match paper.to_ascii_lowercase().as_str() {
-        "a4" => ("a4", a4),
-        "a4r" => ("a4r", [a4[1], a4[0]]),
-        "letter" => ("letter", [8.5, 11.0]),
-        "us" => ("us", [8.5, 11.0]),
-        "usr" => ("usr", [11.0, 8.5]),
-        "legal" => ("legal", [8.5, 14.0]),
-        "executive" => ("executive", [7.25, 10.5]),
+    let (name, size) = match paper {
+        "a4" | "A4" => ("a4", a4),
+        "letter" | "Letter" => ("letter", [8.5, 11.0]),
+        "us" | "US" => ("us", [8.5, 11.0]),
+        "legal" | "Legal" => ("legal", [8.5, 14.0]),
+        "executive" | "Executive" => ("executive", [7.25, 10.5]),
         _ => return None,
     };
     Some(Paper { name, size })
 }
 
-/// The size of a paper device: the given width and height, or the paper less a quarter-inch
-/// margin all round when they are zero, turned sideways when `horizontal`.
-unsafe fn paper_device_size(paper: Sexp, width: Sexp, height: Sexp, horizontal: bool) -> [f64; 2] {
-    let given = [
-        values::as_real_scalar(width),
-        values::as_real_scalar(height),
-    ];
-    if given.iter().all(|size| size.is_finite() && *size > 0.0) {
-        return given;
-    }
-    let [paper_width, paper_height] =
-        named_paper(paper).map_or([21.0 / 2.54, 29.7 / 2.54], |paper| paper.size);
-    let size = [paper_width - 0.5, paper_height - 0.5];
-    if horizontal { [size[1], size[0]] } else { size }
+/// Where a plot lies on its page, in inches: the page, the plot's size and the page's margin
+/// left of and below it.
+struct Sheet {
+    /// `None` for special paper, which is the size of the plot.
+    paper: Option<Paper>,
+    page: [f64; 2],
+    size: [f64; 2],
+    offset: [f64; 2],
 }
 
-/// The size of the paper a `paper` argument names, with `"default"` taken from
-/// `getOption("papersize")`, or `None` for `"special"`.
-unsafe fn named_paper(paper: Sexp) -> Option<Paper> {
-    let mut paper =
-        values::first_string(paper).map_or_else(String::new, |paper| paper.into_owned());
-    if paper == "default" {
-        paper = values::first_string(interp::envir::get_option("papersize"))
-            .map_or_else(|| "a4".to_owned(), |paper| paper.into_owned());
+impl Sheet {
+    /// `size` inches of plot on the paper named `paper`, turned sideways when `landscape`, in
+    /// the middle of the page when `centred`. A plot too large for the paper, or without a
+    /// size, takes the paper less a quarter-inch margin. `None` is a paper GNU R does not know.
+    unsafe fn new(paper: &str, size: [f64; 2], landscape: bool, centred: bool) -> Option<Sheet> {
+        let mut sheet = Sheet {
+            paper: None,
+            page: size,
+            size,
+            offset: [0.0; 2],
+        };
+        if paper != "special" {
+            let known = paper_size(paper)?;
+            let [width, height] = known.size;
+            sheet.paper = Some(known);
+            sheet.page = if landscape {
+                [height, width]
+            } else {
+                [width, height]
+            };
+            for side in 0..2 {
+                let room = sheet.page[side] - 0.5;
+                if size[side] < 0.1 || size[side] > room {
+                    sheet.size[side] = room;
+                }
+            }
+        }
+        if centred {
+            sheet.offset = [0, 1].map(|side| (sheet.page[side] - sheet.size[side]) / 2.0);
+        }
+        Some(sheet)
     }
-    paper_size(&paper)
+
+    /// The left, right, bottom and top of the plot in points.
+    fn area(&self) -> [f64; 4] {
+        let [x, y] = self.offset;
+        let [width, height] = self.size;
+        [72.0 * x, 72.0 * (x + width), 72.0 * y, 72.0 * (y + height)]
+    }
+
+    /// The point size a device starts with: whole, at least 6 and at most the page's size.
+    fn point_size(&self, asked: f64) -> f64 {
+        let longest = (72.0 * self.page[0].max(self.page[1])).trunc();
+        asked.floor().max(6.0).min(longest)
+    }
+}
+
+/// The name in a `paper` argument, with `"default"` taken from `getOption("papersize")`.
+unsafe fn paper_name(paper: Sexp) -> String {
+    let paper = values::first_string(paper).map_or_else(String::new, |paper| paper.into_owned());
+    if paper != "default" && paper != "Default" {
+        return paper;
+    }
+    values::first_string(interp::envir::get_option("papersize"))
+        .filter(|paper| !paper.is_empty())
+        .map_or_else(|| "a4".to_owned(), |paper| paper.into_owned())
+}
+
+/// The fonts of a device whose `family` argument is one name or five AFM files.
+unsafe fn device_fonts(
+    database: Database,
+    [family, encoding, others, kerning]: [Sexp; 4],
+) -> R<Option<DeviceFonts>> {
+    let caller = match database {
+        Database::Pdf => "PDF",
+        Database::Postscript => "PostScript",
+    };
+    if !matches!(length(family), 1 | 5) || family.kind() != SexpType::String {
+        return Err(error(format!("invalid 'family' parameter in {caller}")));
+    }
+    if others != nil() && others.kind() != SexpType::String {
+        return Err(error(format!("invalid 'fonts' parameter in {caller}")));
+    }
+    let names = |strings| {
+        values::strings(strings)
+            .into_iter()
+            .flatten()
+            .collect::<Vec<_>>()
+    };
+    let encoding = values::first_string(encoding).unwrap_or_default();
+    DeviceFonts::open(
+        database,
+        &names(family),
+        &encoding,
+        &names(others),
+        values::as_logical_scalar(kerning) != 0,
+    )
+    .map(Some)
+}
+
+/// `Type1FontInUse(name, isPDF)` and `CIDFontInUse(name, isPDF)`.
+unsafe fn font_in_use(call: &NativeCall<'_>, cid_keyed: bool) -> R<Sexp> {
+    let name = call.arg(0);
+    if name.kind() != SexpType::String || length(name) > 1 {
+        return Err(error("invalid font name or more than one font name"));
+    }
+    let database = if values::as_logical_scalar(call.arg(1)) != 0 {
+        Database::Pdf
+    } else {
+        Database::Postscript
+    };
+    let name = values::first_string(name).unwrap_or_default();
+    scalar_bool(fonts::in_use(&name, database, cid_keyed))
 }
 
 unsafe fn colour_arg(value: Sexp, default: Colour) -> R<Colour> {
@@ -955,18 +721,37 @@ unsafe fn device_file(file: Sexp) -> Option<String> {
         .map(|name| name.into_owned())
 }
 
-/// `pdf(file, paper, family, encoding, bg, fg, width, height, pointsize, ...)`.
+/// `pdf(file, paper, family, encoding, bg, fg, width, height, pointsize, onefile, pagecentre,
+/// title, fonts, ...)`.
 unsafe fn do_pdf(call: &NativeCall<'_>) -> R<Sexp> {
-    let size = paper_device_size(call.arg(1), call.arg(6), call.arg(7), false);
+    let fonts = device_fonts(
+        Database::Pdf,
+        [call.arg(2), call.arg(3), call.arg(12), call.arg(17)],
+    )?;
+    let size = [call.arg(6), call.arg(7)].map(|size| values::as_real_scalar(size));
+    let paper = paper_name(call.arg(1));
+    // Only this device knows papers lying on their side.
+    let (upright, landscape) = match paper.as_str() {
+        "a4r" | "A4r" => ("a4", true),
+        "usr" | "USr" => ("us", true),
+        other => (other, false),
+    };
+    let centred = values::as_logical_scalar(call.arg(10)) != 0;
+    let Some(sheet) = Sheet::new(upright, size, landscape, centred) else {
+        return Err(error(format!("invalid paper type '{paper}' (pdf)")));
+    };
     let spec = render::DeviceSpec {
         name: "pdf",
         file: device_file(call.arg(0)),
         format: Some(Format::Pdf),
+        fonts,
         file_per_page: values::as_logical_scalar(call.arg(9)) == 0,
-        size,
-        unit_inches: 1.0 / 72.0,
+        size: sheet.page,
+        area: sheet.area(),
+        origin: [0.0; 2],
+        units_per_inch: 72.0,
         y_down: false,
-        pointsize: values::as_real_scalar(call.arg(8)),
+        pointsize: sheet.point_size(values::as_real_scalar(call.arg(8))),
         bg: colour_arg(call.arg(4), TRANSPARENT_WHITE)?,
         fg: colour_arg(call.arg(5), BLACK)?,
         title: values::first_string(call.arg(11))
@@ -978,28 +763,45 @@ unsafe fn do_pdf(call: &NativeCall<'_>) -> R<Sexp> {
 }
 
 /// `postscript(file, paper, family, encoding, bg, fg, width, height, horizontal, pointsize,
-/// ...)`.
+/// onefile, pagecentre, print.it, command, title, fonts, ...)`.
 unsafe fn do_postscript(call: &NativeCall<'_>) -> R<Sexp> {
-    let horizontal = values::as_logical_scalar(call.arg(8)) == 1;
-    let size = paper_device_size(call.arg(1), call.arg(6), call.arg(7), horizontal);
-    // A special paper is the page itself, turned with it.
-    let paper = named_paper(call.arg(1)).unwrap_or(Paper {
-        name: "special",
-        size: if horizontal { [size[1], size[0]] } else { size },
-    });
+    let fonts = device_fonts(
+        Database::Postscript,
+        [call.arg(2), call.arg(3), call.arg(15), call.arg(17)],
+    )?;
+    let landscape = values::as_logical_scalar(call.arg(8)) != 0;
+    let size = [call.arg(6), call.arg(7)].map(|size| values::as_real_scalar(size));
+    let paper = paper_name(call.arg(1));
+    let centred = values::as_logical_scalar(call.arg(11)) != 0;
+    let Some(sheet) = Sheet::new(&paper, size, landscape, centred) else {
+        return Err(error(format!("invalid page type '{paper}' (postscript)")));
+    };
+    let [width, height] = sheet.page;
     let spec = render::DeviceSpec {
         name: "postscript",
         file: device_file(call.arg(0)),
         format: Some(Format::Postscript {
             onefile: values::as_logical_scalar(call.arg(10)) != 0,
-            paper: Some(paper),
-            landscape: horizontal,
+            // Special paper is the plot itself, turned with it.
+            paper: Some(sheet.paper.unwrap_or(Paper {
+                name: "special",
+                size: if landscape {
+                    [height, width]
+                } else {
+                    [width, height]
+                },
+            })),
+            offset: sheet.offset,
+            landscape,
         }),
+        fonts,
         file_per_page: false,
-        size,
-        unit_inches: 1.0 / 72.0,
+        size: sheet.size,
+        area: sheet.area(),
+        origin: sheet.offset,
+        units_per_inch: 72.0,
         y_down: false,
-        pointsize: values::as_real_scalar(call.arg(9)),
+        pointsize: sheet.point_size(values::as_real_scalar(call.arg(9))),
         bg: colour_arg(call.arg(4), TRANSPARENT_WHITE)?,
         fg: colour_arg(call.arg(5), BLACK)?,
         title: values::first_string(call.arg(14))
@@ -1010,39 +812,21 @@ unsafe fn do_postscript(call: &NativeCall<'_>) -> R<Sexp> {
     Ok(nil())
 }
 
-/// `xfig(file, paper, family, bg, fg, width, height, horizontal, pointsize, ...)`.
-unsafe fn do_xfig(call: &NativeCall<'_>) -> R<Sexp> {
-    let horizontal = values::as_logical_scalar(call.arg(7)) == 1;
-    let spec = render::DeviceSpec {
-        name: "xfig",
-        file: device_file(call.arg(0)),
-        format: None,
-        file_per_page: false,
-        size: paper_device_size(call.arg(1), call.arg(5), call.arg(6), horizontal),
-        unit_inches: 1.0 / 72.0,
-        y_down: false,
-        pointsize: values::as_real_scalar(call.arg(8)),
-        bg: colour_arg(call.arg(3), TRANSPARENT_WHITE)?,
-        fg: colour_arg(call.arg(4), BLACK)?,
-        title: String::new(),
-        quality: 75,
-    };
-    render::open_device(spec)?;
-    Ok(nil())
-}
-
 /// `pictex(file, bg, fg, width, height, debug)`, whose text is always ten points.
 unsafe fn do_pictex(call: &NativeCall<'_>) -> R<Sexp> {
+    // TeX's points.
+    let units_per_inch = 72.27;
+    let size = [call.arg(3), call.arg(4)].map(|size| values::as_real_scalar(size));
     let spec = render::DeviceSpec {
         name: "pictex",
         file: device_file(call.arg(0)),
         format: None,
+        fonts: None,
         file_per_page: false,
-        size: [
-            values::as_real_scalar(call.arg(3)),
-            values::as_real_scalar(call.arg(4)),
-        ],
-        unit_inches: 1.0 / 72.0,
+        size,
+        area: [0.0, units_per_inch * size[0], 0.0, units_per_inch * size[1]],
+        origin: [0.0; 2],
+        units_per_inch,
         y_down: false,
         pointsize: 10.0,
         bg: colour_arg(call.arg(1), WHITE)?,
@@ -1068,6 +852,7 @@ unsafe fn do_cairo(call: &NativeCall<'_>) -> R<Sexp> {
             Some(Format::Postscript {
                 onefile: true,
                 paper: None,
+                offset: [0.0; 2],
                 landscape: false,
             }),
         ),
@@ -1090,8 +875,11 @@ unsafe fn do_cairo(call: &NativeCall<'_>) -> R<Sexp> {
         file: device_file(call.arg(0)),
         format,
         file_per_page: !bitmap && values::as_logical_scalar(call.arg(8)) == 0,
+        fonts: None,
         size: pixels.map(|count| count / resolution),
-        unit_inches: 1.0 / resolution,
+        area: [0.0, pixels[0], pixels[1], 0.0],
+        origin: [0.0; 2],
+        units_per_inch: resolution,
         y_down: true,
         pointsize: values::as_real_scalar(call.arg(4)),
         bg: colour_arg(call.arg(5), WHITE)?,
@@ -1144,8 +932,11 @@ unsafe fn do_x11(call: &NativeCall<'_>) -> R<Sexp> {
         file: Some(file.to_owned()).filter(|file| !file.is_empty()),
         format,
         file_per_page: false,
+        fonts: None,
         size: pixels.map(|count| count / resolution),
-        unit_inches: 1.0 / resolution,
+        area: [0.0, pixels[0], pixels[1], 0.0],
+        origin: [0.0; 2],
+        units_per_inch: resolution,
         y_down: true,
         pointsize: values::as_real_scalar(call.arg(3)),
         bg: colour_arg(call.arg(7), WHITE)?,
@@ -1495,6 +1286,7 @@ unsafe fn do_par(call: &NativeCall<'_>) -> R<Sexp> {
     let names = values::names(args);
     let mut warnings = Vec::new();
     let mut entries: Vec<(String, ParValue)> = Vec::with_capacity(count);
+    let mut changed = false;
     with_device(|device| {
         for index in 0..count {
             let value = values::list_elt(args, index);
@@ -1505,13 +1297,14 @@ unsafe fn do_par(call: &NativeCall<'_>) -> R<Sexp> {
             };
             match tag {
                 Some(name) => {
+                    changed = true;
                     let old = get_par(device, &name);
                     if old.is_none() {
                         warnings.push(format!("\"{name}\" is not a graphical parameter"));
                     } else if READ_ONLY_PARS.contains(&&*name) {
                         warnings.push(format!("graphical parameter \"{name}\" cannot be set"));
                     } else {
-                        set_par(device, &name, value, &mut warnings)?;
+                        set_par(device, &name, value, Setting::Par, &mut warnings)?;
                     }
                     entries.push((name.into_owned(), old.unwrap_or(ParValue::Null)));
                 }
@@ -1522,6 +1315,9 @@ unsafe fn do_par(call: &NativeCall<'_>) -> R<Sexp> {
                         None
                     };
                     match query {
+                        Some(name) if name.is_empty() => {
+                            entries.push((name, ParValue::Null));
+                        }
                         Some(name) => {
                             let found = get_par(device, &name);
                             if found.is_none() {
@@ -1542,6 +1338,11 @@ unsafe fn do_par(call: &NativeCall<'_>) -> R<Sexp> {
         }
         Ok(())
     })?;
+    // A redraw sets the parameters again where the plot did.
+    let dd = engine::current_device()?;
+    if changed && call.call != nil() && (*dd).record_graphics != 0 {
+        engine::record_call(call.foreign, dd)?;
+    }
     let result = alloc(SexpType::List, entries.len())?;
     interp::heap().root(result);
     for (index, (_, value)) in entries.iter().enumerate() {
@@ -1604,8 +1405,8 @@ fn line_type_name(code: u32) -> String {
 fn get_par(device: &Device, name: &str) -> Option<ParValue> {
     let pars = &device.pars;
     let value = match name {
-        "xlog" => logical(pars.xlog),
-        "ylog" => logical(pars.ylog),
+        "xlog" => logical(pars.geometry.log[0]),
+        "ylog" => logical(pars.geometry.log[1]),
         "adj" => real(&[pars.adj]),
         "ann" => logical(pars.ann),
         // SAFETY: base graphics' state lives as long as its device.
@@ -1623,25 +1424,16 @@ fn get_par(device: &Device, name: &str) -> Option<ParValue> {
         "col.lab" => text(colour_name(pars.col_lab)),
         "col.main" => text(colour_name(pars.col_main)),
         "col.sub" => text(colour_name(pars.col_sub)),
-        "cra" => real(
-            &device
-                .char_inches()
-                .map(|inches| inches / device.unit_inches()),
-        ),
+        "cra" => real(&device.dev().cra),
         "crt" => real(&[pars.crt]),
-        "csi" => real(&[device.line_inches()]),
-        "cxy" => {
-            let cin = device.char_inches();
-            let pin = device.plot_size();
-            let extent = device.user_extent();
-            real(&[cin[0] / pin[0] * extent[0], cin[1] / pin[1] * extent[1]])
-        }
+        "csi" => real(&[pars.geometry.length(1, 1.0, Unit::Characters, Unit::Inches)]),
+        "cxy" => real(&device.character_extent()),
         "din" => real(&device.size()),
         "err" => ParValue::Integer(vec![pars.err]),
         "family" => text(pars.family.clone()),
         "fg" => text(colour_name(pars.fg)),
-        "fig" => real(&device.figure_region()),
-        "fin" => real(&device.figure_size()),
+        "fig" => real(&pars.geometry.fig),
+        "fin" => real(&pars.geometry.fin),
         "font" => ParValue::Integer(vec![pars.font]),
         "font.axis" => ParValue::Integer(vec![pars.font_axis]),
         "font.lab" => ParValue::Integer(vec![pars.font_lab]),
@@ -1655,57 +1447,50 @@ fn get_par(device: &Device, name: &str) -> Option<ParValue> {
         "lmitre" => real(&[pars.lmitre]),
         "lty" => text(line_type_name(pars.lty)),
         "lwd" => real(&[pars.lwd]),
-        "mai" => real(&device.margin_inches()),
-        "mar" => {
-            let lines = match pars.margins {
-                Margins::Lines(lines) => lines,
-                Margins::Inches(inches) => {
-                    inches.map(|inches| inches / (pars.mex * device.line_inches()))
-                }
-            };
-            real(&lines)
-        }
+        "mai" => real(&pars.geometry.mai),
+        "mar" => real(&pars.geometry.mar),
         "mex" => real(&[pars.mex]),
         "mfrow" | "mfcol" => {
-            ParValue::Integer(vec![pars.layout.rows as i32, pars.layout.columns as i32])
+            let layout = &pars.geometry.layout;
+            ParValue::Integer(vec![layout.rows as i32, layout.columns as i32])
         }
         "mfg" => {
-            let [row, column] = current_cell(&pars.layout);
+            let layout = &pars.geometry.layout;
+            let [row, column] = layout.current_cell();
             ParValue::Integer(vec![
-                row as i32,
-                column as i32,
-                pars.layout.rows as i32,
-                pars.layout.columns as i32,
+                row as i32 + 1,
+                column as i32 + 1,
+                layout.rows as i32,
+                layout.columns as i32,
             ])
         }
         "mgp" => real(&pars.mgp),
         "mkh" => real(&[pars.mkh]),
         "new" => logical(pars.new),
-        "oma" => {
-            let lines = match pars.outer {
-                OuterMargins::Lines(lines) => lines,
-                _ => device
-                    .outer_inches()
-                    .map(|inches| inches / (pars.mex * device.line_inches())),
-            };
-            real(&lines)
-        }
-        "omd" => real(&device.inner_region()),
-        "omi" => real(&device.outer_inches()),
+        "oma" => real(&pars.geometry.oma),
+        "omd" => real(&pars.geometry.omd),
+        "omi" => real(&pars.geometry.omi),
         "page" => logical(device.page()),
         "pch" => match &pars.pch {
+            Pch::Code(code @ 32..=127) => text(char::from(*code as u8)),
             Pch::Code(code) => ParValue::Integer(vec![*code]),
-            Pch::Text(symbol) => text(symbol.clone()),
+            // Beyond ASCII, GNU R reports a character as its negative code point.
+            Pch::Text(symbol) => match symbol.chars().next() {
+                Some(character) if !character.is_ascii() => {
+                    ParValue::Integer(vec![-(character as i32)])
+                }
+                _ => text(symbol.clone()),
+            },
         },
-        "pin" => real(&device.plot_size()),
-        "plt" => real(&device.plot_region()),
+        "pin" => real(&pars.geometry.pin),
+        "plt" => real(&pars.geometry.plt),
         "ps" => ParValue::Integer(vec![pars.ps]),
         "pty" => text(pars.pty.to_string()),
         "smo" => real(&[pars.smo]),
         "srt" => real(&[pars.srt]),
         "tck" => real(&[pars.tck]),
         "tcl" => real(&[pars.tcl]),
-        "usr" => real(&pars.usr),
+        "usr" => real(&pars.geometry.limits()),
         "xaxp" => real(&pars.xaxp),
         "xaxs" => text(pars.xaxs.to_string()),
         "xaxt" => text(pars.xaxt.to_string()),
@@ -1725,26 +1510,56 @@ fn invalid_par(name: &str) -> interp::unwind::Unwind {
     ))
 }
 
-/// The real values of a parameter that must have exactly `count` of them.
-unsafe fn par_reals(value: Sexp, name: &str, count: usize) -> R<Vec<f64>> {
-    if !values::is_numeric_type(value.kind()) {
-        return Err(invalid_par(name));
-    }
-    if length(value) != count {
-        return Err(error(format!(
+/// Fails unless a parameter's value has exactly `count` elements.
+unsafe fn par_length(value: Sexp, name: &str, count: usize) -> R<()> {
+    if length(value) == count {
+        Ok(())
+    } else {
+        Err(error(format!(
             "graphical parameter \"{name}\" has the wrong length"
-        )));
+        )))
     }
+}
+
+/// The values of a parameter that must have exactly `count` of them, all of which `valid`
+/// accepts.
+unsafe fn par_vector(
+    value: Sexp,
+    name: &str,
+    count: usize,
+    valid: impl Fn(f64) -> bool,
+) -> R<Vec<f64>> {
+    par_length(value, name, count)?;
     let reals = coerce_vector(value, SexpType::Real)?;
-    Ok(values::reals(reals).to_vec())
+    let reals = values::reals(reals);
+    if reals.iter().all(|item| valid(*item)) {
+        Ok(reals.to_vec())
+    } else {
+        Err(invalid_par(name))
+    }
+}
+
+/// Like [`par_vector`], for whole numbers, to which the values are cut.
+unsafe fn par_integers(
+    value: Sexp,
+    name: &str,
+    count: usize,
+    valid: impl Fn(i32) -> bool,
+) -> R<Vec<i32>> {
+    par_length(value, name, count)?;
+    let integers = coerce_vector(value, SexpType::Integer)?;
+    let integers = values::ints(integers);
+    if integers
+        .iter()
+        .all(|item| *item != NA_INTEGER && valid(*item))
+    {
+        Ok(integers.to_vec())
+    } else {
+        Err(invalid_par(name))
+    }
 }
 
 unsafe fn par_real(value: Sexp, name: &str) -> R<f64> {
-    if length(value) == 0
-        || !(values::is_numeric_type(value.kind()) || value.kind() == SexpType::String)
-    {
-        return Err(invalid_par(name));
-    }
     let number = values::as_real_scalar(value);
     if number.is_finite() {
         Ok(number)
@@ -1763,8 +1578,10 @@ unsafe fn par_positive(value: Sexp, name: &str) -> R<f64> {
 }
 
 unsafe fn par_integer(value: Sexp, name: &str) -> R<i32> {
-    let number = par_real(value, name)?;
-    Ok(number as i32)
+    match values::as_integer_scalar(value) {
+        NA_INTEGER => Err(invalid_par(name)),
+        number => Ok(number),
+    }
 }
 
 unsafe fn par_flag(value: Sexp, name: &str) -> R<bool> {
@@ -1839,23 +1656,6 @@ fn parse_dash_pattern(text: &str) -> Result<u32, String> {
     Ok(code)
 }
 
-unsafe fn par_line_style(value: Sexp, name: &str, names: [&str; 3]) -> R<i32> {
-    if value.kind() == SexpType::String {
-        let text = values::first_string(value);
-        return names
-            .iter()
-            .position(|candidate| text.as_deref() == Some(*candidate))
-            .map(|index| index as i32)
-            .ok_or_else(|| invalid_par(name));
-    }
-    let number = par_integer(value, name)?;
-    if (0..=2).contains(&number) {
-        Ok(number)
-    } else {
-        Err(invalid_par(name))
-    }
-}
-
 unsafe fn par_pch(value: Sexp) -> R<Pch> {
     if length(value) == 0 {
         return Err(invalid_par("pch"));
@@ -1878,28 +1678,51 @@ fn four(items: &[f64]) -> [f64; 4] {
     [items[0], items[1], items[2], items[3]]
 }
 
+/// Where a parameter is set: by `par`, or for the duration of a plotting call among whose
+/// arguments it is. A call takes the first of a vector where `par` wants one value.
+#[derive(Clone, Copy, PartialEq)]
+enum Setting {
+    Par,
+    Inline,
+}
+
 /// Sets parameter `name`, which [`get_par`] knows and is not read-only.
-#[contraction::contract]
 unsafe fn set_par(
     device: &mut Device,
     name: &str,
     value: Sexp,
+    setting: Setting,
     warnings: &mut Vec<String>,
 ) -> R<()> {
+    let scalar = match name {
+        "cex" | "col" | "lty" | "lwd" | "pch" => setting == Setting::Par,
+        "pty" | "xaxs" | "xaxt" | "yaxs" | "yaxt" | "ask" => false,
+        "fig" | "fin" | "lab" | "mai" | "mar" | "mfcol" | "mfg" | "mfrow" | "mgp" | "oma"
+        | "omd" | "omi" | "pin" | "plt" | "usr" | "xaxp" | "yaxp" => false,
+        _ => true,
+    };
+    if scalar {
+        par_length(value, name, 1)?;
+    }
     let background = device.pars.bg;
     let dd = device.dd;
     let pars = &mut device.pars;
+    let geometry = &mut pars.geometry;
+    let not_negative = |item: f64| item.is_finite() && item >= 0.0;
     match name {
-        "xlog" => pars.xlog = par_flag(value, name)?,
-        "ylog" => pars.ylog = par_flag(value, name)?,
+        "xlog" => geometry.log[0] = par_flag(value, name)?,
+        "ylog" => geometry.log[1] = par_flag(value, name)?,
         "adj" => pars.adj = par_real(value, name)?,
         "ann" => pars.ann = par_flag(value, name)?,
-        "ask" => engine::set_ask(dd, par_flag(value, name)?),
+        "ask" => {
+            par_length(value, name, 1)?;
+            engine::set_ask(dd, values::as_logical_scalar(value) == 1);
+        }
         "bg" => {
             pars.bg = par_colour(value, name, background)?;
             pars.new = false;
         }
-        "bty" => pars.bty = par_style(value, name, "ol7cu]n")?,
+        "bty" => pars.bty = par_style(value, name, "oOlL7cC[]uUn")?,
         "cex" => pars.cex = par_positive(value, name)?,
         "cex.axis" => pars.cex_axis = par_positive(value, name)?,
         "cex.lab" => pars.cex_lab = par_positive(value, name)?,
@@ -1911,30 +1734,44 @@ unsafe fn set_par(
         "col.main" => pars.col_main = par_colour(value, name, background)?,
         "col.sub" => pars.col_sub = par_colour(value, name, background)?,
         "crt" => pars.crt = par_real(value, name)?,
-        "err" => pars.err = par_integer(value, name)?,
+        "err" => match par_integer(value, name)? {
+            level @ (0 | -1) => pars.err = level,
+            _ => return Err(invalid_par(name)),
+        },
         "family" => {
-            let family = values::first_string(value).filter(|_| value.kind() == SexpType::String);
-            pars.family = family.ok_or_else(|| invalid_par(name))?.into_owned();
+            let names = coerce_vector(value, SexpType::String)?;
+            // A missing name asks for the device's own font.
+            let family = values::string_at(names, 0).unwrap_or_default();
+            if family.len() > 200 {
+                return Err(error(
+                    "graphical parameter 'family' has a maximum length of 200 bytes",
+                ));
+            }
+            pars.family = family.into_owned();
         }
-        // The foreground colour is also the drawing colour.
         "fg" => {
             pars.fg = par_colour(value, name, background)?;
-            pars.col = pars.fg;
+            // `par(fg =)` sets the drawing colour too.
+            if setting == Setting::Par {
+                pars.col = pars.fg;
+            }
         }
         "fig" => {
-            let region = four(&par_reals(value, name, 4)?);
+            let region = four(&par_vector(value, name, 4, |edge| {
+                (0.0..=1.0).contains(&edge)
+            })?);
             if !(region[0] < region[1] && region[2] < region[3]) {
                 return Err(invalid_par(name));
             }
-            pars.figure_region = FigureRegion::Fraction(region);
-            pars.layout = Layout::grid(1, 1, false);
+            single_figure(geometry);
+            geometry.figure_source = Source::Fraction;
+            geometry.fig = region;
         }
         "fin" => {
-            let size = par_reals(value, name, 2)?;
-            if size.iter().any(|size| size.is_nan() || *size <= 0.0) {
-                return Err(invalid_par(name));
-            }
-            pars.figure_region = FigureRegion::Size([size[0], size[1]]);
+            let size = par_vector(value, name, 2, |_| true)?;
+            single_figure(geometry);
+            geometry.figure_source = Source::Inches;
+            geometry.fin = [size[0], size[1]];
         }
         "font" => pars.font = par_font(value, name)?,
         "font.axis" => pars.font_axis = par_font(value, name)?,
@@ -1942,11 +1779,11 @@ unsafe fn set_par(
         "font.main" => pars.font_main = par_font(value, name)?,
         "font.sub" => pars.font_sub = par_font(value, name)?,
         "lab" => {
-            let lab = par_reals(value, name, 3)?;
-            if lab.iter().any(|count| count.is_nan() || *count < 0.0) {
+            let lab = par_integers(value, name, 3, |count| count >= 0)?;
+            if lab[0] == 0 || lab[1] == 0 {
                 return Err(invalid_par(name));
             }
-            pars.lab = [lab[0] as i32, lab[1] as i32, lab[2] as i32];
+            pars.lab = [lab[0], lab[1], lab[2]];
         }
         "las" => {
             let las = par_integer(value, name)?;
@@ -1955,9 +1792,9 @@ unsafe fn set_par(
             }
             pars.las = las;
         }
-        "lend" => pars.lend = par_line_style(value, name, ["round", "butt", "square"])?,
+        "lend" => pars.lend = engine::lend_par(value, 0)? - 1,
         "lheight" => pars.lheight = par_positive(value, name)?,
-        "ljoin" => pars.ljoin = par_line_style(value, name, ["round", "mitre", "bevel"])?,
+        "ljoin" => pars.ljoin = engine::ljoin_par(value, 0)? - 1,
         "lmitre" => {
             let mitre = par_real(value, name)?;
             if mitre < 1.0 {
@@ -1966,175 +1803,226 @@ unsafe fn set_par(
             pars.lmitre = mitre;
         }
         "lty" => pars.lty = par_line_type(value)?,
-        "lwd" => {
-            let width = par_real(value, name)?;
-            if width < 0.0 {
-                return Err(invalid_par(name));
-            }
-            pars.lwd = width;
-        }
+        "lwd" => pars.lwd = par_positive(value, name)?,
         "mai" => {
-            pars.margins = Margins::Inches(four(&non_negative(par_reals(value, name, 4)?, name)?));
-            pars.plot_region = PlotRegion::Margins;
+            geometry.mai = four(&par_vector(value, name, 4, not_negative)?);
+            geometry.margin_source = Source::Inches;
+            geometry.default_plot = true;
         }
         "mar" => {
-            pars.margins = Margins::Lines(four(&non_negative(par_reals(value, name, 4)?, name)?));
-            pars.plot_region = PlotRegion::Margins;
+            geometry.mar = four(&par_vector(value, name, 4, not_negative)?);
+            geometry.margin_source = Source::Lines;
+            geometry.default_plot = true;
         }
         "mex" => pars.mex = par_positive(value, name)?,
         "mfrow" | "mfcol" => {
-            let shape = par_reals(value, name, 2)?;
-            if shape.iter().any(|count| count.is_nan() || *count < 1.0) {
-                return Err(invalid_par(name));
-            }
+            let shape = par_integers(value, name, 2, |count| count > 0)?;
             let (rows, columns) = (shape[0] as usize, shape[1] as usize);
-            pars.layout = Layout::grid(rows, columns, name == "mfcol");
-            pars.figure_region = FigureRegion::Layout;
-            pars.cex = layout_cex(rows, columns);
+            place_figures(device, Layout::grid(rows, columns, name == "mfcol"));
+            return Ok(());
         }
         "mfg" => {
             let count = length(value);
             if count != 2 && count != 4 {
                 return Err(error("parameter \"mfg\" has the wrong length"));
             }
-            let cell = par_reals(value, name, count)?;
-            let layout = &mut pars.layout;
+            let cell = par_integers(value, name, count, |index| index > 0)?;
+            let layout = &mut geometry.layout;
             let (row, column) = (cell[0] as usize, cell[1] as usize);
-            if count == 4 && (cell[2] as usize != layout.rows || cell[3] as usize != layout.columns)
-            {
-                return Err(error(
-                    "value of 'nr' in \"mfg\" is wrong and will be ignored",
-                ));
+            if row > layout.rows {
+                return Err(error("parameter \"i\" in \"mfg\" is out of range"));
             }
-            if row < 1 || row > layout.rows || column < 1 || column > layout.columns {
-                return Err(invalid_par(name));
+            if column > layout.columns {
+                return Err(error("parameter \"j\" in \"mfg\" is out of range"));
             }
-            layout.current = layout.cells[(row - 1) * layout.columns + column - 1];
+            for (given, actual, extent) in [
+                (cell.get(2), layout.rows, "nr"),
+                (cell.get(3), layout.columns, "nc"),
+            ] {
+                if given.is_some_and(|given| *given as usize != actual) {
+                    warnings.push(format!(
+                        "value of '{extent}' in \"mfg\" is wrong and will be ignored"
+                    ));
+                }
+            }
+            layout.figures = layout.rows * layout.columns;
+            layout.current = if layout.by_column {
+                (column - 1) * layout.rows + row
+            } else {
+                (row - 1) * layout.columns + column
+            };
             pars.new = true;
+            device.clip = None;
         }
         "mgp" => {
-            pars.mgp = {
-                let mgp = par_reals(value, name, 3)?;
-                [mgp[0], mgp[1], mgp[2]]
+            let mgp = three(&par_vector(value, name, 3, f64::is_finite)?);
+            if mgp[0] * mgp[1] < 0.0 || mgp[0] * mgp[2] < 0.0 {
+                warnings.push("`mgp[1:3]' are of differing sign".to_owned());
             }
+            pars.mgp = mgp;
         }
         "mkh" => pars.mkh = par_positive(value, name)?,
         "new" => {
-            let new = par_flag(value, name)?;
-            if new && !device.started {
-                warnings.push("calling par(new=TRUE) with no plot".to_owned());
-            } else {
+            let new = values::as_logical_scalar(value) != 0;
+            if device.started {
                 pars.new = new;
+            } else if new {
+                warnings.push("calling par(new=TRUE) with no plot".to_owned());
             }
         }
+        // Outer margins end the page: the next figure starts a new one.
         "oma" => {
-            pars.outer = OuterMargins::Lines(four(&non_negative(par_reals(value, name, 4)?, name)?))
+            geometry.oma = four(&par_vector(value, name, 4, not_negative)?);
+            geometry.outer_source = Source::Lines;
+            geometry.layout.current = geometry.layout.figures;
         }
         "omi" => {
-            pars.outer =
-                OuterMargins::Inches(four(&non_negative(par_reals(value, name, 4)?, name)?))
+            geometry.omi = four(&par_vector(value, name, 4, not_negative)?);
+            geometry.outer_source = Source::Inches;
+            geometry.layout.current = geometry.layout.figures;
         }
         "omd" => {
-            let region = four(&par_reals(value, name, 4)?);
-            if !(region[0] < region[1] && region[2] < region[3]) {
-                return Err(invalid_par(name));
-            }
-            pars.outer = OuterMargins::Inner(region);
+            geometry.omd = four(&par_vector(value, name, 4, |edge| {
+                (0.0..=1.0).contains(&edge)
+            })?);
+            geometry.outer_source = Source::Fraction;
+            geometry.layout.current = geometry.layout.figures;
         }
         "pch" => pars.pch = par_pch(value)?,
         "pin" => {
-            let size = par_reals(value, name, 2)?;
-            if size.iter().any(|size| size.is_nan() || *size <= 0.0) {
-                return Err(invalid_par(name));
-            }
-            pars.plot_region = PlotRegion::Size([size[0], size[1]]);
+            let size = par_vector(value, name, 2, not_negative)?;
+            geometry.pin = [size[0], size[1]];
+            geometry.plot_source = Source::Inches;
+            geometry.default_plot = false;
         }
         "plt" => {
-            let region = four(&par_reals(value, name, 4)?);
-            if !(region[0] < region[1] && region[2] < region[3]) {
+            geometry.plt = four(&par_vector(value, name, 4, not_negative)?);
+            geometry.plot_source = Source::Fraction;
+            geometry.default_plot = false;
+        }
+        "ps" => {
+            let size = par_integer(value, name)?;
+            if size < 0 {
                 return Err(invalid_par(name));
             }
-            pars.plot_region = PlotRegion::Fraction(region);
+            pars.ps = size;
         }
-        "ps" => pars.ps = par_positive(value, name)? as i32,
-        "pty" => pars.pty = par_style(value, name, "ms")?,
-        "smo" => pars.smo = par_real(value, name)?,
+        // The shape waits for the regions to be laid out again.
+        "pty" => {
+            pars.pty = par_style(value, name, "ms")?;
+            geometry.square = pars.pty == 's';
+            geometry.default_plot = true;
+        }
+        "smo" => pars.smo = par_vector(value, name, 1, not_negative)?[0].trunc(),
         "srt" => pars.srt = par_real(value, name)?,
+        // One of the two tick lengths is always missing, and the other counts.
         "tck" => {
-            pars.tck = if length(value) == 1 && values::as_real_scalar(value).is_nan() {
-                values::na_real()
-            } else {
-                par_real(value, name)?
-            };
+            pars.tck = values::as_real_scalar(value);
+            if pars.tck.is_finite() {
+                pars.tcl = values::na_real();
+            } else if !pars.tcl.is_finite() {
+                pars.tcl = -0.5;
+            }
         }
-        "tcl" => pars.tcl = par_real(value, name)?,
+        "tcl" => {
+            pars.tcl = values::as_real_scalar(value);
+            if pars.tcl.is_finite() {
+                pars.tck = values::na_real();
+            } else if !pars.tck.is_finite() {
+                pars.tck = -0.01;
+            }
+        }
         "usr" => {
-            let usr = four(&par_reals(value, name, 4)?);
-            if usr.iter().any(|limit| !limit.is_finite()) {
+            let limits = four(&par_vector(value, name, 4, f64::is_finite)?);
+            if limits[0] == limits[1] || limits[2] == limits[3] {
                 return Err(invalid_par(name));
             }
-            pars.usr = usr;
+            for (end, limit) in limits.into_iter().enumerate() {
+                (geometry.usr[end], geometry.logusr[end]) = if geometry.log[end / 2] {
+                    (10f64.powf(limit), limit)
+                } else {
+                    (limit, decades(limit))
+                };
+            }
+            geometry.map_window();
             // The ticks are pretty values over the new limits in data units, as GNU R's
             // `GSetupAxis` takes them, unsorted and linear even on a log axis.
-            let mut ticks = |limits: [f64; 2], log: bool, intervals: i32| -> R<[f64; 3]> {
-                let [mut low, mut high] = if log {
-                    limits.map(|end| 10f64.powf(end))
-                } else {
-                    limits
-                };
+            let usr = geometry.usr;
+            let mut ticks = |mut low: f64, mut high: f64, intervals: i32| -> R<[f64; 3]> {
                 let mut count = intervals;
                 engine::pretty_axis(&mut low, &mut high, &mut count, warnings)?;
                 Ok([low, high, f64::from(count)])
             };
-            pars.xaxp = ticks([usr[0], usr[1]], pars.xlog, pars.lab[0])?;
-            pars.yaxp = ticks([usr[2], usr[3]], pars.ylog, pars.lab[1])?;
+            pars.xaxp = ticks(usr[0], usr[1], pars.lab[0])?;
+            pars.yaxp = ticks(usr[2], usr[3], pars.lab[1])?;
         }
-        "xaxp" => pars.xaxp = three(&par_reals(value, name, 3)?),
-        "yaxp" => pars.yaxp = three(&par_reals(value, name, 3)?),
+        "xaxp" => pars.xaxp = par_ticks(value, name, geometry.log[0])?,
+        "yaxp" => pars.yaxp = par_ticks(value, name, geometry.log[1])?,
         "xaxs" => pars.xaxs = par_style(value, name, "rised")?,
         "yaxs" => pars.yaxs = par_style(value, name, "rised")?,
         "xaxt" => pars.xaxt = par_style(value, name, "sltn")?,
         "yaxt" => pars.yaxt = par_style(value, name, "sltn")?,
         "xpd" => {
-            if length(value) == 0 {
-                return Err(invalid_par(name));
-            }
-            let flag = values::as_logical_scalar(value);
-            pars.xpd = if flag == NA_INTEGER {
-                NA_INTEGER
-            } else {
-                i32::from(flag != 0)
+            pars.xpd = match values::as_logical_scalar(value) {
+                NA_INTEGER => NA_INTEGER,
+                flag => i32::from(flag != 0),
             };
         }
-        "ylbias" => pars.ylbias = par_real(value, name)?,
+        "ylbias" => pars.ylbias = values::as_real_scalar(value),
         _ => {}
     }
-    // Setting a region lays the page out again, which picks up the current `cex` and `pty`
-    // as `plot.new` does.
     if REGION_PARS.contains(&name) {
-        pars.margin_cex = pars.cex;
-        pars.square = pars.pty == 's';
-    }
-    if name == "usr" {
-        device.pars.window = device.plot_region();
+        device.lay_out();
     }
     Ok(())
 }
 
+/// The parameters whose setting lays the regions out again.
 const REGION_PARS: [&str; 13] = [
     "fig", "fin", "mai", "mar", "mex", "mfcol", "mfg", "mfrow", "oma", "omd", "omi", "pin", "plt",
 ];
 
-fn three(items: &[f64]) -> [f64; 3] {
-    [items[0], items[1], items[2]]
+/// Puts an array of figures on the device, with the text sizes GNU R picks for it.
+fn place_figures(device: &mut Device, layout: Layout) {
+    let pars = &mut device.pars;
+    pars.cex = layout.cex();
+    pars.mex = 1.0;
+    pars.geometry.default_figure = true;
+    pars.geometry.layout = layout;
+    device.lay_out();
 }
 
-fn non_negative(items: Vec<f64>, name: &str) -> R<Vec<f64>> {
-    if items.iter().all(|item| *item >= 0.0) {
-        Ok(items)
+/// Makes the page hold one figure, which `fig` or `fin` places.
+fn single_figure(geometry: &mut Geometry) {
+    let Layout {
+        complex, by_column, ..
+    } = geometry.layout;
+    geometry.layout = Layout {
+        complex,
+        ..Layout::grid(1, 1, by_column)
+    };
+    geometry.default_figure = false;
+}
+
+/// An axis' ticks, `par("xaxp")`: on a log axis the last value is a code from 1 to 4, or a
+/// negative count.
+unsafe fn par_ticks(value: Sexp, name: &str, log: bool) -> R<[f64; 3]> {
+    let ticks = par_vector(value, name, 3, |_| true)?;
+    let count = ticks[2] as i32;
+    let valid = if log {
+        count != 0 && count <= 4
+    } else {
+        count > 0
+    };
+    if valid && !ticks[2].is_nan() && ticks[0].is_finite() && ticks[1].is_finite() {
+        Ok([ticks[0], ticks[1], f64::from(count)])
     } else {
         Err(invalid_par(name))
     }
+}
+
+fn three(items: &[f64]) -> [f64; 3] {
+    [items[0], items[1], items[2]]
 }
 
 unsafe fn par_font(value: Sexp, name: &str) -> R<i32> {
@@ -2155,65 +2043,57 @@ unsafe fn do_plot_new(call: &NativeCall<'_>) -> R<Sexp> {
     // A replay of the display list calls with no call, and must neither empty nor extend it.
     let recording = call.call != nil() && (*dd).record_graphics != 0;
     let state = base_state(dd)?;
-    // A new page starts when the last figure of the layout is done, or on the first plot.
-    let layout = &(*state).pars.layout;
-    if !(*state).started || (!(*state).pars.new && layout.current == layout.figures) {
-        if recording {
-            engine::init_display_list(dd)?;
-        }
-        let mut gc = GEContext::new();
-        gc.fill = (*state).pars.bg as c_int;
-        engine::new_page(&gc, dd)?;
-    }
-    // Marking the device dirty keeps grid's first drawing from starting a page of its own.
-    engine::dirty_device(dd);
     let device = &mut *state;
-    {
+    if !device.pars.new || !device.started {
+        let layout = &mut device.pars.geometry.layout;
+        layout.current += 1;
+        if device.pars.new || layout.current > layout.figures {
+            layout.current = 1;
+            if recording {
+                engine::init_display_list(dd)?;
+            }
+            let mut gc = GEContext::new();
+            gc.fill = device.pars.bg as c_int;
+            engine::new_page(&gc, dd)?;
+            (*state).pars.geometry.layout.current = 1;
+        }
         // Over a plot kept with `par(new = TRUE)`, the regions stay as they were laid out,
         // even when `cex` or `pty` changed since.
-        device.clip = None;
-        if !device.pars.new || !device.started {
-            let pars = &mut device.pars;
-            pars.layout.current = pars.layout.current % pars.layout.figures + 1;
-            pars.margin_cex = pars.cex;
-            pars.square = pars.pty == 's';
-        }
-        device.started = true;
-        let inner = device.inner_size();
-        if !(inner[0] > 0.0 && inner[1] > 0.0) {
-            return Err(error("outer margins too large (figure region too large)"));
-        }
-        let figure = device.figure_size();
-        if !(figure[0] > 0.0 && figure[1] > 0.0) {
-            return Err(error("figure region too large"));
-        }
-        let plot = device.plot_region();
-        if !(plot[0] < plot[1] && plot[2] < plot[3]) {
-            return Err(error("figure margins too large"));
-        }
-        let tolerance = 1e-6;
-        if plot[0] < -tolerance
-            || plot[1] > 1.0 + tolerance
-            || plot[2] < -tolerance
-            || plot[3] > 1.0 + tolerance
-        {
-            return Err(error("plot region too large"));
-        }
-        let window = device.plot_region();
-        let pars = &mut device.pars;
-        pars.xlog = false;
-        pars.ylog = false;
-        let lab = pars.lab;
-        // The unit square is never too small for pretty ticks, so nothing warns.
-        let mut warnings = Vec::new();
-        let (x, xaxp) = scale_axis([0.0, 1.0], pars.xaxs, false, lab[0], 1, &mut warnings)?;
-        let (y, yaxp) = scale_axis([0.0, 1.0], pars.yaxs, false, lab[1], 2, &mut warnings)?;
-        debug_assert!(warnings.is_empty());
-        pars.usr = [x[0], x[1], y[0], y[1]];
-        pars.window = window;
-        pars.xaxp = xaxp;
-        pars.yaxp = yaxp;
+        (*state).lay_out();
+        (*state).clip = None;
     }
+    let device = &mut *state;
+    match device.pars.geometry.failure() {
+        Some(failure) if recording => {
+            let layout = &mut device.pars.geometry.layout;
+            layout.current = if layout.current > 1 {
+                layout.current - 1
+            } else {
+                layout.figures
+            };
+            return Err(error(failure));
+        }
+        Some(failure) => {
+            // A redraw into a device too small for the plot says so in the figure.
+            let centre = region_centre(device, Unit::Figure);
+            let label = Label::Lines(vec![Line::plain(failure.to_owned())]);
+            let (cex, font, colour) = (device.pars.cex, device.pars.font, device.pars.col);
+            let whole = device_rect(device);
+            push_label(
+                device, whole, centre, &label, 0.0, 0.5, 0.5, cex, font, colour,
+            )?;
+        }
+        // Marking the device dirty keeps grid's first drawing from starting a page of its own.
+        None => engine::dirty_device(dd),
+    }
+    device.pars.geometry.log = [false; 2];
+    // The unit square is never too small for pretty ticks, so nothing warns.
+    let mut warnings = Vec::new();
+    set_scale(device, 0, [0.0, 1.0], &mut warnings)?;
+    set_scale(device, 1, [0.0, 1.0], &mut warnings)?;
+    debug_assert!(warnings.is_empty());
+    device.pars.geometry.map_window();
+    device.started = true;
     engine::record_call(call.foreign, dd)?;
     Ok(nil())
 }
@@ -2226,13 +2106,6 @@ unsafe fn inline_par(call: &NativeCall<'_>, name: &str) -> Option<Sexp> {
         .find(|arg| arg.tag.kind() == SexpType::Symbol && values::symbol_name(arg.tag) == name)
         .map(|arg| arg.value)
         .filter(|value| *value != nil())
-}
-
-unsafe fn inline_style(call: &NativeCall<'_>, name: &str, default: char) -> R<char> {
-    match inline_par(call, name) {
-        Some(value) => par_style(value, name, "rised"),
-        None => Ok(default),
-    }
 }
 
 /// `plot.window(xlim, ylim, log, asp, ...)`: the user coordinates for the data limits, with
@@ -2259,91 +2132,160 @@ unsafe fn do_plot_window(call: &NativeCall<'_>) -> R<Sexp> {
             Err(error(format!("need finite '{name}' values")))
         }
     };
-    let xlim = limits(0, "xlim")?;
-    let ylim = limits(1, "ylim")?;
+    if call.arg(2).kind() != SexpType::String {
+        return Err(error("\"log=\" specification must be character"));
+    }
     let log = values::first_string(call.arg(2)).map_or_else(String::new, |log| log.into_owned());
-    let (mut xlog, mut ylog) = (false, false);
-    for character in log.chars() {
-        match character {
-            'x' => xlog = true,
-            'y' => ylog = true,
-            _ => return Err(error(format!("invalid \"log={log}\" specification"))),
+    // An axis once logarithmic stays so until the next `plot.new`.
+    with_device(|device| {
+        for (index, character) in log.char_indices() {
+            match character {
+                'x' => device.pars.geometry.log[0] = true,
+                'y' => device.pars.geometry.log[1] = true,
+                _ => {
+                    let rest = &log[index..];
+                    return Err(error(format!("invalid \"log={rest}\" specification")));
+                }
+            }
         }
-    }
-    if (xlog && xlim.iter().any(|limit| *limit < 0.0))
-        || (ylog && ylim.iter().any(|limit| *limit < 0.0))
-    {
-        return Err(error("Logarithmic axis must have positive limits"));
-    }
-    let asp = values::as_real_scalar(call.arg(3));
-    let lab = match inline_par(call, "lab") {
-        Some(value) => {
-            let lab = par_reals(value, "lab", 3)?;
-            Some([lab[0] as i32, lab[1] as i32])
-        }
-        None => None,
-    };
-    let xaxs_inline = inline_par(call, "xaxs").is_some();
-    let yaxs_inline = inline_par(call, "yaxs").is_some();
-    let (xaxs, yaxs) = with_device(|device| Ok((device.pars.xaxs, device.pars.yaxs)))?;
-    let xaxs = if xaxs_inline {
-        inline_style(call, "xaxs", xaxs)?
+        Ok(())
+    })?;
+    let asp = if log.is_empty() {
+        values::as_real_scalar(call.arg(3))
     } else {
-        xaxs
-    };
-    let yaxs = if yaxs_inline {
-        inline_style(call, "yaxs", yaxs)?
-    } else {
-        yaxs
+        f64::NAN
     };
     let mut warnings = Vec::new();
     with_device(|device| {
-        let lab = lab.unwrap_or([device.pars.lab[0], device.pars.lab[1]]);
-        let (mut x, mut y) = (xlim, ylim);
-        // A log axis ignores `asp`. Otherwise the limits widen about their centres until a
-        // unit spans `asp` times as far up as across.
-        if asp.is_finite() && asp > 0.0 && !xlog && !ylog {
-            let pin = device.plot_size();
-            let x_delta = (x[1] - x[0]).abs() / asp;
-            let y_delta = (y[1] - y[0]).abs();
-            let (mut x_add, mut y_add) = if x_delta == 0.0 && y_delta == 0.0 {
-                // Equal limits spread as an equal axis does in `scale_axis`.
-                let add = if x[0] == 0.0 { 1.0 } else { 0.4 } * asp;
-                (add * asp, add)
-            } else {
-                let scale = (pin[0] / x_delta).min(pin[1] / y_delta);
-                (
-                    0.5 * (pin[0] / scale - x_delta) * asp,
-                    0.5 * (pin[1] / scale - y_delta),
-                )
-            };
-            if x[1] < x[0] {
-                x_add = -x_add;
-            }
-            if y[1] < y[0] {
-                y_add = -y_add;
-            }
-            x = [x[0] - x_add, x[1] + x_add];
-            y = [y[0] - y_add, y[1] + y_add];
-        }
-        let window = device.plot_region();
-        let pars = &mut device.pars;
-        pars.xlog = xlog;
-        pars.ylog = ylog;
-        // The x axis is set before the y axis is scaled, so an error there leaves it set.
-        let (x, xaxp) = scale_axis(x, xaxs, xlog, lab[0], 1, &mut warnings)?;
-        [pars.usr[0], pars.usr[1]] = x;
-        pars.xaxp = xaxp;
-        let (y, yaxp) = scale_axis(y, yaxs, ylog, lab[1], 2, &mut warnings)?;
-        [pars.usr[2], pars.usr[3]] = y;
-        pars.yaxp = yaxp;
-        pars.window = window;
-        Ok(())
+        // The inline parameters hold for this call alone.
+        let (lab, xaxs, yaxs) = (device.pars.lab, device.pars.xaxs, device.pars.yaxs);
+        let result = window_parameters(call, device, &mut warnings).and_then(|()| {
+            let xlim = limits(0, "xlim")?;
+            let ylim = limits(1, "ylim")?;
+            set_window(device, xlim, ylim, asp, &mut warnings)
+        });
+        (device.pars.lab, device.pars.xaxs, device.pars.yaxs) = (lab, xaxs, yaxs);
+        result
     })?;
     for warning in warnings {
         call.warning(warning)?;
     }
     Ok(nil())
+}
+
+/// Reads the inline parameters `plot.window` heeds.
+unsafe fn window_parameters(
+    call: &NativeCall<'_>,
+    device: &mut Device,
+    warnings: &mut Vec<String>,
+) -> R<()> {
+    for name in ["lab", "xaxs", "yaxs"] {
+        if let Some(value) = inline_par(call, name) {
+            set_par(device, name, value, Setting::Inline, warnings)?;
+        }
+    }
+    Ok(())
+}
+
+/// Sets the data window to the limits `x` and `y`, widened until a unit spans `asp` times as
+/// far up as across when `asp` is positive.
+#[contraction::contract]
+fn set_window(
+    device: &mut Device,
+    mut x: [f64; 2],
+    mut y: [f64; 2],
+    asp: f64,
+    warnings: &mut Vec<String>,
+) -> R<()> {
+    let geometry = &device.pars.geometry;
+    if [x, y]
+        .iter()
+        .zip(geometry.log)
+        .any(|(limits, log)| log && limits.iter().any(|limit| *limit < 0.0))
+    {
+        return Err(error("Logarithmic axis must have positive limits"));
+    }
+    if asp.is_finite() && asp > 0.0 {
+        let pin = plot_inches(geometry);
+        let x_delta = (x[1] - x[0]).abs() / asp;
+        let y_delta = (y[1] - y[0]).abs();
+        let (mut x_add, mut y_add) = if x_delta == 0.0 && y_delta == 0.0 {
+            // Equal limits spread as an equal axis does in `scale_axis`.
+            let add = if x[0] == 0.0 { 1.0 } else { 0.4 } * asp;
+            (add * asp, add)
+        } else {
+            let scale = smaller(pin[0] / x_delta, pin[1] / y_delta);
+            (
+                0.5 * (pin[0] / scale - x_delta) * asp,
+                0.5 * (pin[1] / scale - y_delta),
+            )
+        };
+        if x[1] < x[0] {
+            x_add = -x_add;
+        }
+        if y[1] < y[0] {
+            y_add = -y_add;
+        }
+        x = [x[0] - x_add, x[1] + x_add];
+        y = [y[0] - y_add, y[1] + y_add];
+    }
+    // The x axis is set before the y axis is scaled, so an error there leaves it set.
+    set_scale(device, 0, x, warnings)?;
+    set_scale(device, 1, y, warnings)?;
+    device.pars.geometry.map_window();
+    Ok(())
+}
+
+/// The plot region's size in inches as it is on the device now.
+fn plot_inches(geometry: &Geometry) -> [f64; 2] {
+    [0, 1].map(|axis| geometry.length(axis, 1.0, Unit::Plot, Unit::Inches))
+}
+
+/// The smaller of two numbers, the second when either is not a number.
+fn smaller(first: f64, second: f64) -> f64 {
+    if first < second { first } else { second }
+}
+
+/// Sets the data limits and ticks of `axis` (0 across, 1 up) for `limits`.
+fn set_scale(
+    device: &mut Device,
+    axis: usize,
+    limits: [f64; 2],
+    warnings: &mut Vec<String>,
+) -> R<()> {
+    let pars = &mut device.pars;
+    let log = pars.geometry.log[axis];
+    let style = [pars.xaxs, pars.yaxs][axis];
+    let scale = scale_axis(
+        limits,
+        style,
+        log,
+        pars.lab[axis],
+        axis as i32 + 1,
+        warnings,
+    )?;
+    let geometry = &mut pars.geometry;
+    for end in [0, 1] {
+        geometry.usr[2 * axis + end] = scale.limits[end];
+        if log {
+            geometry.logusr[2 * axis + end] = scale.decades[end];
+        }
+    }
+    if axis == 0 {
+        pars.xaxp = scale.ticks;
+    } else {
+        pars.yaxp = scale.ticks;
+    }
+    Ok(())
+}
+
+/// What `scale_axis` settles for an axis.
+struct Scale {
+    limits: [f64; 2],
+    /// The limits' decades on a log axis, otherwise the limits.
+    decades: [f64; 2],
+    /// `par("xaxp")`.
+    ticks: [f64; 3],
 }
 
 /// GNU R's `GScale`: the user limits of an axis over the data `limits` (in decades on a log
@@ -2356,7 +2298,7 @@ fn scale_axis(
     intervals: i32,
     axis: i32,
     warnings: &mut Vec<String>,
-) -> R<([f64; 2], [f64; 3])> {
+) -> R<Scale> {
     let [mut low, mut high] = if log { limits.map(f64::log10) } else { limits };
     if !low.is_finite() || !high.is_finite() {
         warnings.push(format!(
@@ -2413,16 +2355,24 @@ fn scale_axis(
     }
     // A log axis keeps its upper end 1% below the largest double, and a lower end that
     // underflows to zero is pulled up to 1% above the smallest normal double.
+    let mut data = [low, high];
     if log {
-        if 10f64.powf(low) == 0.0 {
-            low = (1.01 * f64::MIN_POSITIVE).log10();
+        data = data.map(|decade| 10f64.powf(decade));
+        if data[0] == 0.0 {
+            data[0] = 1.01 * f64::MIN_POSITIVE;
+            low = data[0].log10();
         }
         if high >= 308.25035 {
-            high = (0.99 * f64::MAX).log10();
+            data[1] = 0.99 * f64::MAX;
+            high = data[1].log10();
         }
     }
-    let axp = axis_parameters([low, high], intervals, log, axis, warnings)?;
-    Ok(([low, high], axp))
+    let ticks = axis_parameters([low, high], intervals, log, axis, warnings)?;
+    Ok(Scale {
+        limits: data,
+        decades: [low, high],
+        ticks,
+    })
 }
 
 /// GNU R's `GAxisPars`: `par("xaxp")` for an axis spanning `limits` (in decades on a log axis),
@@ -2569,6 +2519,19 @@ unsafe fn do_layout(call: &NativeCall<'_>) -> R<Sexp> {
         }
         Ok(flags)
     };
+    let respect = match values::as_integer_scalar(call.arg(8)) {
+        0 => Respect::Nothing,
+        2 => {
+            let marks = coerce_vector(call.arg(9), SexpType::Integer)?;
+            let marks = values::ints(marks);
+            Respect::Cells(
+                (0..rows * columns)
+                    .map(|cell| marks.get(cell % columns * rows + cell / columns) != Some(&0))
+                    .collect(),
+            )
+        }
+        _ => Respect::Everything,
+    };
     let layout = Layout {
         rows,
         columns,
@@ -2578,85 +2541,16 @@ unsafe fn do_layout(call: &NativeCall<'_>) -> R<Sexp> {
         heights: sizes(5, rows)?,
         cm_widths: flags(6, columns)?,
         cm_heights: flags(7, rows)?,
-        respect: values::as_integer_scalar(call.arg(8)) != 0,
+        respect,
         current: figures,
+        complex: true,
+        by_column: false,
     };
     with_device(|device| {
-        let pars = &mut device.pars;
-        pars.layout = layout;
-        pars.figure_region = FigureRegion::Layout;
-        pars.cex = layout_cex(rows, columns);
-        pars.margin_cex = pars.cex;
-        pars.square = pars.pty == 's';
+        place_figures(device, layout);
         Ok(())
     })?;
     Ok(nil())
-}
-
-/// `axis(side, at, labels, ...)`: the tick positions, `at` or those `par("xaxp")` or
-/// `par("yaxp")` gives.
-unsafe fn do_axis(call: &NativeCall<'_>) -> R<Sexp> {
-    let side = values::as_integer_scalar(call.arg(0));
-    if !(1..=4).contains(&side) {
-        return Err(error(format!("invalid axis number {side}")));
-    }
-    let at = call.arg(1);
-    let labels = call.arg(2);
-    let (ticks, small) = with_plot(|device| {
-        let pars = &device.pars;
-        let horizontal = side % 2 == 1;
-        let (axp, usr, log, intervals) = if horizontal {
-            (
-                pars.xaxp,
-                [pars.usr[0], pars.usr[1]],
-                pars.xlog,
-                pars.lab[0],
-            )
-        } else {
-            (
-                pars.yaxp,
-                [pars.usr[2], pars.usr[3]],
-                pars.ylog,
-                pars.lab[1],
-            )
-        };
-        let usr = if log {
-            usr.map(|limit| 10f64.powf(limit))
-        } else {
-            usr
-        };
-        Ok((
-            at_vector(axp, usr, intervals, log),
-            small_log_axis(axp, log),
-        ))
-    })?;
-    if let Some(message) = small {
-        interp::conditions::warning(message)?;
-    }
-    let result = if at == nil() {
-        values::real_vector(&ticks)?
-    } else {
-        coerce_vector(at, SexpType::Real)?
-    };
-    // GNU R's `C_axis` coerces a call to an expression vector, which holds the call whole.
-    let label_count = if labels.kind() == SexpType::Language {
-        1
-    } else {
-        length(labels)
-    };
-    let logical_labels = matches!(labels.kind(), SexpType::Logical | SexpType::Nil);
-    if !logical_labels && label_count != length(result) {
-        return Err(error(format!(
-            "'at' and 'labels' lengths differ, {} != {label_count}",
-            length(result)
-        )));
-    }
-    // GNU R's `C_axis` returns `NULL` for an axis that `xaxt` or `yaxt` suppresses.
-    if draw_axis(call, side, values::reals(result))? {
-        Ok(result)
-    } else {
-        Ok(nil())
-    }
 }
 
 // graphics: text metrics and coordinate conversion.
@@ -2687,23 +2581,14 @@ const HELVETICA_BOLD_WIDTHS: [u16; 95] = [
 
 /// The kerning pairs of Helvetica and Helvetica-Bold between printable ASCII characters, in
 /// thousandths of the font size and sorted by pair, from the same font metrics. GNU R's pdf and
-/// PostScript devices apply them to string widths.
-const HELVETICA_KERNING: [(u8, u8, i16); 215] = [
-    (32, 84, -50),
-    (32, 86, -50),
-    (32, 87, -40),
-    (32, 89, -90),
-    (32, 96, -60),
-    (39, 32, -70),
+/// PostScript devices apply them to string widths, but leave out the pairs with a space.
+const HELVETICA_KERNING: [(u8, u8, i16); 206] = [
     (39, 39, -57),
     (39, 100, -50),
     (39, 114, -50),
     (39, 115, -50),
     (44, 39, -100),
-    (46, 32, -60),
     (46, 39, -100),
-    (58, 32, -50),
-    (59, 32, -50),
     (65, 67, -30),
     (65, 71, -30),
     (65, 79, -30),
@@ -2906,25 +2791,15 @@ const HELVETICA_KERNING: [(u8, u8, i16); 215] = [
     (122, 111, -15),
 ];
 
-const HELVETICA_BOLD_KERNING: [(u8, u8, i16); 203] = [
-    (32, 84, -100),
-    (32, 86, -80),
-    (32, 87, -80),
-    (32, 89, -120),
-    (32, 96, -60),
-    (39, 32, -80),
+const HELVETICA_BOLD_KERNING: [(u8, u8, i16); 193] = [
     (39, 39, -46),
     (39, 100, -80),
     (39, 108, -20),
     (39, 114, -40),
     (39, 115, -60),
     (39, 118, -20),
-    (44, 32, -40),
     (44, 39, -120),
-    (46, 32, -40),
     (46, 39, -120),
-    (58, 32, -40),
-    (59, 32, -40),
     (65, 67, -40),
     (65, 71, -50),
     (65, 79, -40),
@@ -3324,10 +3199,13 @@ unsafe fn string_metric(call: &NativeCall<'_>, height: bool) -> R<Sexp> {
     }
     let cex_value = call.arg(2);
     let cex = if cex_value == nil() {
-        values::na_real()
+        1.0
     } else {
         values::as_real_scalar(cex_value)
     };
+    if !(cex.is_finite() && cex > 0.0) {
+        return Err(error("invalid 'cex' value"));
+    }
     let font_value = call.arg(3);
     let font = if font_value == nil() {
         0
@@ -3336,48 +3214,42 @@ unsafe fn string_metric(call: &NativeCall<'_>, height: bool) -> R<Sexp> {
     };
     // As in GNU R, only user coordinates need a plot; figure units and inches measure against
     // the device's current layout.
+    let measure = |device: &Device| {
+        let pars = &device.pars;
+        let font = if font >= 1 { font } else { pars.font };
+        // The `cex` argument scales `par("cex")` rather than replacing it.
+        let cex = cex * pars.cex;
+        let unit = match units {
+            1 => Unit::User,
+            2 => Unit::Figure,
+            _ => Unit::Inches,
+        };
+        let mut sizes = Vec::with_capacity(labels.len());
+        for label in &labels {
+            let size = if height {
+                label_height(device, label, cex, font)?
+            } else {
+                label_width(device, label, cex, font)?
+            };
+            let axis = usize::from(height);
+            sizes.push(pars.geometry.length(axis, size, Unit::Device, unit));
+        }
+        Ok(sizes)
+    };
+    let mut warnings = Vec::new();
     let sizes = with_device(|device| {
         if units == 1 && !device.started {
             return Err(error("plot.new has not been called yet"));
         }
-        let pars = &device.pars;
-        let font = if font >= 1 { font } else { pars.font };
-        // The `cex` argument scales `par("cex")` rather than replacing it.
-        let cex = pars.cex
-            * if cex.is_finite() && cex > 0.0 {
-                cex
-            } else {
-                1.0
-            };
-        let (plot_inches, figure_inches, user_range) = if height {
-            (
-                device.plot_size()[1],
-                device.figure_size()[1],
-                pars.usr[3] - pars.usr[2],
-            )
-        } else {
-            (
-                device.plot_size()[0],
-                device.figure_size()[0],
-                pars.usr[1] - pars.usr[0],
-            )
-        };
-        let mut sizes = Vec::with_capacity(labels.len());
-        for label in &labels {
-            let inches = if height {
-                label_height_inches(device, label, cex, font)?
-            } else {
-                label_inches(device, label, cex, font)?
-            };
-            sizes.push(match units {
-                1 => inches / plot_inches * user_range,
-                2 => inches / figure_inches,
-                _ => inches,
-            });
-        }
-        Ok(sizes)
-    })?;
-    values::real_vector(&sizes)
+        let saved = device.pars.clone();
+        let result = set_inline_pars(call, 5, device, &mut warnings).and_then(|()| measure(device));
+        device.pars = saved;
+        result
+    });
+    for warning in warnings {
+        call.warning(warning)?;
+    }
+    values::real_vector(&sizes?)
 }
 
 unsafe fn do_str_width(call: &NativeCall<'_>) -> R<Sexp> {
@@ -3394,17 +3266,18 @@ unsafe fn convert(call: &NativeCall<'_>, vertical: bool) -> R<Sexp> {
     let input = coerce_vector(call.arg(0), SexpType::Real)?;
     let from = values::as_integer_scalar(call.arg(1));
     let to = values::as_integer_scalar(call.arg(2));
-    let known = [1, 2, 7, 8, 13, 14, 15, 16, 17];
-    if !known.contains(&from) || !known.contains(&to) {
+    let (Some(from), Some(to)) = (Unit::from_code(from), Unit::from_code(to)) else {
         return Err(error("invalid units"));
-    }
+    };
     let points = values::reals(input).to_vec();
     let converted = with_device(|device| {
         Ok(points
             .iter()
             .map(|value| {
-                let ndc = to_ndc(device, *value, from, vertical);
-                from_ndc(device, ndc, to, vertical)
+                device
+                    .pars
+                    .geometry
+                    .position(usize::from(vertical), *value, from, to)
             })
             .collect::<Vec<f64>>())
     })?;
@@ -3417,93 +3290,6 @@ unsafe fn do_convert_x(call: &NativeCall<'_>) -> R<Sexp> {
 
 unsafe fn do_convert_y(call: &NativeCall<'_>) -> R<Sexp> {
     convert(call, true)
-}
-
-/// The regions a coordinate passes through on its way from user coordinates to the device,
-/// each `[low, high]` in the enclosing region's fractions, for one axis.
-struct AxisFrames {
-    inner: [f64; 2],
-    figure: [f64; 2],
-    plot: [f64; 2],
-    window: [f64; 2],
-    usr: [f64; 2],
-    log: bool,
-    device: [f64; 2],
-    size: f64,
-    line_inches: f64,
-    char_inches: f64,
-}
-
-#[contraction::contract]
-fn axis_frames(device: &Device, vertical: bool) -> AxisFrames {
-    let axis = usize::from(vertical);
-    let pick = |region: [f64; 4]| [region[2 * axis], region[2 * axis + 1]];
-    let extent = device.device_extent();
-    AxisFrames {
-        inner: pick(device.inner_region()),
-        figure: pick(device.figure_region()),
-        plot: pick(device.plot_region()),
-        window: pick(device.pars.window),
-        usr: pick(device.pars.usr),
-        log: if vertical {
-            device.pars.ylog
-        } else {
-            device.pars.xlog
-        },
-        device: pick(extent),
-        size: device.size()[axis],
-        line_inches: device.pars.mex * device.line_inches(),
-        char_inches: device.char_inches()[1] * device.pars.cex,
-    }
-}
-
-#[contraction::contract]
-fn lerp(range: [f64; 2], fraction: f64) -> f64 {
-    range[0] + fraction * (range[1] - range[0])
-}
-
-fn unlerp(range: [f64; 2], value: f64) -> f64 {
-    (value - range[0]) / (range[1] - range[0])
-}
-
-/// A coordinate in unit `unit` as a fraction of the device. Lines and characters count from the
-/// device's edge, as inches do, whatever figure is being drawn.
-fn to_ndc(device: &Device, value: f64, unit: i32, vertical: bool) -> f64 {
-    let frames = axis_frames(device, vertical);
-    let figure_to_ndc = |fraction: f64| lerp(frames.inner, lerp(frames.figure, fraction));
-    match unit {
-        1 => unlerp(frames.device, value),
-        2 => value,
-        7 => lerp(frames.inner, value),
-        8 => figure_to_ndc(value),
-        13 => {
-            let value = if frames.log { value.log10() } else { value };
-            figure_to_ndc(lerp(frames.window, unlerp(frames.usr, value)))
-        }
-        14 => value / frames.size,
-        15 => value * frames.line_inches / frames.size,
-        16 => value * frames.char_inches / frames.size,
-        _ => figure_to_ndc(lerp(frames.plot, value)),
-    }
-}
-
-fn from_ndc(device: &Device, ndc: f64, unit: i32, vertical: bool) -> f64 {
-    let frames = axis_frames(device, vertical);
-    let ndc_to_figure = |ndc: f64| unlerp(frames.figure, unlerp(frames.inner, ndc));
-    match unit {
-        1 => lerp(frames.device, ndc),
-        2 => ndc,
-        7 => unlerp(frames.inner, ndc),
-        8 => ndc_to_figure(ndc),
-        13 => {
-            let value = lerp(frames.usr, unlerp(frames.window, ndc_to_figure(ndc)));
-            if frames.log { 10f64.powf(value) } else { value }
-        }
-        14 => ndc * frames.size,
-        15 => ndc * frames.size / frames.line_inches,
-        16 => ndc * frames.size / frames.char_inches,
-        _ => unlerp(frames.plot, ndc_to_figure(ndc)),
-    }
 }
 
 // graphics: perspective plots and dendrograms.
@@ -3698,8 +3484,6 @@ unsafe fn do_persp(call: &NativeCall<'_>) -> R<Sexp> {
         if length(border) > 1 {
             device.pars.fg = edge;
         }
-        device.pars.xlog = false;
-        device.pars.ylog = false;
         // The window is symmetric about the projected origin and holds every corner of the box.
         let mut extent = [[0.0f64; 2]; 2];
         for corner in 0..8 {
@@ -3715,33 +3499,20 @@ unsafe fn do_persp(call: &NativeCall<'_>) -> R<Sexp> {
                 ];
             }
         }
-        let pin = device.plot_size();
+        let pin = plot_inches(&device.pars.geometry);
         let delta = extent.map(|range| (range[1] - range[0]).abs());
-        let fit = (pin[0] / delta[0]).min(pin[1] / delta[1]);
-        let plot_region = device.plot_region();
-        let pars = &mut device.pars;
-        let pad = [0, 1].map(|axis| 0.5 * (pin[axis] / fit - delta[axis]));
-        let (x_window, xaxp) = scale_axis(
-            [extent[0][0] - pad[0], extent[0][1] + pad[0]],
-            pars.xaxs,
-            false,
-            pars.lab[0],
-            1,
-            &mut warnings,
-        )?;
-        let (y_window, yaxp) = scale_axis(
-            [extent[1][0] - pad[1], extent[1][1] + pad[1]],
-            pars.yaxs,
-            false,
-            pars.lab[1],
-            2,
-            &mut warnings,
-        )?;
-        pars.usr = [x_window[0], x_window[1], y_window[0], y_window[1]];
-        pars.window = plot_region;
-        pars.xaxp = xaxp;
-        pars.yaxp = yaxp;
-        let window = (pars.usr, pars.window, xaxp, yaxp);
+        let fit = smaller(pin[0] / delta[0], pin[1] / delta[1]);
+        for axis in [0, 1] {
+            let pad = 0.5 * (pin[axis] / fit - delta[axis]);
+            let limits = [extent[axis][0] - pad, extent[axis][1] + pad];
+            set_scale(device, axis, limits, &mut warnings)?;
+        }
+        device.pars.geometry.map_window();
+        let window = (
+            device.pars.geometry.clone(),
+            device.pars.xaxp,
+            device.pars.yaxp,
+        );
         let pars = device.pars.clone();
         let [x_axis, y_axis] = user_axes(device);
         let inches = |point: [f64; 2]| [x_axis.inches(point[0]), y_axis.inches(point[1])];
@@ -3750,7 +3521,7 @@ unsafe fn do_persp(call: &NativeCall<'_>) -> R<Sexp> {
         if draw_box {
             persp_box(device, clip, &boxes, &project, false, &mut edges_done)?;
             if draw_axes {
-                let figure = region_rect(device, 8);
+                let figure = region_rect(device, Unit::Figure);
                 let axes = PerspAxes {
                     boxes: &boxes,
                     project: &project,
@@ -3834,9 +3605,7 @@ unsafe fn do_persp(call: &NativeCall<'_>) -> R<Sexp> {
     }
     with_device(|device| {
         let pars = &mut device.pars;
-        (pars.usr, pars.window, pars.xaxp, pars.yaxp) = window;
-        pars.xlog = false;
-        pars.ylog = false;
+        (pars.geometry, pars.xaxp, pars.yaxp) = window;
         Ok(())
     })?;
     let result = alloc(SexpType::Real, 16)?;
@@ -4140,7 +3909,7 @@ unsafe fn draw_persp_axis(
         return Ok(());
     }
     let at = at_vector([low, high, f64::from(intervals)], range, 7, false);
-    let tick_labels = axis_labels(nil(), &at)?.unwrap_or_default();
+    let tick_labels = axis_labels(nil(), &at, false)?.unwrap_or_default();
     for (value, text) in at.iter().zip(tick_labels) {
         let base = along(*value);
         let tick = outward(base, 1.0);
@@ -4178,8 +3947,7 @@ unsafe fn do_dend_window(call: &NativeCall<'_>) -> R<Sexp> {
                 None => Ok(0.0),
             })
             .collect::<R<Vec<f64>>>()?;
-        let plot = region_rect(device, 17);
-        let pin = plot.y1 - plot.y0;
+        let pin = device.pars.geometry.pin[1];
         let ymax = tree.heights.iter().copied().fold(tree.heights[0], f64::max);
         let mut ymin = tree.heights.iter().copied().fold(tree.heights[0], f64::min);
         // The scale leaves room below the tree for the label that reaches lowest, assuming
@@ -4221,24 +3989,9 @@ unsafe fn do_dend_window(call: &NativeCall<'_>) -> R<Sexp> {
     let ymax = tree.heights.iter().copied().fold(tree.heights[0], f64::max);
     let mut warnings = Vec::new();
     with_started_plot(|device| {
-        let window = device.plot_region();
-        let pars = &mut device.pars;
-        let x_limits = [1.0, (merges + 1) as f64];
-        let (x, xaxp) = scale_axis(x_limits, pars.xaxs, false, pars.lab[0], 1, &mut warnings)?;
-        let (y, yaxp) = scale_axis(
-            [ymin, ymax],
-            pars.yaxs,
-            false,
-            pars.lab[1],
-            2,
-            &mut warnings,
-        )?;
-        pars.xlog = false;
-        pars.ylog = false;
-        pars.usr = [x[0], x[1], y[0], y[1]];
-        pars.window = window;
-        pars.xaxp = xaxp;
-        pars.yaxp = yaxp;
+        set_scale(device, 0, [1.0, (merges + 1) as f64], &mut warnings)?;
+        set_scale(device, 1, [ymin, ymax], &mut warnings)?;
+        device.pars.geometry.map_window();
         Ok(())
     })?;
     for warning in warnings {
@@ -4313,12 +4066,12 @@ unsafe fn do_dend(call: &NativeCall<'_>) -> R<Sexp> {
         let pars = device.pars.clone();
         let cex = pars.cex * pars.inline_cex;
         let [x_axis, y_axis] = user_axes(device);
-        let offset = text_inches(device, "m", cex, pars.font)? / y_axis.scale;
+        let offset = text_inches(device, "m", cex, pars.font)? / y_axis.scale();
         // Like titles, the tree may draw into the figure region but not beyond it.
         let clip = if pars.xpd == 2 {
             device_rect(device)
         } else {
-            region_rect(device, 8)
+            region_rect(device, Unit::Figure)
         };
         let style = DendrogramStyle {
             x_axis,
@@ -4501,49 +4254,8 @@ unsafe fn with_inline_pars<T>(
     let mut warnings = Vec::new();
     let result = with_plot(|device| {
         let saved = device.pars.clone();
-        let mut outcome = Ok(());
-        for arg in call.args.iter().skip(fixed) {
-            if arg.tag.kind() != SexpType::Symbol || arg.value == nil() {
-                continue;
-            }
-            let name = values::symbol_name(arg.tag);
-            // High-level plotting functions pass their own arguments on through `...`, so
-            // GNU R lets these names by without a warning.
-            let plot_argument = matches!(
-                name.as_ref(),
-                "xlim" | "ylim" | "asp" | "main" | "sub" | "xlab" | "ylab"
-            );
-            if plot_argument
-                || REGION_PARS.contains(&name.as_ref())
-                || matches!(name.as_ref(), "new" | "usr" | "xlog" | "ylog" | "ask")
-            {
-                continue;
-            }
-            if get_par(device, &name).is_none() {
-                warnings.push(format!("\"{name}\" is not a graphical parameter"));
-                continue;
-            }
-            if READ_ONLY_PARS.contains(&name.as_ref()) {
-                continue;
-            }
-            // GNU R's inline `cex` sets the current scale but not `par("cex")`, which titles,
-            // axes and text size from.
-            if name == "cex" {
-                match par_positive(arg.value, "cex") {
-                    Ok(cex) => device.pars.inline_cex = cex,
-                    Err(failure) => {
-                        outcome = Err(failure);
-                        break;
-                    }
-                }
-                continue;
-            }
-            if let Err(failure) = set_par(device, &name, arg.value, &mut warnings) {
-                outcome = Err(failure);
-                break;
-            }
-        }
-        let result = outcome.and_then(|()| action(device));
+        let result =
+            set_inline_pars(call, fixed, device, &mut warnings).and_then(|()| action(device));
         device.pars = saved;
         result
     });
@@ -4553,16 +4265,74 @@ unsafe fn with_inline_pars<T>(
     result
 }
 
-/// A region of the current figure in device inches: the inner region (unit 7), the figure
-/// (8) or the plot region (17), as `grconvertX` numbers them.
-fn region_rect(device: &Device, unit: i32) -> Rect {
-    let [width, height] = device.size();
-    Rect {
-        x0: to_ndc(device, 0.0, unit, false) * width,
-        x1: to_ndc(device, 1.0, unit, false) * width,
-        y0: to_ndc(device, 0.0, unit, true) * height,
-        y1: to_ndc(device, 1.0, unit, true) * height,
+/// Puts the inline graphical parameters among a call's arguments after its first `fixed` ones
+/// in force.
+unsafe fn set_inline_pars(
+    call: &NativeCall<'_>,
+    fixed: usize,
+    device: &mut Device,
+    warnings: &mut Vec<String>,
+) -> R<()> {
+    for arg in call.args.iter().skip(fixed) {
+        if arg.tag.kind() != SexpType::Symbol || arg.value == nil() {
+            continue;
+        }
+        let name = values::symbol_name(arg.tag);
+        // High-level plotting functions pass their own arguments on through `...`, so
+        // GNU R lets these names by without a warning.
+        let plot_argument = matches!(
+            name.as_ref(),
+            "xlim" | "ylim" | "asp" | "main" | "sub" | "xlab" | "ylab"
+        );
+        if plot_argument
+            || REGION_PARS.contains(&name.as_ref())
+            || matches!(name.as_ref(), "new" | "usr" | "xlog" | "ylog" | "ask")
+        {
+            continue;
+        }
+        if get_par(device, &name).is_none() {
+            warnings.push(format!("\"{name}\" is not a graphical parameter"));
+            continue;
+        }
+        if READ_ONLY_PARS.contains(&name.as_ref()) {
+            continue;
+        }
+        // GNU R's inline `cex` sets the current scale but not `par("cex")`, which titles,
+        // axes and text size from.
+        if name == "cex" {
+            device.pars.inline_cex = par_positive(arg.value, "cex")?;
+            continue;
+        }
+        set_par(device, &name, arg.value, Setting::Inline, warnings)?;
     }
+    Ok(())
+}
+
+/// A region of the current figure in device inches: the inner region, the figure or the plot
+/// region.
+fn region_rect(device: &Device, region: Unit) -> Rect {
+    let edge = |axis, fraction| {
+        device
+            .pars
+            .geometry
+            .position(axis, fraction, region, Unit::Inches)
+    };
+    Rect {
+        x0: edge(0, 0.0),
+        x1: edge(0, 1.0),
+        y0: edge(1, 0.0),
+        y1: edge(1, 1.0),
+    }
+}
+
+/// The middle of a region of the current figure in device inches.
+fn region_centre(device: &Device, region: Unit) -> [f64; 2] {
+    [0, 1].map(|axis| {
+        device
+            .pars
+            .geometry
+            .position(axis, 0.5, region, Unit::Inches)
+    })
 }
 
 fn device_rect(device: &Device) -> Rect {
@@ -4583,62 +4353,27 @@ fn clip_rect(device: &mut Device) -> Rect {
         None => {}
     }
     match device.pars.xpd {
-        0 => region_rect(device, 17),
-        1 => region_rect(device, 8),
+        0 => region_rect(device, Unit::Plot),
+        1 => region_rect(device, Unit::Figure),
         _ => device_rect(device),
     }
 }
 
-/// User coordinates to device inches on one axis, which is linear in the coordinate, or in
-/// its logarithm on a log axis.
-#[derive(Clone, Copy)]
-struct UserAxis {
-    origin: f64,
-    scale: f64,
-    log: bool,
-}
-
-impl UserAxis {
-    #[contraction::contract]
-    fn inches(self, value: f64) -> f64 {
-        let value = if self.log { value.log10() } else { value };
-        self.origin + self.scale * value
-    }
-
-    fn user(self, inches: f64) -> f64 {
-        let value = (inches - self.origin) / self.scale;
-        if self.log { 10f64.powf(value) } else { value }
-    }
+fn user_axes(device: &Device) -> [UserAxis; 2] {
+    [0, 1].map(|axis| device.pars.geometry.user_axis(axis))
 }
 
 #[contraction::contract]
-fn user_axes(device: &Device) -> [UserAxis; 2] {
-    [false, true].map(|vertical| {
-        let frames = axis_frames(device, vertical);
-        let ndc = |fraction: f64| {
-            lerp(
-                frames.inner,
-                lerp(frames.figure, lerp(frames.window, fraction)),
-            )
-        };
-        let size = device.size()[usize::from(vertical)];
-        let [low, high] = frames.usr;
-        let (start, end) = (ndc(0.0) * size, ndc(1.0) * size);
-        let scale = (end - start) / (high - low);
-        UserAxis {
-            origin: start - scale * low,
-            scale,
-            log: frames.log,
-        }
-    })
+fn lerp(range: [f64; 2], fraction: f64) -> f64 {
+    range[0] + fraction * (range[1] - range[0])
 }
 
 /// The coordinate in inches, across side `side`, of margin line `line`: lines count outwards
 /// from the plot region, or from the inner region in the outer margins.
 #[contraction::contract]
 fn margin_line(device: &Device, side: i32, line: f64, outer: bool) -> f64 {
-    let region = region_rect(device, if outer { 7 } else { 17 });
-    let step = device.pars.mex * device.line_inches();
+    let region = region_rect(device, if outer { Unit::Inner } else { Unit::Plot });
+    let step = device.line_inches();
     match side {
         1 => region.y0 - line * step,
         2 => region.x0 - line * step,
@@ -4652,7 +4387,7 @@ fn margin_line(device: &Device, side: i32, line: f64, outer: bool) -> f64 {
 fn along_side(device: &Device, side: i32, at: f64, outer: bool) -> f64 {
     let horizontal = side % 2 == 1;
     if outer {
-        let inner = region_rect(device, 7);
+        let inner = region_rect(device, Unit::Inner);
         return if horizontal {
             lerp([inner.x0, inner.x1], at)
         } else {
@@ -4879,67 +4614,73 @@ fn push_label(
     }
 }
 
-/// The width of a label in inches: its widest line, or its plotmath box.
-fn label_inches(device: &Device, label: &Label, cex: f64, font: i32) -> R<f64> {
+/// The width of a line of text in inches.
+fn text_inches(device: &Device, line: &str, cex: f64, font: i32) -> R<f64> {
+    Ok(in_inches(device, 0, text_width(device, line, cex, font)?))
+}
+
+/// The height of `line` in inches, as `strheight` measures it.
+fn text_height_inches(device: &Device, line: &str, cex: f64, font: i32) -> R<f64> {
+    Ok(in_inches(device, 1, text_height(device, line, cex, font)?))
+}
+
+/// A length along `axis` in device units, in inches.
+fn in_inches(device: &Device, axis: usize, length: f64) -> f64 {
+    device
+        .pars
+        .geometry
+        .length(axis, length, Unit::Device, Unit::Inches)
+}
+
+/// The width of a label in device units, that of its widest line.
+fn label_width(device: &Device, label: &Label, cex: f64, font: i32) -> R<f64> {
     match label {
         Label::Lines(lines) => {
             let mut widest: f64 = 0.0;
             for line in lines {
-                widest = widest.max(text_inches(device, &line.in_face(font), cex, font)?);
+                widest = widest.max(text_width(device, &line.in_face(font), cex, font)?);
             }
             Ok(widest)
         }
         Label::Math(expression) => {
             let gc = text_context(device, cex, font);
             // SAFETY: as in `push_label`.
-            unsafe {
-                let width = engine::expression_width(*expression, &gc, device.dd)?;
-                Ok(engine::from_device_width(width, Unit::Inches, device.dd))
-            }
+            unsafe { engine::expression_width(*expression, &gc, device.dd) }
         }
     }
 }
 
-/// The height of a label in inches, as `strheight` measures it: for text the ascent of a
-/// capital plus a line for each line break, for plotmath its box's height and depth.
-fn label_height_inches(device: &Device, label: &Label, cex: f64, font: i32) -> R<f64> {
+/// The height of a label in device units, as `strheight` measures it: for text the ascent of
+/// a capital plus a line for each line break, for plotmath its box's height and depth.
+fn label_height(device: &Device, label: &Label, cex: f64, font: i32) -> R<f64> {
     match label {
         Label::Lines(lines) if lines.is_empty() => Ok(0.0),
         Label::Lines(lines) => {
             let text: Vec<Cow<'_, str>> = lines.iter().map(|line| line.in_face(font)).collect();
-            text_height_inches(device, &text.join("\n"), cex, font)
+            text_height(device, &text.join("\n"), cex, font)
         }
         Label::Math(expression) => {
             let gc = text_context(device, cex, font);
             // SAFETY: as in `push_label`.
-            unsafe {
-                let height = engine::expression_height(*expression, &gc, device.dd)?;
-                Ok(engine::from_device_height(height, Unit::Inches, device.dd))
-            }
+            unsafe { engine::expression_height(*expression, &gc, device.dd) }
         }
     }
 }
 
-/// The width of a line of text in inches, measured by the device as GNU R's `GStrWidth` does,
-/// so a device with its own fonts (ragg) lays labels out by the glyphs it will draw.
-fn text_inches(device: &Device, line: &str, cex: f64, font: i32) -> R<f64> {
+/// The width of a line of text in device units, measured by the device as GNU R's `GStrWidth`
+/// does, so a device with its own fonts (ragg) lays labels out by the glyphs it will draw.
+fn text_width(device: &Device, line: &str, cex: f64, font: i32) -> R<f64> {
     let gc = text_context(device, cex, font);
     // SAFETY: base graphics' state lives as long as its device.
-    unsafe {
-        let width = engine::str_width(line, &gc, device.dd)?;
-        Ok(engine::from_device_width(width, Unit::Inches, device.dd))
-    }
+    unsafe { engine::str_width(line, &gc, device.dd) }
 }
 
-/// The height of `line` in inches, as `strheight` measures it: the ascent of a capital plus
-/// a line for each line break.
-fn text_height_inches(device: &Device, line: &str, cex: f64, font: i32) -> R<f64> {
+/// The height of `line` in device units: the ascent of a capital plus a line for each line
+/// break.
+fn text_height(device: &Device, line: &str, cex: f64, font: i32) -> R<f64> {
     let gc = text_context(device, cex, font);
     // SAFETY: base graphics' state lives as long as its device.
-    unsafe {
-        let height = engine::str_height(line, &gc, device.dd)?;
-        Ok(engine::from_device_height(height, Unit::Inches, device.dd))
-    }
+    unsafe { engine::str_height(line, &gc, device.dd) }
 }
 
 /// The context text at expansion `cex` is measured in. Like GNU R, the point size and the
@@ -4971,20 +4712,23 @@ fn push_margin_text(
     font: i32,
     colour: Colour,
 ) -> R<()> {
-    let bias = device.pars.ylbias;
+    // The bias is a share of a line of text, not of one `mex` stretches.
+    let line_share = 1.0 / device.pars.mex;
+    let below = line_share * (1.0 - device.pars.ylbias);
+    let above = line_share * device.pars.ylbias;
     let perpendicular = match side {
         1 | 3 => las == 2 || las == 3,
         _ => las == 1 || las == 2,
     };
     let (line, rotation) = match side {
         1 if perpendicular => (line, 90.0),
-        1 => (line + 1.0 - bias, 0.0),
+        1 => (line + below, 0.0),
         2 if perpendicular => (line, 0.0),
-        2 => (line + bias, 90.0),
+        2 => (line + above, 90.0),
         3 if perpendicular => (line, 90.0),
-        3 => (line + bias, 0.0),
+        3 => (line + above, 0.0),
         _ if perpendicular => (line, 0.0),
-        _ => (line + 1.0 - bias, 90.0),
+        _ => (line + below, 90.0),
     };
     let across = margin_line(device, side, line, outer);
     let anchor = if side % 2 == 1 {
@@ -5144,8 +4888,8 @@ fn push_symbol(
             // SAFETY: base graphics' state lives as long as its device.
             let least = unsafe {
                 [
-                    engine::from_device_width(0.5, Unit::Inches, device.dd).abs(),
-                    engine::from_device_height(0.5, Unit::Inches, device.dd).abs(),
+                    engine::from_device_width(0.5, engine::Unit::Inches, device.dd).abs(),
+                    engine::from_device_height(0.5, engine::Unit::Inches, device.dd).abs(),
                 ]
             };
             let (half_x, half_y) = if scaled > 0.0 {
@@ -5306,8 +5050,8 @@ unsafe fn do_plot_xy(call: &NativeCall<'_>) -> R<Sexp> {
                 }
             }
             'h' => {
-                let base = y_axis.inches(if pars.ylog {
-                    10f64.powf(pars.usr[2])
+                let base = y_axis.inches(if pars.geometry.log[1] {
+                    pars.geometry.usr[2]
                 } else {
                     0.0
                 });
@@ -5353,249 +5097,364 @@ unsafe fn do_plot_xy(call: &NativeCall<'_>) -> R<Sexp> {
     Ok(nil())
 }
 
-/// The labels of an axis: `at` formatted together as GNU R prints numbers, or the given labels
-/// as text.
-unsafe fn axis_labels(labels: Sexp, at: &[f64]) -> R<Option<Vec<Label>>> {
-    match labels.kind() {
-        SexpType::Logical | SexpType::Nil => {
-            if labels != nil() && values::as_logical_scalar(labels) == 0 {
-                return Ok(None);
-            }
-            let settings = interp::format::Settings::current();
-            let finite: Vec<f64> = at
-                .iter()
-                .copied()
-                .filter(|value| value.is_finite())
-                .collect();
-            let format = interp::format::format_real_common(&finite, settings);
-            Ok(Some(
-                at.iter()
-                    .map(|value| {
-                        Label::Lines(vec![Line::plain(
-                            interp::format::format_real_with(*value, format, "NA")
-                                .trim()
-                                .to_owned(),
-                        )])
-                    })
-                    .collect(),
-            ))
-        }
-        _ => Ok(Some(labels_of(labels)?)),
+/// The labels of an axis, or nothing when it has none: the tick positions `at` formatted
+/// together to seven digits, or the given labels as text, which need positions the caller
+/// chose.
+unsafe fn axis_labels(labels: Sexp, at: &[f64], chosen: bool) -> R<Option<Vec<Label>>> {
+    if labels.kind() == SexpType::Logical
+        && length(labels) > 0
+        && values::as_logical_scalar(labels) != 1
+    {
+        return Ok(None);
+    }
+    if labels.kind() == SexpType::Logical || length(labels) == 0 {
+        let settings = interp::format::Settings {
+            digits: 7,
+            ..interp::format::Settings::current()
+        };
+        let format = interp::format::format_real_common(at, settings);
+        let text = |value: &f64| {
+            interp::format::format_real_with(*value, format, "NA")
+                .trim()
+                .to_owned()
+        };
+        return Ok(Some(
+            at.iter()
+                .map(|value| Label::Lines(vec![Line::plain(text(value))]))
+                .collect(),
+        ));
+    }
+    if chosen {
+        return Err(error("'labels' is supplied and not 'at'"));
+    }
+    let labels = labels_of(labels)?;
+    if labels.len() != at.len() {
+        return Err(error(format!(
+            "'at' and 'labels' lengths differ, {} != {}",
+            at.len(),
+            labels.len()
+        )));
+    }
+    Ok(Some(labels))
+}
+/// `axis(side, at, labels, tick, line, pos, outer, font, lty, lwd, lwd.ticks, col, col.ticks,
+/// hadj, padj, gap.axis, ...)`: draws an axis and returns its tick positions in ascending
+/// order, or `NULL` when `xaxt` or `yaxt` suppresses it.
+unsafe fn do_axis(call: &NativeCall<'_>) -> R<Sexp> {
+    let side = values::as_integer_scalar(call.arg(0));
+    if !(1..=4).contains(&side) {
+        return Err(error(format!("invalid axis number {side}")));
+    }
+    if length(call.arg(13)) != 1 {
+        return Err(error("'hadj' must be of length one"));
+    }
+    if length(call.arg(14)) == 0 {
+        return Err(error("zero-length 'padj' specified"));
+    }
+    if length(call.arg(15)) != 1 {
+        return Err(error("'gap.axis' must be of length one"));
+    }
+    let given = match call.arg(1) {
+        at if at == nil() => None,
+        at => Some(reals_of(at)?),
+    };
+    let mut small = None;
+    let ticks = with_inline_pars(call, 16, |device| {
+        let axis = usize::from(side % 2 == 0);
+        let pars = &device.pars;
+        let at = given.clone().unwrap_or_else(|| {
+            let axp = [pars.xaxp, pars.yaxp][axis];
+            let usr = pars.geometry.usr;
+            let log = pars.geometry.log[axis];
+            small = small_log_axis(axp, log);
+            at_vector(axp, [usr[2 * axis], usr[2 * axis + 1]], pars.lab[axis], log)
+        });
+        draw_axis(call, device, side, at, given.is_none())
+    })?;
+    if let Some(message) = small {
+        interp::conditions::warning(message)?;
+    }
+    match ticks {
+        Some(ticks) => values::real_vector(&ticks),
+        None => Ok(nil()),
     }
 }
 
-/// Draws `axis(side, at, labels, tick, line, pos, outer, font, lty, lwd, lwd.ticks, col,
-/// col.ticks, hadj, padj, gap.axis, ...)` for ticks `at` in user coordinates.
-#[contraction::contract]
-unsafe fn draw_axis(call: &NativeCall<'_>, side: i32, at: &[f64]) -> R<bool> {
-    let labels = axis_labels(call.arg(2), at)?;
-    let tick = values::as_logical_scalar(call.arg(3)) != 0;
-    let line = values::as_real_scalar(call.arg(4));
-    let pos = values::as_real_scalar(call.arg(5));
-    let outer = values::as_logical_scalar(call.arg(6)) == 1;
-    let (font, lty, lwd, lwd_ticks, col, col_ticks) = (
-        call.arg(7),
-        call.arg(8),
-        call.arg(9),
-        call.arg(10),
-        call.arg(11),
-        call.arg(12),
+/// Draws the axis line, ticks and labels of an `axis` call for the tick positions `at` and
+/// returns them in ascending order, or nothing for an axis that is not drawn.
+unsafe fn draw_axis(
+    call: &NativeCall<'_>,
+    device: &mut Device,
+    side: i32,
+    at: Vec<f64>,
+    chosen: bool,
+) -> R<Option<Vec<f64>>> {
+    let pars = device.pars.clone();
+    let geometry = &pars.geometry;
+    let axis = usize::from(side % 2 == 0);
+    let across = 1 - axis;
+    let perpendicular = if axis == 0 {
+        pars.las == 2 || pars.las == 3
+    } else {
+        pars.las == 1 || pars.las == 2
+    };
+    let gap = values::as_real_scalar(call.arg(15));
+    let gap = if gap.is_nan() {
+        if perpendicular { 0.25 } else { 1.0 }
+    } else if gap.is_finite() {
+        gap
+    } else {
+        return Err(error("'gap.axis' must be NA or a finite number"));
+    };
+    let labels = axis_labels(call.arg(2), &at, chosen)?;
+    let mut sorted: Vec<(f64, usize)> = at
+        .into_iter()
+        .enumerate()
+        .map(|(index, tick)| (tick, index))
+        .collect();
+    rsort_with_index(&mut sorted);
+    let (ticks, order): (Vec<f64>, Vec<usize>) = sorted.into_iter().unzip();
+    let count = ticks
+        .iter()
+        .rposition(|tick| tick.is_finite())
+        .map_or(0, |last| last + 1);
+    if count == 0 && !ticks.is_empty() {
+        return Err(error("no locations are finite"));
+    }
+    if count == 0 || [pars.xaxt, pars.yaxt][axis] == 'n' {
+        return Ok(None);
+    }
+    let finite = &ticks[..count];
+    let [low, high] = axis_limits(&pars, axis);
+    let base = axis_base(call, geometry, side, pars.mgp[2]);
+    let clip = device_rect(device);
+    let place = |along: f64, across_position: f64| {
+        let mut point = [0.0; 2];
+        point[axis] = geometry.position(axis, along, Unit::Figure, Unit::Inches);
+        point[across] = geometry.position(across, across_position, Unit::Figure, Unit::Inches);
+        point
+    };
+    if values::as_logical_scalar(call.arg(3)) != 0 {
+        let line_colour = text_colour_at(call.arg(11), 0, pars.fg, pars.bg)?;
+        let ticks_colour = text_colour_at(call.arg(12), 0, line_colour, pars.bg)?;
+        let line_type = line_type_at(call.arg(8), 0, LTY_SOLID)?;
+        let line_width = real_at(call.arg(9), 0, 1.0);
+        let ticks_width = real_at(call.arg(10), 0, 1.0);
+        if line_width > 0.0 {
+            let ends = [finite[0], finite[count - 1]].map(|tick| {
+                let inside = numeric::rmath::fmin2(high, numeric::rmath::fmax2(low, tick));
+                place(
+                    geometry.position(axis, inside, Unit::User, Unit::Figure),
+                    base.position,
+                )
+            });
+            let stroke = stroke_with(&pars, line_colour, line_type, line_width);
+            push_line(device, clip, ends.to_vec(), stroke)?;
+        }
+        let tip = base.position + tick_offset(&pars, side);
+        if ticks_width > 0.0 {
+            for tick in finite {
+                if low <= *tick && *tick <= high {
+                    let along = geometry.position(axis, *tick, Unit::User, Unit::Figure);
+                    let points = vec![place(along, base.position), place(along, tip)];
+                    let stroke = stroke_with(&pars, ticks_colour, line_type, ticks_width);
+                    push_line(device, clip, points, stroke)?;
+                }
+            }
+        }
+    }
+    let Some(labels) = labels else {
+        return Ok(Some(ticks));
+    };
+    let cex = pars.cex * pars.cex_axis;
+    let font = match values::as_integer_scalar(call.arg(7)) {
+        NA_INTEGER => pars.font_axis,
+        font => font,
+    };
+    // How much of the axis a label takes up, in the figure's fractions.
+    let extent = |device: &Device, label: &Label| -> R<f64> {
+        let size = if perpendicular {
+            label_height(device, label, cex, font)?
+        } else {
+            label_width(device, label, cex, font)?
+        };
+        Ok(geometry.length(axis, size, Unit::Device, Unit::Figure))
+    };
+    let em = Label::Lines(vec![Line::plain("m".to_owned())]);
+    let gap = gap * extent(device, &em)?;
+    let hadj = match values::as_real_scalar(call.arg(13)) {
+        hadj if hadj.is_finite() => hadj,
+        _ if !perpendicular => 0.5,
+        _ if side <= 2 => 1.0,
+        _ => 0.0,
+    };
+    let padj = reals_of(call.arg(14))?;
+    let distance = geometry.length(
+        across,
+        pars.mgp[1] - base.line_offset,
+        Unit::Lines,
+        Unit::Figure,
     );
-    let hadj = values::as_real_scalar(call.arg(13));
-    let padj = values::as_real_scalar(call.arg(14));
-    let gap_axis = values::as_real_scalar(call.arg(15));
-    with_inline_pars(call, 16, |device| {
-        let pars = device.pars.clone();
-        let horizontal = side % 2 == 1;
-        // `xaxt = "n"` or `yaxt = "n"`, set globally or inline, suppresses the whole axis.
-        if (if horizontal { pars.xaxt } else { pars.yaxt }) == 'n' {
-            return Ok(false);
+    let line = if side <= 2 {
+        -base.position + distance + geometry.position(across, 0.0, Unit::Plot, Unit::Figure)
+    } else {
+        base.position + distance - geometry.position(across, 1.0, Unit::Plot, Unit::Figure)
+    };
+    let line = geometry.length(across, line, Unit::Figure, Unit::Lines);
+    // Labels go from left to right or upwards, and one that would come within the gap of the
+    // last one drawn is left out.
+    let mut last_end = -1.0;
+    let mut indices: Vec<usize> = (0..count).collect();
+    if geometry.usr[2 * axis] > geometry.usr[2 * axis + 1] {
+        indices.reverse();
+    }
+    for index in indices {
+        let tick = ticks[index];
+        if !(tick.is_finite() && low < tick && tick < high) {
+            continue;
         }
-        let [x_axis, y_axis] = user_axes(device);
-        let axis = if horizontal { x_axis } else { y_axis };
-        let usr = if horizontal {
-            [pars.usr[0], pars.usr[1]]
-        } else {
-            [pars.usr[2], pars.usr[3]]
-        };
-        let (low, high) = (usr[0].min(usr[1]), usr[0].max(usr[1]));
-        let fuzz = 1e-7 * (high - low).abs();
-        let logged = |value: f64| if axis.log { value.log10() } else { value };
-        let shown: Vec<(usize, f64)> = at
-            .iter()
-            .enumerate()
-            .filter(|(_, value)| {
-                let value = logged(**value);
-                value.is_finite() && value >= low - fuzz && value <= high + fuzz
-            })
-            .map(|(index, value)| (index, axis.inches(*value)))
-            .collect();
-        let clip = device_rect(device);
-        let line = if line.is_finite() { line } else { 0.0 };
-        // The axis line sits at `pos` in the other axis's user coordinates, or on margin line
-        // `line`; labels sit `mgp[2]` lines further out.
-        let (axis_across, label_line) = if pos.is_finite() {
-            let across = if horizontal {
-                y_axis.inches(pos)
-            } else {
-                x_axis.inches(pos)
-            };
-            let edge = margin_line(device, side, 0.0, outer);
-            let step = pars.mex * device.line_inches();
-            let offset = match side {
-                1 | 2 => (edge - across) / step,
-                _ => (across - edge) / step,
-            };
-            (across, offset + pars.mgp[1])
-        } else {
-            (
-                margin_line(device, side, line + pars.mgp[2], outer),
-                line + pars.mgp[1],
-            )
-        };
-        let axis_colour = text_colour_at(col, 0, pars.fg, pars.bg)?;
-        let ticks_colour = text_colour_at(col_ticks, 0, axis_colour, pars.bg)?;
-        let axis_lty = line_type_at(lty, 0, pars.lty)?;
-        let axis_lwd = real_at(lwd, 0, 1.0);
-        let ticks_lwd = real_at(lwd_ticks, 0, axis_lwd);
-        let point = |along: f64, across: f64| {
-            if horizontal {
-                [along, across]
-            } else {
-                [across, along]
-            }
-        };
-        if tick && let (Some(first), Some(last)) = (shown.first(), shown.last()) {
-            if axis_lwd > 0.0 {
-                push_line(
-                    device,
-                    clip,
-                    vec![point(first.1, axis_across), point(last.1, axis_across)],
-                    stroke_with(&pars, axis_colour, axis_lty, axis_lwd),
-                )?;
-            }
-            // Ticks point outwards for negative `tcl`. `tck`, when set, is a fraction of the
-            // plot region instead: above 0.5 of its extent across the axis (a grid), otherwise
-            // of its shorter side, so ticks stay short on a wide, flat panel.
-            let plot = region_rect(device, 17);
-            let length = if pars.tck.is_finite() {
-                let (width, height) = (plot.x1 - plot.x0, plot.y1 - plot.y0);
-                let extent = if pars.tck <= 0.5 {
-                    width.min(height)
-                } else if horizontal {
-                    height
-                } else {
-                    width
-                };
-                pars.tck * extent
-            } else {
-                pars.tcl * pars.mex * device.line_inches()
-            };
-            let inwards = match side {
-                1 | 2 => length,
-                _ => -length,
-            };
-            if ticks_lwd > 0.0 {
-                for (_, along) in &shown {
-                    push_line(
-                        device,
-                        clip,
-                        vec![
-                            point(*along, axis_across),
-                            point(*along, axis_across + inwards),
-                        ],
-                        stroke_with(&pars, ticks_colour, axis_lty, ticks_lwd),
-                    )?;
-                }
-            }
-        }
-        let Some(labels) = labels else {
-            return Ok(true);
-        };
-        let perpendicular = match side {
-            1 | 3 => pars.las == 2 || pars.las == 3,
-            _ => pars.las == 1 || pars.las == 2,
-        };
-        let hadj = if hadj.is_finite() {
-            hadj
-        } else if perpendicular {
-            if side <= 2 { 1.0 } else { 0.0 }
-        } else {
-            0.5
-        };
-        let padj = if padj.is_finite() {
-            padj
-        } else if perpendicular {
-            0.5
-        } else {
-            0.0
-        };
-        let label_cex = pars.cex_axis * pars.cex;
-        let label_font = values::as_integer_scalar(font);
-        let label_font = if label_font == NA_INTEGER || label_font < 1 {
-            pars.font_axis
-        } else {
-            label_font
-        };
-        // GNU R's `C_axis` draws labels in `col.axis`; `col` colours only the line and ticks.
-        let label_colour = pars.col_axis;
-        // A label that would come within `gap.axis` widths of "m" of the last one drawn is
-        // left out.
-        let gap = if gap_axis.is_finite() {
-            gap_axis
-        } else if perpendicular {
-            0.25
-        } else {
-            1.0
-        } * text_inches(device, "m", label_cex, label_font)?;
-        let mut last_end = f64::NEG_INFINITY;
-        let ascending = shown
-            .first()
-            .zip(shown.last())
-            .is_none_or(|(first, last)| first.1 <= last.1);
-        let mut ordered = shown.clone();
-        if !ascending {
-            ordered.reverse();
-        }
-        for (index, along) in ordered {
-            let Some(label) = labels.get(index % labels.len().max(1)) else {
-                continue;
-            };
-            if label.is_empty() {
+        let label = &labels[order[index]];
+        if let Label::Lines(lines) = label {
+            // A missing label has no lines.
+            if lines.is_empty() {
                 continue;
             }
-            let extent = match label {
-                Label::Lines(lines) if perpendicular => {
-                    1.2 * f64::from(pars.ps) * label_cex / 72.0 * lines.len() as f64
-                }
-                Label::Math(_) if perpendicular => {
-                    label_height_inches(device, label, label_cex, label_font)?
-                }
-                _ => label_inches(device, label, label_cex, label_font)?,
-            };
-            let start = along - extent * if perpendicular { 0.5 } else { hadj };
-            if start < last_end + gap {
+            let middle = geometry.position(axis, tick, Unit::User, Unit::Figure);
+            let extent = extent(device, label)?;
+            if middle - 0.5 * extent - last_end < gap {
                 continue;
             }
-            last_end = start + extent;
-            push_margin_text(
-                device,
-                clip,
-                side,
-                label_line,
-                outer,
-                along,
-                label,
-                pars.las,
-                hadj,
-                padj,
-                label_cex,
-                label_font,
-                label_colour,
-            )?;
+            last_end = middle + 0.5 * extent;
         }
-        Ok(true)
-    })
+        let padj = match padj[index % padj.len()] {
+            padj if padj.is_finite() => padj,
+            _ if perpendicular => 0.5,
+            _ => 0.0,
+        };
+        let along = geometry.position(axis, tick, Unit::User, Unit::Inches);
+        push_margin_text(
+            device,
+            clip,
+            side,
+            line,
+            false,
+            along,
+            label,
+            pars.las,
+            hadj,
+            padj,
+            cex,
+            font,
+            pars.col_axis,
+        )?;
+    }
+    Ok(Some(ticks))
+}
+
+/// Where an axis line runs, in the figure's fractions across it.
+struct AxisBase {
+    position: f64,
+    /// The margin line it stands on when neither `line` nor `pos` places it, from which
+    /// `mgp` counts its labels.
+    line_offset: f64,
+}
+
+/// The axis line of an `axis` call: at `pos` in the other axis' data coordinates, or `line`
+/// margin lines out from the plot region, or from the inner region with `outer`.
+fn axis_base(call: &NativeCall<'_>, geometry: &Geometry, side: i32, default_line: f64) -> AxisBase {
+    let across = usize::from(side % 2 == 1);
+    // SAFETY: the arguments belong to the call being evaluated.
+    let (line, pos, outer) = unsafe {
+        (
+            values::as_real_scalar(call.arg(4)),
+            values::as_real_scalar(call.arg(5)),
+            values::as_logical_scalar(call.arg(6)) == 1,
+        )
+    };
+    if pos.is_finite() {
+        return AxisBase {
+            position: geometry.position(across, pos, Unit::User, Unit::Figure),
+            line_offset: 0.0,
+        };
+    }
+    let (line, line_offset) = if line.is_finite() {
+        (line, 0.0)
+    } else {
+        (default_line, default_line)
+    };
+    let region = if outer { Unit::Inner } else { Unit::Plot };
+    let edge = |end| geometry.position(across, end, region, Unit::Figure);
+    let distance = geometry.length(across, line, Unit::Lines, Unit::Figure);
+    AxisBase {
+        position: if side <= 2 {
+            edge(0.0) - distance
+        } else {
+            edge(1.0) + distance
+        },
+        line_offset,
+    }
+}
+
+/// How far ticks reach from the axis line, in the figure's fractions: outwards for a negative
+/// `tcl`. `tck`, when set, is a fraction of the plot region instead: above 0.5 of its extent
+/// across the axis (a grid), otherwise of its shorter side, so ticks stay short on a wide,
+/// flat panel.
+fn tick_offset(pars: &Pars, side: i32) -> f64 {
+    let geometry = &pars.geometry;
+    let across = usize::from(side % 2 == 1);
+    let length = if !pars.tck.is_finite() {
+        geometry.length(across, pars.tcl, Unit::Lines, Unit::Figure)
+    } else if pars.tck > 0.5 {
+        geometry.length(across, pars.tck, Unit::Plot, Unit::Figure)
+    } else {
+        let [width, height] =
+            [0, 1].map(|axis| geometry.length(axis, pars.tck, Unit::Plot, Unit::Inches));
+        let shorter = if width.abs() < height.abs() {
+            width
+        } else {
+            height
+        };
+        geometry.length(across, shorter, Unit::Inches, Unit::Figure)
+    };
+    if side <= 2 { length } else { -length }
+}
+
+/// The data range in which an axis has ticks and labels, that of the region `xpd` clips to
+/// and a little more.
+#[contraction::contract]
+fn axis_limits(pars: &Pars, axis: usize) -> [f64; 2] {
+    let geometry = &pars.geometry;
+    let edges = |region| [0.0, 1.0].map(|end| geometry.position(axis, end, region, Unit::User));
+    let [first, last] = match pars.xpd {
+        0 => [geometry.usr[2 * axis], geometry.usr[2 * axis + 1]],
+        1 => edges(Unit::Figure),
+        _ => edges(Unit::Page),
+    };
+    let log = geometry.log[axis];
+    let [first, last] = if log {
+        [first.ln(), last.ln()]
+    } else {
+        [first, last]
+    };
+    let (low, high) = if first > last {
+        (last, first)
+    } else {
+        (first, last)
+    };
+    let epsilon = f64::from(f32::EPSILON);
+    let slack = match high - low {
+        0.0 => 0.5 * epsilon,
+        // The range overflows, but its share does not.
+        f64::INFINITY => high * epsilon - low * epsilon,
+        range => range * epsilon,
+    };
+    let (low, high) = (low - slack, high + slack);
+    if log {
+        let most = std::f64::consts::LN_2 * f64::from(f64::MAX_EXP);
+        [low.exp(), if high < most { high.exp() } else { f64::MAX }]
+    } else {
+        [low.max(-f64::MAX), high.min(f64::MAX)]
+    }
 }
 
 /// `box(which, lty, ...)`: the outline of the plot region, figure, inner region or device,
@@ -5609,9 +5468,9 @@ unsafe fn do_box(call: &NativeCall<'_>) -> R<Sexp> {
             .map_or(Ok(pars.fg), |value| colour_at(value, 0, pars.fg, pars.bg))?;
         let stroke = stroke_with(&pars, colour, line_type_at(lty, 0, pars.lty)?, pars.lwd);
         let region = match which {
-            1 => region_rect(device, 17),
-            2 => region_rect(device, 8),
-            3 => region_rect(device, 7),
+            1 => region_rect(device, Unit::Plot),
+            2 => region_rect(device, Unit::Figure),
+            3 => region_rect(device, Unit::Inner),
             4 => device_rect(device),
             _ => return Err(error("invalid 'which' argument")),
         };
@@ -5681,9 +5540,9 @@ unsafe fn do_title(call: &NativeCall<'_>) -> R<Sexp> {
         let clip = if outer || !matches!(pars.xpd, 0 | 1) {
             device_rect(device)
         } else {
-            region_rect(device, 8)
+            region_rect(device, Unit::Figure)
         };
-        let region = region_rect(device, if outer { 7 } else { 17 });
+        let region = region_rect(device, if outer { Unit::Inner } else { Unit::Plot });
         let along_x = lerp([region.x0, region.x1], pars.adj);
         let along_y = lerp([region.y0, region.y1], pars.adj);
         if let Some(label) = main {
@@ -5694,11 +5553,11 @@ unsafe fn do_title(call: &NativeCall<'_>) -> R<Sexp> {
                 (line, 0.0)
             } else {
                 let margin = if outer {
-                    device.outer_inches()[2]
+                    device.pars.geometry.omi[2]
                 } else {
-                    device.margin_inches()[2]
+                    device.pars.geometry.mai[2]
                 };
-                (margin / 2.0 / (device.pars.mex * device.line_inches()), 0.5)
+                (margin / 2.0 / device.line_inches(), 0.5)
             };
             match &label {
                 Label::Math(_) => {
@@ -5944,7 +5803,7 @@ unsafe fn do_mtext(call: &NativeCall<'_>) -> R<Sexp> {
             let along = if at.is_finite() {
                 along_side(device, side, at, outer)
             } else if outer {
-                let region = region_rect(device, 7);
+                let region = region_rect(device, Unit::Inner);
                 if side % 2 == 1 {
                     lerp([region.x0, region.x1], fraction)
                 } else {
@@ -5954,12 +5813,13 @@ unsafe fn do_mtext(call: &NativeCall<'_>) -> R<Sexp> {
                 // GNU R interpolates `usr` here, so the label follows the window user
                 // coordinates go through, not a plot region changed since `plot.window`.
                 let [x_axis, y_axis] = user_axes(device);
+                let usr = pars.geometry.limits();
                 let (axis, usr) = if side % 2 == 1 {
-                    (x_axis, [pars.usr[0], pars.usr[1]])
+                    (x_axis, [usr[0], usr[1]])
                 } else {
-                    (y_axis, [pars.usr[2], pars.usr[3]])
+                    (y_axis, [usr[2], usr[3]])
                 };
-                axis.origin + axis.scale * lerp(usr, fraction)
+                axis.unlogged_inches(lerp(usr, fraction))
             };
             let padj = real_at(arguments[5], index, f64::NAN);
             let padj = if padj.is_finite() {
@@ -6241,14 +6101,16 @@ unsafe fn do_abline(call: &NativeCall<'_>) -> R<Sexp> {
             index += 1;
             Ok(stroke)
         };
-        let x_inches = |value: f64| x_axis.origin + x_axis.scale * value;
-        let y_inches = |value: f64| y_axis.origin + y_axis.scale * value;
+        let usr = pars.geometry.limits();
+        let x_inches = |value: f64| x_axis.unlogged_inches(value);
+        let y_inches = |value: f64| y_axis.unlogged_inches(value);
         if let Some((intercept, slope)) = line {
             let stroke = next_stroke(&pars)?;
-            let [x0, x1] = [pars.usr[0], pars.usr[1]];
+            let [x0, x1] = [usr[0], usr[1]];
             // Without `untf`, the line is straight in the plot's (possibly logged)
             // coordinates; with it, straight in the data's, so drawn as a curve.
-            let points: Vec<[f64; 2]> = if !untf || (!pars.xlog && !pars.ylog) {
+            let points: Vec<[f64; 2]> = if !untf || (!pars.geometry.log[0] && !pars.geometry.log[1])
+            {
                 [x0, x1]
                     .iter()
                     .map(|&x| [x_inches(x), y_inches(intercept + slope * x)])
@@ -6257,13 +6119,17 @@ unsafe fn do_abline(call: &NativeCall<'_>) -> R<Sexp> {
                 (0..=100)
                     .map(|step| {
                         let plot_x = lerp([x0, x1], f64::from(step) / 100.0);
-                        let data_x = if pars.xlog {
+                        let data_x = if pars.geometry.log[0] {
                             10f64.powf(plot_x)
                         } else {
                             plot_x
                         };
                         let data_y = intercept + slope * data_x;
-                        let plot_y = if pars.ylog { data_y.log10() } else { data_y };
+                        let plot_y = if pars.geometry.log[1] {
+                            data_y.log10()
+                        } else {
+                            data_y
+                        };
                         [x_inches(plot_x), y_inches(plot_y)]
                     })
                     .filter(|point| point.iter().all(|value| value.is_finite()))
@@ -6275,7 +6141,7 @@ unsafe fn do_abline(call: &NativeCall<'_>) -> R<Sexp> {
             let stroke = next_stroke(&pars)?;
             let y = y_axis.inches(value);
             if y.is_finite() {
-                let points = vec![[x_inches(pars.usr[0]), y], [x_inches(pars.usr[1]), y]];
+                let points = vec![[x_inches(usr[0]), y], [x_inches(usr[1]), y]];
                 push_line(device, clip, points, stroke)?;
             }
         }
@@ -6283,7 +6149,7 @@ unsafe fn do_abline(call: &NativeCall<'_>) -> R<Sexp> {
             let stroke = next_stroke(&pars)?;
             let x = x_axis.inches(value);
             if x.is_finite() {
-                let points = vec![[x, y_inches(pars.usr[2])], [x, y_inches(pars.usr[3])]];
+                let points = vec![[x, y_inches(usr[2])], [x, y_inches(usr[3])]];
                 push_line(device, clip, points, stroke)?;
             }
         }
@@ -6616,7 +6482,7 @@ unsafe fn do_contour(call: &NativeCall<'_>) -> R<Sexp> {
         if !(1..=3).contains(&method) {
             return Err(error("invalid 'method' value"));
         }
-        let usr = pars.usr;
+        let usr = pars.geometry.limits();
         let mut placed: Vec<LabelBox> = Vec::new();
         for (index, level) in levels.iter().enumerate() {
             let colour = colour_at(col, index, pars.col, pars.bg)?;
@@ -6946,7 +6812,7 @@ unsafe fn do_symbols(call: &NativeCall<'_>) -> R<Sexp> {
         let scale_to = values::as_real_scalar(inches);
         let size_inches = |value: f64| {
             if inches.kind() == SexpType::Logical && values::as_logical_scalar(inches) == 0 {
-                value * x_axis.scale.abs()
+                value * x_axis.scale().abs()
             } else {
                 let target = if scale_to.is_finite() && scale_to > 0.0 {
                     scale_to
