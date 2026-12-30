@@ -96,6 +96,7 @@ pub struct Minimizer {
 }
 
 impl Minimizer {
+    #[contraction::contract(fortran)]
     pub fn new(
         settings: &Settings,
         derivatives: Derivatives,
@@ -338,6 +339,7 @@ impl Minimizer {
 
     /// `DRMNG`, `DRMNGB`, `DRMNH` and `DRMNHB`, which share their structure. Labels carry
     /// `DRMNG`'s statement numbers; the bounded and Hessian drivers differ inside them.
+    #[contraction::contract(fortran)]
     fn drmng(&mut self) {
         let n = self.n;
         let hessian = self.derivatives == Derivatives::Hessian;
@@ -599,6 +601,7 @@ impl Minimizer {
     /// What the drivers do with a new gradient before the convergence checks: `DRMNG`'s
     /// statement 70, `DRMNGB`'s 90 (which updates the active set), `DRMNH`'s 50 and
     /// `DRMNHB`'s 70 (which scale the Hessian).
+    #[contraction::contract(fortran)]
     fn take_gradient(&mut self) {
         let n = self.n;
         match (self.bounded, self.derivatives == Derivatives::Hessian) {
@@ -685,6 +688,7 @@ impl Minimizer {
 
     /// The start of an iteration (`DRMNG`'s statement 100): save the point and set the
     /// trust radius from the last step.
+    #[contraction::contract(fortran)]
     fn start_iteration(&mut self, k: i32) {
         let n = self.n;
         self.iv.niter = k + 1;
@@ -820,6 +824,7 @@ impl Minimizer {
 
     /// `DRMNG`'s statement 280: before asking for the gradient after an accepted step, the
     /// model's prediction of the new gradient for the test that may grow the radius.
+    #[contraction::contract(fortran)]
     fn prepare_secant_test(&mut self) {
         let n = self.n;
         let hessian = self.derivatives == Derivatives::Hessian;
@@ -874,6 +879,7 @@ impl Minimizer {
 
     /// `DRMNG`'s statement 300, after the gradient at an accepted point: the test that may
     /// grow the radius, then for the secant drivers the BFGS update of `L`.
+    #[contraction::contract(fortran)]
     fn update_model(&mut self) {
         let n = self.n;
         let hessian = self.derivatives == Derivatives::Hessian;
@@ -1044,6 +1050,7 @@ enum Label {
 
 /// `DA7SST`: assess the trial step, decide whether to accept it, how to change the trust
 /// radius, and whether the run has converged; the outcome is `IV(IRC)`.
+#[contraction::contract(fortran)]
 fn da7sst(iv: &mut Counters, v: &mut Scalars) {
     #[derive(Clone, Copy)]
     enum At {
@@ -1396,6 +1403,7 @@ fn da7sst(iv: &mut Counters, v: &mut Scalars) {
 
 /// `DD7DOG`: the double-dogleg step, a combination of the steepest-descent and Newton
 /// steps of length at most the trust radius.
+#[contraction::contract(fortran)]
 fn dd7dog(dig: &[f64], n: usize, nwtstp: &[f64], step: &mut [f64], v: &mut Scalars) {
     let nwtnrm = v.dst0;
     let mut rlambd = 1.0;
@@ -1418,7 +1426,7 @@ fn dd7dog(dig: &[f64], n: usize, nwtstp: &[f64], step: &mut [f64], v: &mut Scala
         return;
     }
     v.dstnrm = v.radius;
-    let cfact = square(gnorm / v.gthg);
+    let cfact = (gnorm / v.gthg).powi(2);
     let cnorm = gnorm * cfact;
     let relax = 1.0 - v.bias * (1.0 - gnorm * cnorm / ghinvg);
     if rlambd >= relax {
@@ -1437,27 +1445,27 @@ fn dd7dog(dig: &[f64], n: usize, nwtstp: &[f64], step: &mut [f64], v: &mut Scala
         v.grdfac = t;
         v.stppar = 1.0 + cnorm / v.radius;
         v.gtstep = -v.radius * gnorm;
-        v.preduc = v.radius * (gnorm - 0.5 * v.radius * square(v.gthg / gnorm));
+        v.preduc = v.radius * (gnorm - 0.5 * v.radius * (v.gthg / gnorm).powi(2));
         for i in 0..n {
             step[i] = t * dig[i];
         }
         return;
     }
     let ctrnwt = cfact * relax * ghinvg / gnorm;
-    let mut t1 = ctrnwt - gnorm * square(cfact);
-    let mut t2 = v.radius * (v.radius / gnorm) - gnorm * square(cfact);
+    let mut t1 = ctrnwt - gnorm * cfact.powi(2);
+    let mut t2 = v.radius * (v.radius / gnorm) - gnorm * cfact.powi(2);
     let mut t = relax * nwtnrm;
     let femnsq = (t / gnorm) * t - ctrnwt - t1;
-    t = t2 / (t1 + (square(t1) + femnsq * t2).sqrt());
+    t = t2 / (t1 + (t1.powi(2) + femnsq * t2).sqrt());
     t1 = (t - 1.0) * cfact;
     v.grdfac = t1;
     t2 = -t * relax;
     v.nwtfac = t2;
     v.stppar = 2.0 - t;
-    v.gtstep = t1 * square(gnorm) + t2 * ghinvg;
+    v.gtstep = t1 * gnorm.powi(2) + t2 * ghinvg;
     v.preduc = -t1 * gnorm * ((t2 + 1.0) * gnorm)
         - t2 * (1.0 + 0.5 * t2) * ghinvg
-        - 0.5 * square(v.gthg * t1);
+        - 0.5 * (v.gthg * t1).powi(2);
     for i in 0..n {
         step[i] = t1 * dig[i] + t2 * nwtstp[i];
     }
@@ -1465,6 +1473,7 @@ fn dd7dog(dig: &[f64], n: usize, nwtstp: &[f64], step: &mut [f64], v: &mut Scala
 
 /// `DD7DGB`: the double-dogleg step under bounds, which restarts the dogleg in the
 /// remaining free variables each time the step reaches a bound.
+#[contraction::contract(fortran)]
 #[allow(clippy::too_many_arguments)]
 fn dd7dgb(
     lower: &[f64],
@@ -1577,7 +1586,7 @@ fn dd7dgb(
             pred = pred
                 - t1 * gnorm * ((t2 + 1.0) * gnorm)
                 - t2 * (1.0 + 0.5 * t2) * ghinvg
-                - 0.5 * square(v.gthg * t1);
+                - 0.5 * (v.gthg * t1).powi(2);
             if k == 0 {
                 break;
             }
@@ -1637,6 +1646,7 @@ fn dd7dgb(
 
 /// `DG7QTS`: the More-Hebden step, which solves `(H + alpha D^2) s = -g` for the `alpha`
 /// that puts the step on the trust region's boundary.
+#[contraction::contract(fortran)]
 #[allow(clippy::too_many_arguments)]
 fn dg7qts(
     d: &[f64],
@@ -1687,7 +1697,7 @@ fn dg7qts(
     let q = q0 + 1;
     let x = q + p;
     let rad = v.radius;
-    let radsq = square(rad);
+    let radsq = rad.powi(2);
     let phimax = v.phmxfc * rad;
     let phimin = v.phmnfc * rad;
     let mut psifac = big;
@@ -2064,11 +2074,11 @@ fn dg7qts(
                     root = -root;
                 }
                 si = t1 / (sw + root);
-                if square(t2 * si) <= eps * (square(dst) + alphak * radsq) {
+                if (t2 * si).powi(2) <= eps * (dst.powi(2) + alphak * radsq) {
                     At::L380
                 } else {
                     if v.dst0 <= 0.0 {
-                        v.dst0 = dmin1(v.dst0, square(t2) - alphak);
+                        v.dst0 = dmin1(v.dst0, t2.powi(2) - alphak);
                     }
                     lk = dmax1(lk, -v.dst0);
                     At::L370
@@ -2209,6 +2219,7 @@ fn dg7qsb(
 
 /// `DS7BQN`: follow the step from `DG7QTS` to the first bound it crosses, fix that
 /// variable, and continue along the projected step. Returns how many variables it moved.
+#[contraction::contract(fortran)]
 #[allow(clippy::too_many_arguments)]
 fn ds7bqn(
     lower: &[f64],
@@ -2359,6 +2370,7 @@ fn ds7bqn(
 
 /// `DS7GRD`: Stewart's finite-difference gradient, one component per call. `irc` is 0 on
 /// the first call; a nonzero return asks for the objective at `x`, and 0 means `g` is done.
+#[contraction::contract(fortran)]
 #[allow(clippy::too_many_arguments)]
 fn ds7grd(
     alpha: &[f64],
@@ -2428,7 +2440,7 @@ fn ds7grd(
         let afxeta = afx * eta;
         let aai = alphai.abs();
         let mut hh;
-        if square(gi) <= afxeta * aai {
+        if gi.powi(2) <= afxeta * aai {
             hh = 2.0 * (afxeta * agi).powf(1.0 / 3.0) * aai.powf(-2.0 / 3.0);
             hh = hh * (1.0 - 2.0 * agi / (3.0 * aai * hh + 4.0 * agi));
         } else {
@@ -2445,7 +2457,7 @@ fn ds7grd(
             }
         } else {
             let discon = 2000.0 * afxeta;
-            hh = discon / (agi + (square(gi) + aai * discon).sqrt());
+            hh = discon / (agi + (gi.powi(2) + aai * discon).sqrt());
             hh = dmax1(hh, hmin * axibar);
             if hh >= 0.02 * axibar {
                 hh = axibar * h0.powf(2.0 / 3.0);
@@ -2461,6 +2473,7 @@ fn ds7grd(
 
 /// `DS3GRD`: `DS7GRD` under bounds, which keeps every difference inside the box and
 /// switches to a one-sided three-point formula next to a bound.
+#[contraction::contract(fortran)]
 #[allow(clippy::too_many_arguments)]
 fn ds3grd(
     alpha: &[f64],
@@ -2570,7 +2583,7 @@ fn ds3grd(
                 } else {
                     let afxeta = afx * eta;
                     let aai = alphai.abs();
-                    if square(gi) <= afxeta * aai {
+                    if gi.powi(2) <= afxeta * aai {
                         h = 2.0 * (afxeta * agi).powf(1.0 / 3.0) * aai.powf(-2.0 / 3.0);
                         h = h * (1.0 - 2.0 * agi / (3.0 * aai * h + 4.0 * agi));
                     } else {
@@ -2588,7 +2601,7 @@ fn ds3grd(
                         At::L150
                     } else {
                         let discon = 2000.0 * afxeta;
-                        h = discon / (agi + (square(gi) + aai * discon).sqrt());
+                        h = discon / (agi + (gi.powi(2) + aai * discon).sqrt());
                         h = dmax1(h, hmin * axibar);
                         if h >= 0.02 * axibar {
                             h = axibar * h0.powf(2.0 / 3.0);
@@ -2654,6 +2667,7 @@ fn ds3grd(
 
 /// `DW7ZBF`: the vectors `w` and `z` of the BFGS update `L+ = L (I + z w')` for the step
 /// `s` and gradient change `y`, damped (Powell's modification) when `y's` is small.
+#[contraction::contract(fortran)]
 fn dw7zbf(l: &[f64], n: usize, s: &[f64], w: &mut [f64], y: &[f64], z: &mut [f64]) {
     const EPS: f64 = 0.1;
     w[..n].copy_from_slice(&s[..n]);
@@ -2679,6 +2693,7 @@ fn dw7zbf(l: &[f64], n: usize, s: &[f64], w: &mut [f64], y: &[f64], z: &mut [f64
 
 /// `DL7UPD`: the Cholesky factor of `L (I + z w') (I + w z') L'`, computed in place in `l`;
 /// `beta`, `gamma` and `lambda` are scratch, and `w` and `z` are overwritten.
+#[contraction::contract(fortran)]
 fn dl7upd(
     beta: &mut [f64],
     gamma: &mut [f64],
@@ -2695,7 +2710,7 @@ fn dl7upd(
         let mut s = 0.0;
         for i in 1..=nm1 {
             let j = n - i;
-            s = s + square(w[j]);
+            s = s + w[j].powi(2);
             lambda[j - 1] = s;
         }
         for j in 1..=nm1 {
@@ -2703,7 +2718,7 @@ fn dl7upd(
             let a = nu * z[j - 1] - eta * wj;
             let theta = 1.0 + a * wj;
             let s = a * lambda[j - 1];
-            let mut lj = (square(theta) + a * s).sqrt();
+            let mut lj = (theta.powi(2) + a * s).sqrt();
             if theta > 0.0 {
                 lj = -lj;
             }
@@ -2712,7 +2727,7 @@ fn dl7upd(
             gamma[j - 1] = b * nu / lj;
             beta[j - 1] = (a - b * eta) / lj;
             nu = -nu / lj;
-            eta = -(eta + square(a) / (theta - lj)) / lj;
+            eta = -(eta + a.powi(2) / (theta - lj)) / lj;
         }
     }
     lambda[n - 1] = 1.0 + (nu * z[n - 1] - eta * w[n - 1]) * w[n - 1];
@@ -2746,6 +2761,7 @@ fn dl7upd(
 /// `DQ7RSH`: move column `k` of the upper triangle `R` (here `L'`, so `l` packed by rows)
 /// to position `p`, shifting columns `k+1..p` left, and restore triangularity with
 /// Householder-style plane rotations; `w` is scratch.
+#[contraction::contract(fortran)]
 fn dq7rsh(k: usize, p: usize, r: &mut [f64], w: &mut [f64]) {
     if k >= p {
         return;
@@ -2796,6 +2812,7 @@ fn dq7rsh(k: usize, p: usize, r: &mut [f64], w: &mut [f64]) {
 
 /// `DH2RFG`: the 2x2 Householder reflection that zeroes `b`; returns the new `a` and the
 /// reflection's `x`, `y` and `z`.
+#[contraction::contract(fortran)]
 fn dh2rfg(a: f64, b: f64) -> (f64, f64, f64, f64) {
     if b == 0.0 {
         return (a, 0.0, 0.0, 0.0);
@@ -2803,7 +2820,7 @@ fn dh2rfg(a: f64, b: f64) -> (f64, f64, f64, f64) {
     let t = a.abs() + b.abs();
     let mut a1 = a / t;
     let b1 = b / t;
-    let mut c = (square(a1) + square(b1)).sqrt();
+    let mut c = (a1.powi(2) + b1.powi(2)).sqrt();
     if a1 > 0.0 {
         c = -c;
     }
@@ -2817,6 +2834,7 @@ fn dh2rfg(a: f64, b: f64) -> (f64, f64, f64, f64) {
 /// `DL7SRT`: the Cholesky factor `l` of the packed symmetric `a`. Returns 0 on success, or
 /// the 1-based row where `a` stopped being positive definite (whose diagonal then holds the
 /// nonpositive pivot).
+#[contraction::contract(fortran)]
 fn dl7srt(n: usize, l: &mut [f64], a: &[f64]) -> usize {
     let mut i0 = 0;
     for i in 1..=n {
@@ -2846,6 +2864,7 @@ fn dl7srt(n: usize, l: &mut [f64], a: &[f64]) -> usize {
 
 /// `DL7SVN`: an estimate of the smallest singular value of `L`, with `x` and `y` scratch;
 /// `y` ends as the approximate left singular vector.
+#[contraction::contract(fortran)]
 fn dl7svn(p: usize, l: &[f64], x: &mut [f64], y: &mut [f64]) -> f64 {
     const R9973: f64 = 9973.0;
     let mut ix: i64 = 2;
@@ -2914,6 +2933,7 @@ fn dl7svn(p: usize, l: &[f64], x: &mut [f64], y: &mut [f64]) -> f64 {
 }
 
 /// `DS7LVM`: `y = S x` for the packed symmetric `S`.
+#[contraction::contract(fortran)]
 fn ds7lvm(p: usize, y: &mut [f64], s: &[f64], x: &[f64]) {
     let mut j = 1;
     for i in 1..=p {
@@ -2937,6 +2957,7 @@ fn ds7lvm(p: usize, y: &mut [f64], s: &[f64], x: &[f64]) {
 /// `DS7IPR`: permute the rows and columns of the packed symmetric `h`, so that the new
 /// `h(i, j)` is the old `h(ip(i), ip(j))`. PORT swaps in place; this gathers from a copy,
 /// which moves the same values.
+#[contraction::contract(fortran)]
 fn ds7ipr(p: usize, ip: &[i32], h: &mut [f64]) {
     let old = h[..p * (p + 1) / 2].to_vec();
     let packed = |row: usize, column: usize| {
@@ -2957,6 +2978,7 @@ fn ds7ipr(p: usize, ip: &[i32], h: &mut [f64]) {
 
 /// `DL7IVM`: `x = L^-1 x`, with `x` holding the right-hand side on entry. Leading zeros of
 /// the right-hand side become positive zeros, as when PORT writes into a separate vector.
+#[contraction::contract(fortran)]
 fn dl7ivm(n: usize, x: &mut [f64], l: &[f64]) {
     let Some(k) = x[..n].iter().position(|value| *value != 0.0) else {
         x[..n].fill(0.0);
@@ -2973,6 +2995,7 @@ fn dl7ivm(n: usize, x: &mut [f64], l: &[f64]) {
 }
 
 /// `DL7ITV`: `x = L'^-1 x`, in place.
+#[contraction::contract(fortran)]
 fn dl7itv(n: usize, x: &mut [f64], l: &[f64]) {
     let mut i0 = n * (n + 1) / 2;
     for ii in 1..=n {
@@ -2993,6 +3016,7 @@ fn dl7itv(n: usize, x: &mut [f64], l: &[f64]) {
 }
 
 /// `DL7TVM`: `x = L' x`, in place.
+#[contraction::contract(fortran)]
 fn dl7tvm(n: usize, x: &mut [f64], l: &[f64]) {
     let mut i0 = 0;
     for i in 1..=n {
@@ -3006,6 +3030,7 @@ fn dl7tvm(n: usize, x: &mut [f64], l: &[f64]) {
 }
 
 /// `DL7VML`: `x = L x`, in place.
+#[contraction::contract(fortran)]
 fn dl7vml(n: usize, x: &mut [f64], l: &[f64]) {
     let mut i0 = n * (n + 1) / 2;
     for ii in 1..=n {
@@ -3021,6 +3046,7 @@ fn dl7vml(n: usize, x: &mut [f64], l: &[f64]) {
 
 /// `DD7TPR`: the inner product, skipping terms too small to matter so that it cannot
 /// underflow.
+#[contraction::contract(fortran)]
 fn dd7tpr(x: &[f64], y: &[f64]) -> f64 {
     let sqteta = sqteta();
     let mut sum = 0.0;
@@ -3035,7 +3061,7 @@ fn dd7tpr(x: &[f64], y: &[f64]) -> f64 {
                 continue;
             }
         }
-        sum = sum + x * y;
+        sum = sum + *x * *y;
     }
     sum
 }
@@ -3044,6 +3070,7 @@ fn dd7tpr(x: &[f64], y: &[f64]) -> f64 {
 /// show to the last bit, so this is reference LAPACK 3.12's `dnrm2`: Blue's algorithm, which
 /// sums the squares of mid-range values directly and scales only values near overflow or
 /// underflow.
+#[contraction::contract(fortran)]
 fn dv2nrm(x: &[f64]) -> f64 {
     let tsml = 2f64.powi(-511);
     let tbig = 2f64.powi(486);
@@ -3054,11 +3081,11 @@ fn dv2nrm(x: &[f64]) -> f64 {
     for value in x {
         let ax = value.abs();
         if ax > tbig {
-            abig = abig + square(ax * sbig);
+            abig = abig + (ax * sbig).powi(2);
             notbig = false;
         } else if ax < tsml {
             if notbig {
-                asml = asml + square(ax * ssml);
+                asml = asml + (ax * ssml).powi(2);
             }
         } else {
             amed = amed + ax * ax;
@@ -3078,7 +3105,7 @@ fn dv2nrm(x: &[f64]) -> f64 {
             } else {
                 (asml, amed)
             };
-            (1.0, ymax * ymax * (1.0 + square(ymin / ymax)))
+            (1.0, ymax * ymax * (1.0 + (ymin / ymax).powi(2)))
         } else {
             (1.0 / ssml, asml)
         }
@@ -3089,6 +3116,7 @@ fn dv2nrm(x: &[f64]) -> f64 {
 }
 
 /// `DRLDST`: the relative distance between `x` and `x0` in the scaled norm.
+#[contraction::contract(fortran)]
 fn drldst(d: &[f64], x: &[f64], x0: &[f64]) -> f64 {
     let mut emax = 0.0;
     let mut xmax = 0.0;
@@ -3106,6 +3134,7 @@ fn drldst(d: &[f64], x: &[f64], x0: &[f64]) -> f64 {
 }
 
 /// `DV2AXY`: `w = a x + y`.
+#[contraction::contract(fortran)]
 fn dv2axy(w: &mut [f64], a: f64, x: &[f64], y: &[f64]) {
     for i in 0..w.len() {
         w[i] = a * x[i] + y[i];
@@ -3163,9 +3192,4 @@ fn dmax1(a: f64, b: f64) -> f64 {
 /// Fortran's `DMIN1` for two arguments.
 fn dmin1(a: f64, b: f64) -> f64 {
     if b < a { b } else { a }
-}
-
-/// Fortran's `X**2`, which compiles to one multiplication.
-fn square(x: f64) -> f64 {
-    x * x
 }

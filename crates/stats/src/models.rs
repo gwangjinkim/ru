@@ -21,6 +21,7 @@ use {
 };
 
 /// `termsform(x, specials, data, keep.order, allowDotAsName)`: the `terms` object of a formula.
+#[contraction::contract]
 pub unsafe fn termsform(call: &NativeCall<'_>) -> R<Sexp> {
     let formula = call.arg(0);
     let specials = call.arg(1);
@@ -342,6 +343,7 @@ pub unsafe fn modelframe(call: &NativeCall<'_>) -> R<Sexp> {
 }
 
 /// `modelmatrix(terms, frame)`: the design matrix of a model frame.
+#[contraction::contract]
 pub unsafe fn modelmatrix(call: &NativeCall<'_>) -> R<Sexp> {
     let terms = call.arg(0);
     let frame = call.arg(1);
@@ -587,6 +589,7 @@ pub unsafe fn modelmatrix(call: &NativeCall<'_>) -> R<Sexp> {
 
 /// `influence(qr, e, tol)`: the hat values of a QR fit and the residual standard deviations
 /// with each case left out in turn.
+#[contraction::contract]
 pub unsafe fn influence(call: &NativeCall<'_>) -> R<Sexp> {
     let fit = call.arg(0);
     if fit.kind() != SexpType::List {
@@ -639,7 +642,7 @@ pub unsafe fn influence(call: &NativeCall<'_>) -> R<Sexp> {
         let rotated = values::reals(rotated);
         for column in 0..rank {
             for (total, value) in hat.iter_mut().zip(&rotated[column * n..(column + 1) * n]) {
-                *total += value * value;
+                *total += *value * *value;
             }
         }
     }
@@ -653,7 +656,7 @@ pub unsafe fn influence(call: &NativeCall<'_>) -> R<Sexp> {
     let mut sigma = vec![0.0; n * outcomes];
     for outcome in 0..outcomes {
         let column = &errors[outcome * n..(outcome + 1) * n];
-        let total: f64 = column.iter().map(|value| value * value).sum();
+        let total: f64 = column.iter().map(|&value| value * value).sum();
         for row in 0..n {
             let left_out = if hat[row] < 1.0 {
                 total - column[row] * column[row] / (1.0 - hat[row])
@@ -693,6 +696,7 @@ enum Source {
 }
 
 /// Writes column `column` of `source` into `slot`, or multiplies it in unless `first`.
+#[contraction::contract]
 fn write_part(slot: &mut [f64], source: &Source, column: usize, first: bool) {
     let rows = slot.len();
     match source {
@@ -1268,6 +1272,7 @@ unsafe fn copy_most_attributes_no_ts(from: Sexp, to: Sexp) -> R<()> {
 /// `numeric_deriv(expr, theta, rho, dir, eps, central)`: the value of the model `expr` in
 /// `rho`, with the forward (or central) difference gradient with respect to the parameters
 /// named in `theta` as its `gradient` attribute.
+#[contraction::contract]
 pub unsafe fn numeric_deriv(call: &NativeCall<'_>) -> R<Sexp> {
     let expression = call.arg(0);
     let theta = call.arg(1);
@@ -1370,6 +1375,7 @@ impl interp::unwind::Rooted for ValueVector {}
 
 /// `nls_iter(m, control, trace)`: Gauss-Newton iterations of an `nlsModel`, halving the step
 /// until the deviance does not increase.
+#[contraction::contract]
 pub unsafe fn nls_iter(call: &NativeCall<'_>) -> R<Sexp> {
     let model = call.arg(0);
     let control = call.arg(1);
@@ -1466,7 +1472,7 @@ pub unsafe fn nls_iter(call: &NativeCall<'_>) -> R<Sexp> {
             let trial: Vec<f64> = parameters
                 .iter()
                 .zip(&step)
-                .map(|(value, change)| value + factor * change)
+                .map(|(value, change)| *value + factor * *change)
                 .collect();
             let singular = interp::scope(|| {
                 let argument = values::real_vector(&trial)?;

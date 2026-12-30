@@ -281,7 +281,7 @@ mod avx2 {
     fn exp(x: __m256d) -> (__m256d, i32) {
         let magnitude = _mm256_andnot_pd(_mm256_set1_pd(-0.0), x);
         let fast = _mm256_and_pd(
-            _mm256_cmp_pd::<_CMP_GE_OQ>(magnitude, _mm256_set1_pd(f64::from_bits(0x3c9 << 52))),
+            _mm256_cmp_pd::<_CMP_GE_OQ>(magnitude, constant(EXP_SMALLEST)),
             _mm256_cmp_pd::<_CMP_LT_OQ>(magnitude, _mm256_set1_pd(512.0)),
         );
         let shift = constant(EXP_SHIFT);
@@ -401,6 +401,8 @@ mod avx2 {
     // The constants of glibc's `__exp_data` and `__log_data`, as bit patterns.
 
     const EXP_INV_LN2_N: u64 = 0x4067_1547_652b_82fe;
+    /// 2^-25. GNU R 4.6 has its own answers a little below, which the caller's function gives.
+    const EXP_SMALLEST: u64 = 0x3e60_0000_0000_0000;
     const EXP_SHIFT: u64 = 0x4338_0000_0000_0000;
     const EXP_NEG_LN2_HI_N: u64 = 0xbf76_2e42_fefa_0000;
     const EXP_NEG_LN2_LO_N: u64 = 0xbd0c_f79a_bc9e_3b3a;

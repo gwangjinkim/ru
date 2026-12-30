@@ -318,6 +318,7 @@ pub(crate) unsafe fn matrix_shape(x: Sexp) -> (usize, usize) {
 
 /// `Cdqrls(x, y, tol, check)`: the least squares fit behind `lm.fit` and `glm.fit`, through a
 /// Householder QR decomposition with limited column pivoting.
+#[contraction::contract]
 unsafe fn cdqrls(call: &NativeCall<'_>) -> R<Sexp> {
     let x = call.arg(0);
     let y = call.arg(1);
@@ -471,6 +472,7 @@ unsafe fn logit_linkinv(call: &NativeCall<'_>) -> R<Sexp> {
     })
 }
 
+#[contraction::contract]
 unsafe fn logit_mu_eta(call: &NativeCall<'_>) -> R<Sexp> {
     let eta = linear_predictor(call)?;
     map_reals(eta, |value| {
@@ -483,6 +485,7 @@ unsafe fn logit_mu_eta(call: &NativeCall<'_>) -> R<Sexp> {
     })
 }
 
+#[contraction::contract]
 unsafe fn binomial_dev_resids(call: &NativeCall<'_>) -> R<Sexp> {
     let y = as_reals(call.arg(0))?;
     let mu = as_reals(call.arg(1))?;
@@ -531,6 +534,7 @@ unsafe fn cor(call: &NativeCall<'_>) -> R<Sexp> {
 /// `cov(x, y, na.method, kendall)` and `cor(...)`: Pearson (or Kendall) covariances or
 /// correlations between the columns of `x`, or of `x` and `y`. Means are refined by a second
 /// pass and sums are accumulated in extended precision, as GNU R does.
+#[contraction::contract]
 unsafe fn correlation(call: &NativeCall<'_>, correlate: bool) -> R<Sexp> {
     let x_argument = call.arg(0);
     let y_argument = call.arg(1);
@@ -762,6 +766,7 @@ unsafe fn correlation(call: &NativeCall<'_>, correlate: bool) -> R<Sexp> {
 }
 
 /// The `count` columns of a column-major matrix with `rows` rows.
+#[contraction::contract]
 fn matrix_columns(data: &[f64], rows: usize, count: usize) -> Vec<&[f64]> {
     (0..count)
         .map(|index| &data[index * rows..(index + 1) * rows])
@@ -779,6 +784,7 @@ unsafe fn column_names(x: Sexp) -> Sexp {
 
 /// The covariance of two columns over the used rows, or Kendall's sum of concordance signs.
 /// `means` holds each column's mean when the caller already has it, which needs every row used.
+#[contraction::contract]
 fn complete_covariance(
     x: &[f64],
     y: &[f64],
@@ -842,6 +848,7 @@ type CovarianceColumns<'a> = (&'a [f64], &'a [f64], &'a [bool]);
 /// only one triangle is computed. Four pairs share each pass over the rows, which keeps four
 /// independent long double sums in flight; each sum adds its products in row order, as GNU R
 /// does, so the result is the same to the last bit.
+#[contraction::contract]
 fn complete_covariances(
     x: CovarianceColumns<'_>,
     y: Option<CovarianceColumns<'_>>,
@@ -946,6 +953,7 @@ fn double_means(
 }
 
 /// Column `index` of `data`, which holds columns of `rows` values one after another.
+#[contraction::contract]
 fn column(data: &[f64], index: usize, rows: usize) -> &[f64] {
     &data[index * rows..(index + 1) * rows]
 }
@@ -959,6 +967,7 @@ fn used_values(data: &[f64], used: &[bool]) -> Vec<f64> {
 }
 
 /// One entry of a pairwise-complete `cov` or `cor`.
+#[contraction::contract]
 fn pair_statistic(
     x: &[f64],
     y: &[f64],
@@ -1022,6 +1031,7 @@ fn pair_statistic(
 
 /// `Cdist(x, method, attrs, p)`: the lower triangle of the distance matrix between the rows of
 /// `x`, by columns. Missing coordinates are skipped and the sum scaled up for them.
+#[contraction::contract]
 unsafe fn cdist(call: &NativeCall<'_>) -> R<Sexp> {
     let x_argument = call.arg(0);
     let method = values::as_integer_scalar(call.arg(1));
@@ -1109,12 +1119,17 @@ unsafe fn cdist(call: &NativeCall<'_>) -> R<Sexp> {
                         continue;
                     }
                 }
-                _ => (a - b).abs().powf(power),
+                _ => arith::power((a - b).abs(), power),
             };
             if term.is_nan() {
                 continue;
             }
-            total += term;
+            if method == 1 {
+                // The product itself, which the C compiler may fuse with the sum.
+                total += (a - b) * (a - b);
+            } else {
+                total += term;
+            }
             count += 1;
         }
         if count == 0 {
@@ -1125,7 +1140,7 @@ unsafe fn cdist(call: &NativeCall<'_>) -> R<Sexp> {
         }
         match method {
             1 => total.sqrt(),
-            6 => total.powf(1.0 / power),
+            6 => arith::power(total, 1.0 / power),
             _ => total,
         }
     };
@@ -1138,7 +1153,7 @@ unsafe fn cdist(call: &NativeCall<'_>) -> R<Sexp> {
             &x,
             rows,
             columns,
-            |a, b| (a - b) * (a - b),
+            |total, a, b| total + (a - b) * (a - b),
             f64::sqrt,
             &mut result,
         ),
@@ -1146,7 +1161,7 @@ unsafe fn cdist(call: &NativeCall<'_>) -> R<Sexp> {
             &x,
             rows,
             columns,
-            |a, b| (a - b).abs(),
+            |total, a, b| total + (a - b).abs(),
             |total| total,
             &mut result,
         ),
@@ -1154,8 +1169,8 @@ unsafe fn cdist(call: &NativeCall<'_>) -> R<Sexp> {
             &x,
             rows,
             columns,
-            |a, b| (a - b).abs().powf(power),
-            |total| total.powf(1.0 / power),
+            |total, a, b| total + arith::power((a - b).abs(), power),
+            |total| arith::power(total, 1.0 / power),
             &mut result,
         ),
         _ => {
@@ -1184,14 +1199,15 @@ unsafe fn cdist(call: &NativeCall<'_>) -> R<Sexp> {
 }
 
 /// Appends the lower triangle of `dist` for a column-major `x`, by columns, where each distance
-/// is `finish` of the sum of `term` over the columns. Each sum adds its terms in column order,
+/// takes in each column with `add` and ends with `finish`. Each sum adds its terms in column order,
 /// as GNU R does, so the results are bit-identical; four distances are summed side by side so
 /// that their additions overlap instead of each waiting on the one before.
+#[contraction::contract]
 fn lower_triangle(
     x: &[f64],
     rows: usize,
     columns: usize,
-    term: impl Fn(f64, f64) -> f64,
+    add: impl Fn(f64, f64, f64) -> f64,
     finish: impl Fn(f64) -> f64,
     result: &mut Vec<f64>,
 ) {
@@ -1211,7 +1227,7 @@ fn lower_triangle(
             let mut totals = [0.0; LANES];
             for (column, &b) in base.iter().enumerate() {
                 for (total, lane) in totals.iter_mut().zip(&lanes) {
-                    *total += term(lane[column], b);
+                    *total = add(*total, lane[column], b);
                 }
             }
             result.extend(totals.map(&finish));
@@ -1221,7 +1237,7 @@ fn lower_triangle(
             let total = row(first)
                 .iter()
                 .zip(base)
-                .fold(0.0, |total, (&a, &b)| total + term(a, b));
+                .fold(0.0, |total, (&a, &b)| add(total, a, b));
             result.push(finish(total));
         }
     }
@@ -1487,6 +1503,7 @@ unsafe fn approx_test(call: &NativeCall<'_>) -> R<Sexp> {
 
 /// `Approx(x, y, v, method, yleft, yright, f, na.rm)`: linear or constant interpolation of
 /// the sorted points `(x, y)` at `v`.
+#[contraction::contract]
 unsafe fn approx(call: &NativeCall<'_>) -> R<Sexp> {
     let x = real_data(call.arg(0))?;
     let y = real_data(call.arg(1))?;
@@ -1603,6 +1620,7 @@ fn linear_spline(x: &[f64], y: &[f64]) -> SplineCoefficients {
 /// The cubic spline whose end conditions match the third derivatives of the cubics through the
 /// first and last four points (Forsythe, Malcolm and Moler, "Computer Methods for Mathematical
 /// Computations", 1977, routine SPLINE).
+#[contraction::contract]
 fn fmm_spline(x: &[f64], y: &[f64]) -> SplineCoefficients {
     let n = x.len();
     if n < 3 {
@@ -1652,6 +1670,7 @@ fn fmm_spline(x: &[f64], y: &[f64]) -> SplineCoefficients {
 }
 
 /// The natural cubic spline: zero second derivative at both ends.
+#[contraction::contract]
 fn natural_spline(x: &[f64], y: &[f64]) -> SplineCoefficients {
     let n = x.len();
     if n < 3 {
@@ -1695,6 +1714,7 @@ fn natural_spline(x: &[f64], y: &[f64]) -> SplineCoefficients {
 
 /// The periodic cubic spline, from the cyclic tridiagonal system for the second derivatives,
 /// solved by a Cholesky factorization whose last row and column carry the wrap-around.
+#[contraction::contract]
 fn periodic_spline(x: &[f64], y: &[f64]) -> SplineCoefficients {
     let n = x.len();
     // Without a period there is nothing to fit: GNU R leaves the coefficients it zeroed, so a
@@ -1769,6 +1789,7 @@ fn periodic_spline(x: &[f64], y: &[f64]) -> SplineCoefficients {
 }
 
 /// `SplineEval(xout, z)`: evaluates the spline `z` from `SplineCoef` at `xout`.
+#[contraction::contract]
 unsafe fn spline_eval(call: &NativeCall<'_>) -> R<Sexp> {
     let u = real_data(call.arg(0))?;
     let z = call.arg(1);
@@ -1855,6 +1876,7 @@ impl KnotGrid {
 
     /// `None` when there are too few points to repay the table, or the knots are unsorted,
     /// hold NaN, or span no finite width.
+    #[contraction::contract]
     fn new(x: &[f64], points: usize) -> Option<Self> {
         let n = x.len();
         if n < 16 || points < 64 || x.iter().any(|value| value.is_nan()) {
@@ -1888,6 +1910,7 @@ impl KnotGrid {
     }
 
     /// [`bisect`]'s answer for knots that passed [`KnotGrid::new`]'s checks.
+    #[contraction::contract]
     fn interval(&self, x: &[f64], position: f64) -> usize {
         if position.is_nan() {
             return x.len() - 1;
@@ -1920,6 +1943,7 @@ impl KnotGrid {
 
 /// `monoFC_m(m, Sx)`: Fritsch and Carlson's adjustment of the Hermite slopes `m` so that the
 /// interpolant of data with secant slopes `Sx` is monotone.
+#[contraction::contract]
 unsafe fn mono_fc_m(call: &NativeCall<'_>) -> R<Sexp> {
     let mut slopes = real_values(call.arg(0))?;
     let secants = real_values(call.arg(1))?;
@@ -1978,6 +2002,7 @@ unsafe fn lowess(call: &NativeCall<'_>) -> R<Sexp> {
     values::real_vector(&fitted)
 }
 
+#[contraction::contract]
 fn clowess(x: &[f64], y: &[f64], span: f64, iterations: usize, delta: f64) -> Vec<f64> {
     let n = x.len();
     if n < 2 {
@@ -2069,7 +2094,9 @@ fn clowess(x: &[f64], y: &[f64], span: f64, iterations: usize, delta: f64) -> Ve
                 1.0
             } else if r <= high {
                 let ratio = r / cmad;
-                (1.0 - ratio * ratio) * (1.0 - ratio * ratio)
+                // GNU R squares with a function, whose result is no product any more.
+                let square = ratio * ratio;
+                (1.0 - square) * (1.0 - square)
             } else {
                 0.0
             };
@@ -2080,6 +2107,7 @@ fn clowess(x: &[f64], y: &[f64], span: f64, iterations: usize, delta: f64) -> Ve
 
 /// The local weighted line through the points `left..=right` (and any further ties) at `xs`,
 /// or `None` when every weight is zero.
+#[contraction::contract]
 fn local_fit(
     x: &[f64],
     y: &[f64],
@@ -2139,6 +2167,7 @@ fn local_fit(
 
 /// `ksmooth(x, y, x.points, kernel, bandwidth)`: the Nadaraya-Watson kernel regression with a
 /// box (1) or normal (2) kernel whose quartiles are at `±bandwidth/4`.
+#[contraction::contract]
 unsafe fn ksmooth(call: &NativeCall<'_>) -> R<Sexp> {
     let x = real_values(call.arg(0))?;
     let y = real_values(call.arg(1))?;
@@ -2332,6 +2361,7 @@ fn running_median(x: &[f64], span: usize, end_rule: i32, medians: &mut [f64]) {
 }
 
 /// `cfilter(x, filter, sides, circular)`: the convolution filter behind `filter()`.
+#[contraction::contract]
 unsafe fn cfilter(call: &NativeCall<'_>) -> R<Sexp> {
     let x = real_values(call.arg(0))?;
     let filter = real_values(call.arg(1))?;
@@ -2370,6 +2400,7 @@ unsafe fn cfilter(call: &NativeCall<'_>) -> R<Sexp> {
 
 /// `rfilter(x, filter, out)`: the recursive filter behind `filter()`; `out` holds the initial
 /// values followed by room for the result.
+#[contraction::contract]
 unsafe fn rfilter(call: &NativeCall<'_>) -> R<Sexp> {
     let x = real_values(call.arg(0))?;
     let filter = real_values(call.arg(1))?;
@@ -2391,6 +2422,7 @@ unsafe fn rfilter(call: &NativeCall<'_>) -> R<Sexp> {
 }
 
 /// `DoubleCentre(A)`: subtracts the row means, then the column means, of a square matrix.
+#[contraction::contract]
 unsafe fn double_centre(call: &NativeCall<'_>) -> R<Sexp> {
     let a = values::duplicate(as_reals(call.arg(0))?)?;
     let (n, _) = matrix_shape(a);
@@ -2412,6 +2444,7 @@ unsafe fn double_centre(call: &NativeCall<'_>) -> R<Sexp> {
 
 /// `BinDist(x, weights, lo, up, n)`: linear binning of weighted points onto `n` grid points
 /// from `lo` to `up`, in a vector of twice that length as `density` needs for its FFT.
+#[contraction::contract]
 unsafe fn bin_dist(call: &NativeCall<'_>) -> R<Sexp> {
     let x = real_values(call.arg(0))?;
     let weights = real_values(call.arg(1))?;
@@ -2447,6 +2480,7 @@ unsafe fn bin_dist(call: &NativeCall<'_>) -> R<Sexp> {
 
 /// `bw_den(nb, x)`: the binned counts of the pairwise distances of `x`, for the bandwidth
 /// selectors.
+#[contraction::contract]
 unsafe fn bw_den(call: &NativeCall<'_>) -> R<Sexp> {
     let bins = values::as_integer_scalar(call.arg(0)).max(1) as usize;
     let x = real_values(call.arg(1))?;
@@ -2481,6 +2515,7 @@ unsafe fn bw_den(call: &NativeCall<'_>) -> R<Sexp> {
 }
 
 /// `bw_den_binned(counts)`: pairwise distance counts from already binned data.
+#[contraction::contract]
 unsafe fn bw_den_binned(call: &NativeCall<'_>) -> R<Sexp> {
     let x = integer_values(call.arg(0))?;
     let bins = x.len();
@@ -2497,6 +2532,7 @@ unsafe fn bw_den_binned(call: &NativeCall<'_>) -> R<Sexp> {
 }
 
 /// The bandwidth selectors' criteria, from the binned distance counts `cnt` of bin width `d`.
+#[contraction::contract]
 unsafe fn bandwidth_criterion(
     call: &NativeCall<'_>,
     criterion: fn(f64) -> f64,
@@ -2520,6 +2556,7 @@ unsafe fn bandwidth_criterion(
 const SQRT_PI: f64 = 1.772_453_850_905_516;
 const SQRT_2PI: f64 = 2.506_628_274_631_000_5;
 
+#[contraction::contract]
 unsafe fn bw_ucv(call: &NativeCall<'_>) -> R<Sexp> {
     let (n, h, sum) = bandwidth_criterion(call, |delta| {
         (-delta / 4.0).exp() - 8f64.sqrt() * (-delta / 2.0).exp()
@@ -2527,6 +2564,7 @@ unsafe fn bw_ucv(call: &NativeCall<'_>) -> R<Sexp> {
     values::scalar_real((0.5 + sum / n) / (n * h * SQRT_PI))
 }
 
+#[contraction::contract]
 unsafe fn bw_bcv(call: &NativeCall<'_>) -> R<Sexp> {
     let (n, h, sum) = bandwidth_criterion(call, |delta| {
         (-delta / 4.0).exp() * (delta * delta - 12.0 * delta + 12.0)
@@ -2534,6 +2572,7 @@ unsafe fn bw_bcv(call: &NativeCall<'_>) -> R<Sexp> {
     values::scalar_real((1.0 + sum / (32.0 * n)) / (2.0 * n * h * SQRT_PI))
 }
 
+#[contraction::contract]
 unsafe fn bw_phi4(call: &NativeCall<'_>) -> R<Sexp> {
     let (n, h, sum) = bandwidth_criterion(call, |delta| {
         (-delta / 2.0).exp() * (delta * delta - 6.0 * delta + 3.0)
@@ -2542,6 +2581,7 @@ unsafe fn bw_phi4(call: &NativeCall<'_>) -> R<Sexp> {
     values::scalar_real(sum / (n * (n - 1.0) * h.powi(5) * SQRT_2PI))
 }
 
+#[contraction::contract]
 unsafe fn bw_phi6(call: &NativeCall<'_>) -> R<Sexp> {
     let (n, h, sum) = bandwidth_criterion(call, |delta| {
         (-delta / 2.0).exp() * (delta * delta * delta - 15.0 * delta * delta + 45.0 * delta - 15.0)
@@ -2552,6 +2592,7 @@ unsafe fn bw_phi6(call: &NativeCall<'_>) -> R<Sexp> {
 
 /// `acf(x, lag.max, sCor)`: the auto- and cross-covariances (or correlations) of the columns
 /// of `x`, as a `lag.max + 1` by `ns` by `ns` array; missing values are skipped.
+#[contraction::contract]
 unsafe fn acf(call: &NativeCall<'_>) -> R<Sexp> {
     let x_argument = call.arg(0);
     let (n, series) = matrix_shape(x_argument);
@@ -2607,6 +2648,7 @@ unsafe fn acf(call: &NativeCall<'_>) -> R<Sexp> {
 }
 
 /// `pacf1(acf, lag.max)`: the partial autocorrelations, by the Durbin-Levinson recursion.
+#[contraction::contract]
 unsafe fn pacf1(call: &NativeCall<'_>) -> R<Sexp> {
     let correlations = real_values(call.arg(0))?;
     let lags = values::as_integer_scalar(call.arg(1)).max(1) as usize;
@@ -2642,6 +2684,7 @@ unsafe fn pacf1(call: &NativeCall<'_>) -> R<Sexp> {
 }
 
 /// `ar2ma(ar, npsi)`: the first `npsi` moving average weights of an autoregression.
+#[contraction::contract]
 unsafe fn ar2ma(call: &NativeCall<'_>) -> R<Sexp> {
     let ar = real_values(call.arg(0))?;
     let count = values::as_integer_scalar(call.arg(1)).max(0) as usize;
@@ -2659,6 +2702,7 @@ unsafe fn ar2ma(call: &NativeCall<'_>) -> R<Sexp> {
 }
 
 /// `ARMAtoMA(ar, ma, lag.max)`: the moving average weights of an ARMA process.
+#[contraction::contract]
 unsafe fn arma_to_ma(call: &NativeCall<'_>) -> R<Sexp> {
     let phi = real_values(call.arg(0))?;
     let theta = real_values(call.arg(1))?;
@@ -2698,6 +2742,7 @@ unsafe fn intgrt_vec(call: &NativeCall<'_>) -> R<Sexp> {
 }
 
 /// `pp_sum(u, l)`: the Newey-West weighted sum of autocovariances behind `PP.test`.
+#[contraction::contract]
 unsafe fn pp_sum(call: &NativeCall<'_>) -> R<Sexp> {
     let u = real_values(call.arg(0))?;
     let lags = values::as_integer_scalar(call.arg(1)).max(0) as usize;
@@ -2715,6 +2760,7 @@ unsafe fn pp_sum(call: &NativeCall<'_>) -> R<Sexp> {
 }
 
 /// `TSconv(a, b)`: the product of two polynomials given by their coefficients.
+#[contraction::contract]
 unsafe fn ts_conv(call: &NativeCall<'_>) -> R<Sexp> {
     let a = real_values(call.arg(0))?;
     let b = real_values(call.arg(1))?;
@@ -2786,6 +2832,7 @@ unsafe fn isoreg(call: &NativeCall<'_>) -> R<Sexp> {
 /// beyond the 1/3 and 2/3 quantiles of `x`, each quantile the mean of the order statistics at
 /// the floor and ceiling of `p (n - 1)`. Each iteration adds the slope through the medians of
 /// the current residuals in the outer thirds, and the intercept is the residuals' median.
+#[contraction::contract]
 unsafe fn tukeyline(call: &NativeCall<'_>) -> R<Sexp> {
     let x = values::reals(as_reals(call.arg(0))?).to_vec();
     let y = values::reals(as_reals(call.arg(1))?).to_vec();
@@ -2851,6 +2898,7 @@ fn median(values: &mut [f64]) -> f64 {
 /// doseasonal, a, b, s, SSE, level, trend, seasonal)`: exponential smoothing with optional
 /// trend and additive (`seasonal` 1) or multiplicative seasonality, accumulating the sum of
 /// squared one-step prediction errors.
+#[contraction::contract]
 unsafe fn holt_winters(call: &NativeCall<'_>) -> R<Sexp> {
     let arguments = c_arguments(call)?;
     let x = values::reals(arguments[0]).to_vec();
@@ -2920,6 +2968,7 @@ unsafe fn holt_winters(call: &NativeCall<'_>) -> R<Sexp> {
 /// `.Fortran(eureka, lr, r, g, f, var, a)`: Levinson's recursion for the Toeplitz system of
 /// the autocovariances `r`, giving the autoregression coefficients of every order up to `lr`
 /// (row `l` of `f`) and their innovations variances.
+#[contraction::contract]
 unsafe fn eureka(call: &NativeCall<'_>) -> R<Sexp> {
     let arguments = c_arguments(call)?;
     let order = values::as_integer_scalar(arguments[0]).max(0) as usize;
@@ -3027,6 +3076,7 @@ unsafe fn supsmu(call: &NativeCall<'_>) -> R<Sexp> {
 
 /// The super smoother of [`supsmu`], writing the fit to `smo`; whether the span was chosen by
 /// cross-validation.
+#[contraction::contract]
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn super_smooth(
     x: &[f64],
@@ -3175,6 +3225,7 @@ pub(crate) fn super_smooth(
 /// `span * n` observations, updated incrementally as it slides. A positive `iper` also writes
 /// each point's absolute cross-validated residual to `residuals`; `|iper|` 2 wraps the window
 /// around the period [0, 1]. Tied `x` values share their weighted mean fit.
+#[contraction::contract]
 #[allow(clippy::too_many_arguments)]
 fn running_lines(
     x: &[f64],
@@ -3323,6 +3374,7 @@ fn running_lines(
 /// copy the end values or 2 for Tukey's end-point rule, negated in the "3RS" kinds to also split
 /// flats next to the ends; for "S" it is whether to split them. The result is `list(y, iter)`,
 /// or `list(y, changed)` for "S".
+#[contraction::contract]
 unsafe fn tukey_smooth(call: &NativeCall<'_>) -> R<Sexp> {
     let x = values::reals(as_reals(call.arg(0))?).to_vec();
     let kind = values::as_integer_scalar(call.arg(1));
@@ -3401,6 +3453,7 @@ fn median_of_three(a: f64, b: f64, c: f64) -> f64 {
 /// One pass of the running median of three; the ends are copied, or moved by Tukey's end-point
 /// rule, which takes the median of the end value, its smoothed neighbour, and the straight
 /// line through the two smoothed values next to it.
+#[contraction::contract]
 fn median_of_three_pass(x: &[f64], tukey_ends: bool) -> Vec<f64> {
     let mut y = x.to_vec();
     let n = x.len();
@@ -3442,6 +3495,7 @@ struct Split {
 /// an end is split only when `split_ends` is set, and then its end half copies the end value.
 /// `changed` follows GNU R: each interior flat sets it to whether the right half's line misses
 /// the flat value and something has changed so far, and a flat at an end sets it.
+#[contraction::contract]
 fn split_flats(x: &[f64], split_ends: bool) -> Split {
     let n = x.len();
     let mut values = x.to_vec();
@@ -3483,6 +3537,7 @@ fn split_flats(x: &[f64], split_ends: bool) -> Split {
 /// `Burg(x, order.max)`: Burg's estimates of the autoregressions of every order up to
 /// `order.max`, as `list(coefficients, innovations variance by the recursion, and by the
 /// mean squared forward and backward errors)`.
+#[contraction::contract]
 unsafe fn burg(call: &NativeCall<'_>) -> R<Sexp> {
     let x = real_values(call.arg(0))?;
     let order = values::as_integer_scalar(call.arg(1)).max(0) as usize;
@@ -3492,7 +3547,7 @@ unsafe fn burg(call: &NativeCall<'_>) -> R<Sexp> {
     let mut variance2 = vec![0.0; order + 1];
     let mut forward: Vec<f64> = x.iter().rev().copied().collect();
     let mut backward = forward.clone();
-    let sum: f64 = x.iter().map(|value| value * value).sum();
+    let sum: f64 = x.iter().map(|&value| value * value).sum();
     variance1[0] = sum / n as f64;
     variance2[0] = sum / n as f64;
     for p in 1..=order {
@@ -3531,6 +3586,7 @@ unsafe fn burg(call: &NativeCall<'_>) -> R<Sexp> {
 /// and an observed margin entry falls below `eps`. `nmar` is the room for the marginal totals.
 /// `loglin()` sums it from the dimensions, so it is `NA` when a margin names a variable the table
 /// lacks.
+#[contraction::contract]
 unsafe fn loglin(call: &NativeCall<'_>) -> R<Sexp> {
     let dims: Vec<usize> = integer_values(call.arg(0))?
         .iter()
@@ -3760,6 +3816,7 @@ unsafe fn stl(call: &NativeCall<'_>) -> R<Sexp> {
 
 /// Smooths each cycle subseries by loess and extends it by one value at each end, giving a
 /// series of length `n + 2 period` laid out by cycle position.
+#[contraction::contract]
 fn cycle_subseries_smooth(
     y: &[f64],
     period: usize,
@@ -3830,6 +3887,7 @@ fn moving_average(x: &[f64], length: usize) -> Vec<f64> {
 
 /// Loess at every point (1-based positions), fitting exactly every `jump` points and
 /// interpolating linearly between them.
+#[contraction::contract]
 fn loess_jumps(
     y: &[f64],
     span: usize,
@@ -3908,6 +3966,7 @@ fn loess_jumps(
 
 /// The tricube-weighted local constant (`degree` 0) or line at `xs` from points `left..=right`
 /// (1-based), or `None` when all weights vanish.
+#[contraction::contract]
 #[allow(clippy::too_many_arguments)]
 fn loess_estimate(
     y: &[f64],
@@ -3965,6 +4024,7 @@ fn loess_estimate(
 }
 
 /// Bisquare weights of the residuals, scaled by six times their median absolute value.
+#[contraction::contract]
 fn robustness_weights(y: &[f64], fitted: &[f64]) -> Vec<f64> {
     let n = y.len();
     let residuals: Vec<f64> = (0..n).map(|i| (y[i] - fitted[i]).abs()).collect();
@@ -4086,6 +4146,7 @@ fn partial_sort(values: &mut [f64], wanted: &[usize]) {
 /// `rWishart(n, df, Sigma)`: `n` Wishart draws by the Bartlett decomposition. Each draw fills an
 /// upper triangular factor column by column (a chi-square root on the diagonal, then standard
 /// normals above it), which is the order GNU R draws in, so seeded streams agree.
+#[contraction::contract]
 unsafe fn r_wishart(call: &NativeCall<'_>) -> R<Sexp> {
     let scale = call.arg(2);
     let Some(dims) = values::dims(scale) else {

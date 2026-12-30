@@ -19,6 +19,7 @@ use {
     heap::object::{NA_INTEGER, NA_LOGICAL, Rcomplex, Sexp, SexpType, gp, is_na_real},
     regex_syntax::hir::{Class, HirKind},
     std::{borrow::Cow, cell::RefCell, cmp::Ordering, fmt::Write, sync::LazyLock},
+    syntax::characters,
 };
 
 pub const BUILTINS: &[BuiltinDef] = &[
@@ -1342,6 +1343,9 @@ fn encode_into(result: &mut String, text: &str, quote: Option<char>) {
 /// it or its code point: it refuses the control characters, the line and paragraph separators
 /// and every code point Unicode assigns no character.
 fn is_printable(character: char) -> bool {
+    if characters::OWN_CHARACTER_TABLES {
+        return characters::within(&characters::PRINT, character);
+    }
     static UNPRINTABLE: LazyLock<Vec<(char, char)>> = LazyLock::new(|| {
         let class = regex_syntax::parse(r"[\p{Cc}\p{Zl}\p{Zp}\p{Cn}]");
         match class.map(|class| class.into_kind()) {

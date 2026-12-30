@@ -74,29 +74,32 @@ pub fn add_all_numbers(total: LongDouble, values: &[f64]) -> LongDouble {
 }
 
 /// `total` times every value in order, rounding after each multiplication, as GNU R's `prod`
-/// loop on a `long double` does, or the first NaN or NA when one comes first. A product that is
-/// already NaN (`Inf * 0`) when the first NaN input arrives wins over it, because the x87 unit
-/// keeps its register NaN against a signaling NA from memory.
+/// loop on a `long double` does, or the NaN that is left when an input is one.
 pub fn multiply_all(total: LongDouble, values: &[f64]) -> Result<LongDouble, f64> {
-    let stop = |product: LongDouble, value: f64| {
-        let product = product.to_f64();
-        if product.is_nan() { product } else { value }
+    let stop = |product: LongDouble, unread: &[f64]| {
+        let nans = unread.iter().filter(|value| value.is_nan());
+        nans.fold(product.to_f64(), |running, &next| {
+            surviving_nan(running, next)
+        })
     };
     #[cfg(x87)]
     if let Some(start) = to_x87(total) {
         let (product, unread) = x87::multiply_all(start, values);
         return match unread {
             0 => Ok(from_x87(product)),
-            _ => Err(stop(from_x87(product), values[values.len() - unread])),
+            _ => Err(stop(from_x87(product), &values[values.len() - unread..])),
         };
     }
-    values.iter().try_fold(total, |total, &value| {
-        if value.is_nan() {
-            Err(stop(total, value))
-        } else {
-            Ok(total * LongDouble::from(value))
-        }
-    })
+    let unread = values.iter().position(|value| value.is_nan());
+    let (numbers, unread) = values.split_at(unread.unwrap_or(values.len()));
+    let product = numbers
+        .iter()
+        .fold(total, |total, &value| total * LongDouble::from(value));
+    if unread.is_empty() {
+        Ok(product)
+    } else {
+        Err(stop(product, unread))
+    }
 }
 
 /// `total` times every value that is not NaN or NA, in order, as `prod(x, na.rm = TRUE)` does.
@@ -139,13 +142,34 @@ pub fn add_products(
     {
         return from_x87(x87::add_products(start, x, y, x_offset, y_offset));
     }
-    x.iter().zip(y).fold(total, |total, (&x, &y)| {
-        total.plus_product(
+    // Clang rounds the products of a whole block on their own, because it computes them
+    // side by side, and fuses the rest.
+    let whole = if UNFUSED_BLOCK == 1 {
+        0
+    } else {
+        x.len() - x.len() % UNFUSED_BLOCK
+    };
+    let factors = |(&x, &y): (&f64, &f64)| {
+        (
             LongDouble::from(x) - x_offset,
             LongDouble::from(y) - y_offset,
         )
-    })
+    };
+    let total = x[..whole]
+        .iter()
+        .zip(&y[..whole])
+        .map(factors)
+        .fold(total, |total, (x, y)| total + x * y);
+    x[whole..]
+        .iter()
+        .zip(&y[whole..])
+        .map(factors)
+        .fold(total, |total, (x, y)| total.plus_product(x, y))
 }
+
+/// How many products of a covariance Clang computes side by side: four registers of two on ARM.
+/// It fuses each one on x86-64.
+const UNFUSED_BLOCK: usize = if cfg!(target_arch = "aarch64") { 8 } else { 1 };
 
 /// Four covariance sums at once, sharing `x`: entry `j` is the sum of every
 /// `(x[i] - x_offset) * (y[j][i] - y_offsets[j])` in order, divided by `divisor` and rounded to
@@ -354,6 +378,9 @@ pub fn real_modulo(a: f64, b: f64) -> f64 {
     if let Some((remainder, _)) = whole_division(a, b) {
         return remainder as f64;
     }
+    if IS_DOUBLE && cfg!(target_arch = "aarch64") && (a.is_nan() || b.is_nan()) {
+        return hardware_nan(a, b);
+    }
     if IS_DOUBLE && (!a.is_finite() || b.is_nan()) {
         let rough = a - (a / b).floor() * b;
         return rough - (rough / b).floor() * b;
@@ -447,12 +474,54 @@ fn whole_division(a: f64, b: f64) -> Option<(i64, i64)> {
     Some((remainder, (dividend - remainder) / divisor))
 }
 
+/// The NaN that is left of a `running` total and the `next` value of GNU R's loop, at least one of
+/// which is NaN. ARM processors take a signaling NaN first, which `NA` is until something was
+/// calculated with it, and else the total's. The SSE unit takes the total's. The x87 unit takes
+/// the larger payload, but ignores a signaling NaN beside a quiet one.
+pub fn surviving_nan(running: f64, next: f64) -> f64 {
+    if cfg!(target_arch = "aarch64") {
+        return hardware_nan(running, next);
+    }
+    if !IS_DOUBLE && running.is_nan() && next.is_nan() && !is_signaling(next) {
+        return extended_nan(running, next);
+    }
+    quiet(if running.is_nan() { running } else { next })
+}
+
+/// The NaN an ARM processor returns for an operation on `a` and `b`, at least one of which is NaN:
+/// the first signaling one, else the first.
+#[inline(always)]
+pub fn hardware_nan(a: f64, b: f64) -> f64 {
+    let first = a.is_nan() && (is_signaling(a) || !is_signaling(b));
+    quiet(if first {
+        a
+    } else if b.is_nan() {
+        b
+    } else {
+        a
+    })
+}
+
+/// Whether `value` is a NaN whose quiet bit is not set, as in `NA_real_`.
+#[inline(always)]
+fn is_signaling(value: f64) -> bool {
+    value.is_nan() && value.to_bits() & QUIET == 0
+}
+
+/// `value` with the quiet bit, which every operation sets in the NaN it returns.
+#[inline(always)]
+pub fn quiet(value: f64) -> f64 {
+    f64::from_bits(value.to_bits() | QUIET)
+}
+
+/// The bit that tells a quiet NaN from a signaling one.
+const QUIET: u64 = 1 << 51;
+
 /// The NaN an x87 operation on `a` and `b` returns when at least one of them is a NaN, which
 /// is what `%%` propagates in GNU R: the NaN operand, quieted, and of two NaNs the one with
 /// the larger payload, the positive one when the payloads are equal. `NA` is a NaN with a
 /// payload, so it wins over a plain `NaN` on either side.
 fn extended_nan(a: f64, b: f64) -> f64 {
-    const QUIET: u64 = 1 << 51;
     const PAYLOAD: u64 = (1 << 52) - 1;
     let (left, right) = (a.to_bits() | QUIET, b.to_bits() | QUIET);
     let chosen = if !b.is_nan() {
@@ -1511,6 +1580,24 @@ mod tests {
     }
 
     #[test]
+    fn keeps_the_right_nan() {
+        let missing = f64::from_bits(0x7FF0_0000_0000_07A2);
+        let is_missing = |value: f64| value.to_bits() as u32 == 1954;
+        let after = |first, second| is_missing(surviving_nan(first, second));
+        assert!(after(missing, f64::NAN) && after(1.0, missing) && after(quiet(missing), 1.0));
+        // A signaling NaN wins on ARM and loses on the x87 unit, where the payload decides else.
+        let arm = cfg!(target_arch = "aarch64");
+        assert_eq!(after(f64::NAN, missing), arm);
+        assert_eq!(after(f64::NAN, quiet(missing)), !arm && !IS_DOUBLE);
+        assert!(is_missing(hardware_nan(f64::NAN, missing)));
+        assert!(is_missing(hardware_nan(quiet(missing), f64::NAN)));
+        assert!(!is_missing(hardware_nan(f64::NAN, quiet(missing))));
+        let product = |values: &[f64]| multiply_all(LongDouble::from(1.0), values).unwrap_err();
+        assert!(is_missing(product(&[2.0, missing, f64::NAN])));
+        assert_eq!(is_missing(product(&[2.0, f64::NAN, 1.0, missing])), arm);
+    }
+
+    #[test]
     fn round_trips_doubles_and_subnormals() {
         for value in [1.0, -0.1, 1e-310, f64::MIN_POSITIVE, f64::MAX, 5e-324] {
             assert_eq!(LongDouble::from(value).to_f64(), value);
@@ -1571,7 +1658,7 @@ mod tests {
             let reversed: Vec<f64> = values.iter().rev().copied().collect();
             let seven = LongDouble::from(0.7);
             let model = values.iter().zip(&reversed).fold(third, |total, (&x, &y)| {
-                total + (LongDouble::from(x) - third) * (LongDouble::from(y) - seven)
+                total.plus_product(LongDouble::from(x) - third, LongDouble::from(y) - seven)
             });
             let fast = add_products(third, values, &reversed, third, seven);
             assert_eq!(format!("{fast:?}"), format!("{model:?}"), "{values:?}");
@@ -1584,9 +1671,10 @@ mod tests {
                     .iter()
                     .zip(*column)
                     .fold(LongDouble::ZERO, |total, (&x, &y)| {
-                        total
-                            + (LongDouble::from(x) - LongDouble::from(1.0 / 3.0))
-                                * (LongDouble::from(y) - LongDouble::from(offsets[j]))
+                        total.plus_product(
+                            LongDouble::from(x) - LongDouble::from(1.0 / 3.0),
+                            LongDouble::from(y) - LongDouble::from(offsets[j]),
+                        )
                     });
                 let model = (model / 7).to_f64();
                 assert_eq!(fast[j].to_bits(), model.to_bits(), "{values:?}");

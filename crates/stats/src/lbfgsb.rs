@@ -85,6 +85,7 @@ pub struct Outcome {
 }
 
 /// Minimizes the objective from `x` within the bounds, leaving the solution in `x`.
+#[contraction::contract]
 pub unsafe fn minimize(
     objective: &mut dyn Objective,
     x: &mut [f64],
@@ -595,15 +596,18 @@ impl Memory {
         self.updated = false;
     }
 
+    #[contraction::contract]
     fn ws(&self, row: usize, column: usize) -> f64 {
         self.ws[row + self.n * column]
     }
 
+    #[contraction::contract]
     fn wy(&self, row: usize, column: usize) -> f64 {
         self.wy[row + self.n * column]
     }
 
     /// `sy(i, j)`, 1-based as in the reference code.
+    #[contraction::contract]
     fn sy(&self, i: usize, j: usize) -> f64 {
         self.sy[(i - 1) + self.m * (j - 1)]
     }
@@ -758,6 +762,7 @@ fn projected_gradient_norm(
 /// `cauchy`: the generalized Cauchy point `xcp`, the first local minimizer of the quadratic
 /// model along the projected steepest descent path, found by visiting the breakpoints in
 /// order with a heap. Leaves `c = W'(xcp - x)` in the workspace. Returns the `bmv` status.
+#[contraction::contract]
 #[allow(clippy::too_many_arguments)]
 fn cauchy(
     x: &[f64],
@@ -1066,6 +1071,7 @@ fn heap_sort(t: &mut [f64], order: &mut [usize], iheap: usize) {
 
 /// `bmv`: the product `p = M v` of the middle matrix of the compact representation with a
 /// vector of length `2 col`, through the Cholesky factor in `wt`.
+#[contraction::contract]
 fn bmv(memory: &Memory, v: &[f64], p: &mut [f64]) -> i32 {
     let col = memory.col;
     if col == 0 {
@@ -1190,6 +1196,7 @@ fn free_variables(
 /// `formk`: forms and factors the `2col × 2col` matrix of the subspace problem over the free
 /// variables, updating the inner products kept in `wn1` for the variables that entered or
 /// left the free set instead of recomputing them.
+#[contraction::contract]
 fn form_k(
     free: usize,
     index: &[usize],
@@ -1357,6 +1364,7 @@ fn form_k(
 }
 
 /// `formt`: forms `θS'S + LD⁻¹L'` in the upper triangle of `wt` and factors it.
+#[contraction::contract]
 fn form_t(memory: &mut Memory) -> i32 {
     let m = memory.m;
     let col = memory.col;
@@ -1384,6 +1392,7 @@ fn form_t(memory: &mut Memory) -> i32 {
 
 /// `cmprlb`: the reduced gradient of the quadratic model at the Cauchy point over the free
 /// variables, `r = -Z'(B(xcp - x) + g)`.
+#[contraction::contract]
 #[allow(clippy::too_many_arguments)]
 fn reduced_gradient(
     x: &[f64],
@@ -1428,6 +1437,7 @@ fn reduced_gradient(
 
 /// `subsm`: minimizes the quadratic model over the free variables from the Cauchy point
 /// `x` along the reduced gradient `d`, then pulls the result back into the box.
+#[contraction::contract]
 #[allow(clippy::too_many_arguments)]
 fn subspace_minimization(
     free: usize,
@@ -1537,6 +1547,7 @@ fn subspace_minimization(
 }
 
 /// `matupd`: appends the newest correction pair to the ring and updates `S'Y` and `S'S`.
+#[contraction::contract]
 fn update_matrices(
     memory: &mut Memory,
     d: &[f64],
@@ -1617,6 +1628,7 @@ const GTOL: f64 = 0.9;
 const XTOL: f64 = 0.1;
 
 impl LineSearch {
+    #[contraction::contract]
     fn step(
         &mut self,
         starting: bool,
@@ -1738,6 +1750,7 @@ impl LineSearch {
 
 /// `dcstep`: updates the interval of uncertainty `[stx, sty]` and computes the next trial
 /// step from cubic and quadratic interpolants.
+#[contraction::contract]
 #[allow(clippy::too_many_arguments)]
 fn step_interval(
     stx: &mut f64,
@@ -1870,27 +1883,30 @@ fn step_interval(
 }
 
 /// Reference BLAS `ddot`, which accumulates from left to right.
+#[contraction::contract]
 fn ddot(x: &[f64], y: &[f64]) -> f64 {
     let mut sum = 0.0;
     for (a, b) in x.iter().zip(y) {
-        sum += a * b;
+        sum += *a * *b;
     }
     sum
 }
 
 /// Reference BLAS `daxpy`, `y += a x`, which does nothing when `a` is zero.
+#[contraction::contract]
 fn daxpy(a: f64, x: &[f64], y: &mut [f64]) {
     if a == 0.0 {
         return;
     }
     for (target, value) in y.iter_mut().zip(x) {
-        *target += a * value;
+        *target += a * *value;
     }
 }
 
 /// LINPACK `dpofa`: the upper Cholesky factor of the `n × n` matrix stored column-major from
 /// `offset` with leading dimension `lda`, in place. Returns the order of the first leading
 /// minor that is not positive definite, or 0.
+#[contraction::contract]
 fn cholesky(a: &mut [f64], offset: usize, lda: usize, n: usize) -> i32 {
     let at = |row: usize, column: usize| offset + (row - 1) + lda * (column - 1);
     for j in 1..=n {
@@ -1923,6 +1939,7 @@ enum Solve {
 
 /// LINPACK `dtrsl` for an upper triangular `T` stored column-major from `offset` with
 /// leading dimension `lda`. Returns the index of a zero diagonal element, or 0.
+#[contraction::contract]
 fn triangular_solve(
     t: &[f64],
     offset: usize,

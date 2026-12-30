@@ -47,6 +47,9 @@ use {
 unsafe extern "C" {
     fn expm1(x: f64) -> f64;
     fn log1p(x: f64) -> f64;
+    // Rust's own versions of these round differently.
+    fn acosh(x: f64) -> f64;
+    fn asinh(x: f64) -> f64;
     // C99's complex functions, which GNU R calls. A `double complex` has the ABI of a struct of
     // two doubles, which `Rcomplex` is.
     fn csqrt(z: Rcomplex) -> Rcomplex;
@@ -635,6 +638,7 @@ unsafe fn margin_sums(call: &Call<'_>, rows: bool, mean: bool) -> R<Sexp> {
             continue;
         }
         let mut total = LongDouble::ZERO;
+        let mut nan = None;
         let mut counted = 0usize;
         for along in 0..inner {
             let index = if rows {
@@ -646,10 +650,25 @@ unsafe fn margin_sums(call: &Call<'_>, rows: bool, mean: bool) -> R<Sexp> {
             if value.is_nan() && na_rm {
                 continue;
             }
-            total += value;
             counted += 1;
+            if nan.is_none() {
+                nan = Some(total.to_f64()).filter(|total| total.is_nan());
+            }
+            if value.is_nan() || nan.is_some() {
+                let running = nan.unwrap_or(0.0);
+                nan = Some(if !value.is_nan() {
+                    running
+                } else if rows && cfg!(target_arch = "aarch64") {
+                    // Clang adds the row's total to the value here.
+                    long_double::surviving_nan(value, running)
+                } else {
+                    long_double::surviving_nan(running, value)
+                });
+            } else {
+                total += value;
+            }
         }
-        values::reals_mut(result)[position] = finish(total, counted);
+        values::reals_mut(result)[position] = nan.unwrap_or_else(|| finish(total, counted));
     }
     Ok(result)
 }
@@ -809,6 +828,7 @@ const SNAP: f64 = 1e-10;
 /// The rounding behind `pretty()`, axis ticks and the C API's `R_pretty`: about `count`
 /// intervals of 1, 2 or 5 times a power of ten that cover `[low, high]`. The step is never below
 /// `smallest_factor` times the smallest normal double.
+#[contraction::contract]
 #[allow(clippy::too_many_arguments)]
 pub fn pretty(
     low: f64,
@@ -1668,14 +1688,14 @@ pub fn real_op(op: Op, a: f64, b: f64) -> f64 {
 #[inline(always)]
 pub fn add(a: f64, b: f64) -> f64 {
     let sum = a + b;
-    if a.is_nan() { quiet(a) } else { sum }
+    first_nan(a, b, sum)
 }
 
 /// `a * b` where a `NaN` first operand's payload wins, as for [`add`].
 #[inline(always)]
 pub fn multiply(a: f64, b: f64) -> f64 {
     let product = a * b;
-    if a.is_nan() { quiet(a) } else { product }
+    first_nan(a, b, product)
 }
 
 /// `a - b` where a `NaN` first operand's payload wins, as for [`add`]. Subtraction does not
@@ -1684,14 +1704,25 @@ pub fn multiply(a: f64, b: f64) -> f64 {
 #[inline(always)]
 pub fn subtract(a: f64, b: f64) -> f64 {
     let difference = a - b;
-    if a.is_nan() { quiet(a) } else { difference }
+    first_nan(a, b, difference)
 }
 
-/// `a` with the quiet bit set, which is what the hardware returns for a `NaN` operand. R's `NA` is
-/// a signalling `NaN` whose low word marks it, and setting the quiet bit leaves that mark intact.
+/// `result`, or the NaN that the processor returns for the operands `a` and `b` in this order. R's
+/// `NA` is a signaling `NaN` whose low word marks it, and setting the quiet bit leaves that mark
+/// intact.
 #[inline(always)]
-fn quiet(a: f64) -> f64 {
-    f64::from_bits(a.to_bits() | 0x0008_0000_0000_0000)
+fn first_nan(a: f64, b: f64, result: f64) -> f64 {
+    if cfg!(target_arch = "aarch64") {
+        if a.is_nan() | b.is_nan() {
+            long_double::hardware_nan(a, b)
+        } else {
+            result
+        }
+    } else if a.is_nan() {
+        long_double::quiet(a)
+    } else {
+        result
+    }
 }
 
 /// `^` with R's special cases, which C's `pow` leaves to the platform: `1^y` and `x^0` are 1
@@ -1725,8 +1756,10 @@ pub fn power(base: f64, exponent: f64) -> f64 {
         // `NaN` and `NaN^NA` is `NA`. Choosing explicitly keeps that independent of which
         // payload the compiled addition happens to propagate.
         // GNU R returns `x + y`, which also quiets a signalling NaN such as `NA`.
-        let nan = if exponent.is_nan() { exponent } else { base };
-        return f64::from_bits(nan.to_bits() | 1 << 51);
+        if cfg!(target_arch = "aarch64") {
+            return long_double::hardware_nan(base, exponent);
+        }
+        return long_double::quiet(if exponent.is_nan() { exponent } else { base });
     }
     if base.is_infinite() {
         if base > 0.0 {
@@ -1809,8 +1842,24 @@ unsafe fn integer_arithmetic(call: Sexp, op: Op, left: Sexp, right: Sexp, count:
 /// C99 complex division as GCC compiles it for GNU R: libgcc's `__divdc3`, Smith's algorithm
 /// with scaling against overflow and underflow and the recovery of infinite and zero quotients.
 /// Rust's runtime links compiler-rt's `__divdc3` instead, which scales differently, so this is a
-/// port.
+/// port. GNU R on a Mac calls the system's, which is called here too.
 pub fn complex_divide(x: Rcomplex, y: Rcomplex) -> Rcomplex {
+    #[cfg(all(target_arch = "aarch64", target_vendor = "apple"))]
+    {
+        unsafe extern "C" {
+            fn __divdc3(a: f64, b: f64, c: f64, d: f64) -> Rcomplex;
+        }
+        // SAFETY: the function only calculates, and C returns a complex double in the two
+        // registers that a struct of two doubles comes back in.
+        unsafe { __divdc3(x.r, x.i, y.r, y.i) }
+    }
+    #[cfg(not(all(target_arch = "aarch64", target_vendor = "apple")))]
+    smith_divide(x, y)
+}
+
+#[cfg(not(all(target_arch = "aarch64", target_vendor = "apple")))]
+#[contraction::contract]
+fn smith_divide(x: Rcomplex, y: Rcomplex) -> Rcomplex {
     const BIG: f64 = f64::MAX / 2.0;
     const SMALLEST: f64 = f64::MIN_POSITIVE;
     const EPSILON: f64 = f64::EPSILON;
@@ -1905,8 +1954,16 @@ pub fn complex_divide(x: Rcomplex, y: Rcomplex) -> Rcomplex {
 /// product without one and the ordered one is recomputed out of line.
 #[inline(always)]
 pub fn complex_multiply(x: Rcomplex, y: Rcomplex) -> Rcomplex {
-    let real = y.r * x.r - y.i * x.i;
-    let imaginary = y.r * x.i + x.r * y.i;
+    let real;
+    let imaginary;
+    // Clang 19 and Apple's compiler fuse one product of each part, Clang 18 none.
+    if cfg!(all(target_arch = "aarch64", target_vendor = "apple")) {
+        real = x.r.mul_add(y.r, -(x.i * y.i));
+        imaginary = x.r.mul_add(y.i, x.i * y.r);
+    } else {
+        real = y.r * x.r - y.i * x.i;
+        imaginary = y.r * x.i + x.r * y.i;
+    }
     if real.is_nan() || imaginary.is_nan() {
         nan_product(x, y, real.is_nan() && imaginary.is_nan())
     } else {
@@ -1920,6 +1977,7 @@ pub fn complex_multiply(x: Rcomplex, y: Rcomplex) -> Rcomplex {
 /// [`complex_multiply`] for a product with a NaN part. Whether a part is NaN does not depend on
 /// the operand order, so a recovered infinity is decided first; a NaN part that remains is the
 /// hardware's default NaN unless an operand is NaN, and only then is the payload order computed.
+#[contraction::contract]
 #[cold]
 #[inline(never)]
 fn nan_product(x: Rcomplex, y: Rcomplex, both_nan: bool) -> Rcomplex {
@@ -1927,6 +1985,12 @@ fn nan_product(x: Rcomplex, y: Rcomplex, both_nan: bool) -> Rcomplex {
         return product;
     }
     if x.r.is_nan() || x.i.is_nan() || y.r.is_nan() || y.i.is_nan() {
+        if cfg!(target_arch = "aarch64") {
+            return Rcomplex {
+                r: subtract(multiply(x.r, y.r), multiply(x.i, y.i)),
+                i: add(multiply(x.r, y.i), multiply(x.i, y.r)),
+            };
+        }
         Rcomplex {
             r: subtract(multiply(y.r, x.r), multiply(y.i, x.i)),
             i: add(multiply(y.r, x.i), multiply(x.r, y.i)),
@@ -1943,6 +2007,7 @@ fn nan_product(x: Rcomplex, y: Rcomplex, both_nan: bool) -> Rcomplex {
 /// NaN in both parts: the infinite product it recovers, or `None` where it keeps the plain one.
 /// Rust's runtime links compiler-rt's `__muldc3` instead, whose recovery differs, so this is a
 /// port.
+#[contraction::contract]
 #[inline(always)]
 fn infinite_product(mut a: f64, mut b: f64, mut c: f64, mut d: f64) -> Option<Rcomplex> {
     let boxed = |value: f64| (if value.is_infinite() { 1.0f64 } else { 0.0 }).copysign(value);
@@ -2530,17 +2595,52 @@ math_functions! {
 }
 
 pub fn math_value(function: Math, x: f64) -> f64 {
-    math_value_at(function, x, x == 0.0 && r_at_least(4, 6))
+    math_value_at(function, x, x.abs() < NEAR_ZERO && r_at_least(4, 6))
 }
 
-/// [`math_value`] with the release test hoisted out: `unsigned_zero` is whether the emulated
-/// GNU R answers a zero argument with a positive zero, so a loop asks once per vector.
+/// The C library's `atanh`, which GNU R calls and whose rounding `f64::atanh` does not give.
+pub fn atanh(x: f64) -> f64 {
+    unsafe extern "C" {
+        fn atanh(x: f64) -> f64;
+    }
+    // SAFETY: a pure libm function.
+    unsafe { atanh(x) }
+}
+
+/// `log` or `log2` as GNU R's `R_log` guards them: the NaN of a negative number is positive.
 #[inline(always)]
-pub fn math_value_at(function: Math, x: f64, unsigned_zero: bool) -> f64 {
+pub fn real_log(x: f64, log: impl Fn(f64) -> f64) -> f64 {
+    if x < 0.0 { f64::NAN } else { log(x) }
+}
+
+/// Above every bound of [`near_zero`].
+const NEAR_ZERO: f64 = 3e-4;
+
+/// The first terms of the series, which GNU R 4.6 takes near zero instead of the C library's
+/// function (`Rexp`, `Rexpm1`, `Rlog1p`, `Rsin`, `Rtan`, `Rcos`, `Rasin` and `Ratan`).
+#[contraction::contract]
+#[inline]
+fn near_zero(function: Math, x: f64) -> Option<f64> {
+    const EPSILON: f64 = f64::EPSILON;
+    let magnitude = x.abs();
+    match function {
+        Math::Exp if magnitude <= EPSILON.sqrt() => Some(1.0 + x),
+        Math::Expm1 | Math::Log1p if magnitude <= EPSILON => Some(x),
+        Math::Sin | Math::Asin if magnitude <= (3.0 * EPSILON).sqrt() => Some(x),
+        Math::Tan | Math::Atan if magnitude <= (1.5 * EPSILON).sqrt() => Some(x),
+        Math::Cos if magnitude < (12.0 * EPSILON).sqrt().sqrt() => Some(1.0 - x * x * 0.5),
+        _ => None,
+    }
+}
+
+/// [`math_value`] with the release test hoisted out: `since_4_6` is whether the emulated GNU R
+/// is 4.6 or later, so a loop asks once per vector.
+#[inline(always)]
+pub fn math_value_at(function: Math, x: f64, since_4_6: bool) -> f64 {
     use std::f64::consts::PI;
     // GNU R 4.6's `math1_ari` answers these functions at a zero argument with a positive zero,
     // so a negative zero loses its sign.
-    if unsigned_zero
+    if since_4_6
         && x == 0.0
         && matches!(
             function,
@@ -2557,6 +2657,12 @@ pub fn math_value_at(function: Math, x: f64, unsigned_zero: bool) -> f64 {
         )
     {
         return 0.0;
+    }
+    if since_4_6
+        && x.abs() < NEAR_ZERO
+        && let Some(value) = near_zero(function, x)
+    {
+        return value;
     }
     match function {
         Math::Abs => x.abs(),
@@ -2579,7 +2685,7 @@ pub fn math_value_at(function: Math, x: f64, unsigned_zero: bool) -> f64 {
         // SAFETY: pure libm functions.
         Math::Expm1 => unsafe { expm1(x) },
         Math::Log1p => unsafe { log1p(x) },
-        Math::Log2 => x.log2(),
+        Math::Log2 => real_log(x, f64::log2),
         Math::Log10 => x.log10(),
         Math::Cos => x.cos(),
         Math::Sin => x.sin(),
@@ -2637,9 +2743,10 @@ pub fn math_value_at(function: Math, x: f64, unsigned_zero: bool) -> f64 {
         Math::Cosh => x.cosh(),
         Math::Sinh => x.sinh(),
         Math::Tanh => x.tanh(),
-        Math::Acosh => x.acosh(),
-        Math::Asinh => x.asinh(),
-        Math::Atanh => x.atanh(),
+        // SAFETY: pure libm functions.
+        Math::Acosh => unsafe { acosh(x) },
+        Math::Asinh => unsafe { asinh(x) },
+        Math::Atanh => atanh(x),
         Math::Gamma => rmath::gammafn(x),
         Math::Lgamma => rmath::lgammafn(x),
         Math::Digamma => rmath::psigamma(x, 0.0),
@@ -2801,6 +2908,7 @@ unsafe fn complex_tan(z: Rcomplex) -> Rcomplex {
 }
 
 /// On the real axis beyond ±1, continuous from below for `x >= 1` and from above for `x <= -1`.
+#[contraction::contract]
 unsafe fn complex_asin(z: Rcomplex) -> Rcomplex {
     if z.i == 0.0 && z.r.abs() > 1.0 {
         let x = z.r;
@@ -2830,6 +2938,7 @@ unsafe fn complex_acos(z: Rcomplex) -> Rcomplex {
     cacos(z)
 }
 
+#[contraction::contract]
 unsafe fn complex_atan(z: Rcomplex) -> Rcomplex {
     if z.r == 0.0 && z.i.abs() > 1.0 {
         let y = z.i;
@@ -2876,11 +2985,13 @@ unsafe fn do_log(call: &Call<'_>) -> R<Sexp> {
                 let unsupported = std::sync::atomic::AtomicBool::new(false);
                 let produced_nan = threads::split(output, threads::costly(), |start, output| {
                     let source = Reals::Doubles(&source[start..start + output.len()]);
-                    kernels::vector_lanes(vector_math::log, Some(source), output, f64::ln)
-                        .unwrap_or_else(|| {
-                            unsupported.store(true, std::sync::atomic::Ordering::Relaxed);
-                            false
-                        })
+                    kernels::vector_lanes(vector_math::log, Some(source), output, |x| {
+                        real_log(x, f64::ln)
+                    })
+                    .unwrap_or_else(|| {
+                        unsupported.store(true, std::sync::atomic::Ordering::Relaxed);
+                        false
+                    })
                 });
                 if !unsupported.into_inner() {
                     values::copy_most_attributes(operand, result, true)?;
@@ -2893,7 +3004,11 @@ unsafe fn do_log(call: &Call<'_>) -> R<Sexp> {
             let mut produced_nan = false;
             for index in 0..count {
                 let x = real_at(operand, index);
-                let value = if is_na_real(x) { x } else { x.ln() };
+                let value = if is_na_real(x) {
+                    x
+                } else {
+                    real_log(x, f64::ln)
+                };
                 if value.is_nan() && !x.is_nan() {
                     produced_nan = true;
                 }
@@ -3283,6 +3398,7 @@ enum Cumulative {
     Min,
 }
 
+#[contraction::contract]
 unsafe fn cumulative(call: &Call<'_>, kind: Cumulative) -> R<Sexp> {
     let operand = values::materialize(call.arg(0))?;
     if operand.kind() == SexpType::Expression {
@@ -3422,7 +3538,7 @@ unsafe fn cumulative(call: &Call<'_>, kind: Cumulative) -> R<Sexp> {
                     // The plain formula, without the recovery of infinite products.
                     _ => Rcomplex {
                         r: accumulator.r * z.r - accumulator.i * z.i,
-                        i: accumulator.r * z.i + accumulator.i * z.r,
+                        i: accumulator.i * z.r + accumulator.r * z.i,
                     },
                 };
                 values::complexes_mut(result)[index] = accumulator;
@@ -3572,6 +3688,7 @@ fn summary_values<'a>(call: &'a Call<'_>) -> impl Iterator<Item = Sexp> + 'a {
         .map(|arg| arg.value)
 }
 
+#[contraction::contract]
 unsafe fn summary(call: &Call<'_>, function: Summary) -> R<Sexp> {
     if let Some(answer) = altrep_summary(call, function)? {
         return Ok(answer);
@@ -3631,10 +3748,9 @@ unsafe fn summary(call: &Call<'_>, function: Summary) -> R<Sexp> {
                 return values::scalar_complex(total);
             }
             if kind == SexpType::Real {
-                // Within one argument the first NaN or NA wins, as GNU R's long double loop gives;
-                // each argument's sum is rounded to double and added in double, so
-                // `sum(1e308, 1e308, -1e308)` overflows where one argument would not, and across
-                // arguments NA outranks NaN.
+                // Each argument's sum is rounded to double and added in double, so
+                // `sum(1e308, 1e308, -1e308)` overflows where one argument would not. Across
+                // arguments an integer NA outranks everything, and else the first NaN wins.
                 let mut total = 0.0;
                 let mut na = false;
                 for &item in &items {
@@ -3661,27 +3777,25 @@ unsafe fn summary(call: &Call<'_>, function: Summary) -> R<Sexp> {
                         } else if na_rm {
                             long_double::add_all_numbers(LongDouble::ZERO, reals).to_f64()
                         } else {
-                            // The first NaN the running sum meets is the answer, whether an
-                            // input or one `Inf + -Inf` made. A chunk is searched only once its
+                            // From the first NaN on, whether an input or one `Inf + -Inf` made,
+                            // only another NaN changes the sum. A chunk is searched only once its
                             // sum is NaN, so the x87 unit meets one chunk's NaN operands at most.
                             let mut total = LongDouble::ZERO;
                             let mut answer = None;
-                            for chunk in reals.chunks(512) {
+                            for (number, chunk) in reals.chunks(512).enumerate() {
                                 let before = total;
                                 total = long_double::add_all(total, chunk);
                                 if !total.to_f64().is_nan() {
                                     continue;
                                 }
-                                let made = match chunk.iter().position(|value| value.is_nan()) {
-                                    Some(index) => {
-                                        long_double::add_all(before, &chunk[..index]).to_f64()
-                                    }
-                                    None => total.to_f64(),
-                                };
-                                answer = Some(match chunk.iter().find(|value| value.is_nan()) {
-                                    Some(&input) if !made.is_nan() => input,
-                                    _ => made,
-                                });
+                                let first = chunk.iter().position(|value| value.is_nan());
+                                let index = first.unwrap_or(chunk.len());
+                                let made = long_double::add_all(before, &chunk[..index]).to_f64();
+                                let rest = &reals[number * 512 + index..];
+                                let nans = rest.iter().filter(|value| value.is_nan());
+                                answer = Some(nans.fold(made, |running, &next| {
+                                    long_double::surviving_nan(running, next)
+                                }));
                                 break;
                             }
                             answer.unwrap_or_else(|| total.to_f64())
@@ -3702,8 +3816,7 @@ unsafe fn summary(call: &Call<'_>, function: Summary) -> R<Sexp> {
                         }
                         first_nan.unwrap_or_else(|| item_total.to_f64())
                     };
-                    na |= is_na_real(item_sum);
-                    total += item_sum;
+                    total = add(total, item_sum);
                 }
                 return scalar_real(if na { NA_REAL } else { total });
             }
@@ -3746,8 +3859,8 @@ unsafe fn summary(call: &Call<'_>, function: Summary) -> R<Sexp> {
         }
         Summary::Product => {
             // Each argument's product accumulates in x87 long double, as GNU R's does, and the
-            // arguments' products then multiply as doubles. The first NaN wins, within an
-            // argument and across them, so `prod(NaN, NA)` is NaN.
+            // arguments' products then multiply as doubles. The first NaN wins across them, so
+            // `prod(NaN, NA)` is NaN.
             let mut total: f64 = 1.0;
             for &item in &items {
                 let one = LongDouble::from(1.0);
@@ -4195,6 +4308,19 @@ unsafe fn do_mean(call: &Call<'_>) -> R<Sexp> {
             if let Some(total) = total.finite() {
                 return scalar_real(long_double_mean_from_total(data, total).to_f64());
             }
+            // A sum that is not finite is made again of smaller terms, which only helps where a
+            // long double is a double. Dividing makes every NaN a quiet one, so the first wins.
+            if long_double::IS_DOUBLE {
+                let count = data.len() as f64;
+                let mut total = 0.0;
+                for &value in data {
+                    total = add(total, value / count);
+                    if total.is_nan() {
+                        break;
+                    }
+                }
+                return scalar_real(total);
+            }
             // GNU R sums in x87 long double, where NA's payload outranks a plain NaN's.
             if data.iter().any(|&value| is_na_real(value)) {
                 return scalar_real(NA_REAL);
@@ -4220,6 +4346,7 @@ fn complex_total(values: &[Rcomplex], na_rm: bool) -> Rcomplex {
 }
 
 /// GNU R's `cprod`: the running product is a pair of long doubles.
+#[contraction::contract]
 fn complex_product_total(values: &[Rcomplex], na_rm: bool) -> Rcomplex {
     let mut real = LongDouble::from(1.0);
     let mut imaginary = LongDouble::ZERO;
@@ -4686,6 +4813,7 @@ unsafe fn do_seq_along(call: &Call<'_>) -> R<Sexp> {
 }
 
 /// `seq.int(from, to, by, length.out, along.with, ...)`.
+#[contraction::contract]
 unsafe fn do_seq_int(call: &Call<'_>) -> R<Sexp> {
     let (matched, _) = call.match_args(&["from", "to", "by", "length.out", "along.with", "..."])?;
     let from = present(matched[0]);
@@ -6126,6 +6254,7 @@ const JT_MRE: f64 = 2.0 * std::f64::consts::SQRT_2 * JT_ETA;
 impl JenkinsTraub {
     /// The zeros of the polynomial with `coefficients`, highest degree first, or `None` when the
     /// iteration fails to converge.
+    #[contraction::contract]
     fn roots(coefficients: &[(f64, f64)]) -> Option<Vec<(f64, f64)>> {
         let degree = coefficients.len().checked_sub(1)?;
         let mut roots = Vec::with_capacity(degree);
@@ -6187,6 +6316,7 @@ impl JenkinsTraub {
     }
 
     /// The first stage: H polynomials without a shift, starting from the derivative of P.
+    #[contraction::contract]
     fn no_shift(&mut self, iterations: usize) {
         let count = self.p.len();
         let n = count - 1;
@@ -6221,6 +6351,7 @@ impl JenkinsTraub {
 
     /// The second stage with a fixed shift, handing over to the third stage once the estimates
     /// settle. Returns the zero found.
+    #[contraction::contract]
     fn fixed_shift(&mut self, iterations: usize) -> Option<(f64, f64)> {
         let n = self.p.len() - 1;
         self.p_value = jt_evaluate(&self.p, self.shift, &mut self.quotient_p);
@@ -6261,6 +6392,7 @@ impl JenkinsTraub {
     }
 
     /// The third stage: shifts that follow the estimate, until P is below its rounding error.
+    #[contraction::contract]
     fn variable_shift(&mut self, iterations: usize, start: (f64, f64)) -> Option<(f64, f64)> {
         let mut stalled = false;
         let mut old_modulus = 0.0;
@@ -6309,6 +6441,7 @@ impl JenkinsTraub {
     }
 
     /// `t = -P(s) / H(s)`, or zero when H(s) is negligible, which the result reports.
+    #[contraction::contract]
     fn calculate_t(&mut self) -> bool {
         let n = self.p.len() - 1;
         let h_value = jt_evaluate(&self.h[..n], self.shift, &mut self.quotient_h);
@@ -6323,6 +6456,7 @@ impl JenkinsTraub {
     }
 
     /// The next H polynomial from the quotients of the last evaluations.
+    #[contraction::contract]
     fn next_h(&mut self, h_vanishes: bool) {
         let n = self.p.len() - 1;
         for index in 1..n {
@@ -6345,6 +6479,7 @@ impl JenkinsTraub {
 }
 
 /// Horner evaluation of `polynomial` at `x`, leaving the partial sums in `partial`.
+#[contraction::contract]
 fn jt_evaluate(polynomial: &[(f64, f64)], x: (f64, f64), partial: &mut [(f64, f64)]) -> (f64, f64) {
     let mut value = polynomial[0];
     partial[0] = value;
@@ -6360,6 +6495,7 @@ fn jt_evaluate(polynomial: &[(f64, f64)], x: (f64, f64), partial: &mut [(f64, f6
 
 /// A bound on the rounding error of evaluating the polynomial whose Horner partial sums are
 /// `partial`, at a point of modulus `modulus` where its value has modulus `value_modulus`.
+#[contraction::contract]
 fn jt_error_bound(partial: &[(f64, f64)], modulus: f64, value_modulus: f64) -> f64 {
     let mut bound = partial[0].0.hypot(partial[0].1) * JT_MRE / (JT_ARE + JT_MRE);
     for value in partial {
@@ -6370,6 +6506,7 @@ fn jt_error_bound(partial: &[(f64, f64)], modulus: f64, value_modulus: f64) -> f
 
 /// A lower bound on the moduli of the zeros, from the polynomial with coefficient `moduli`
 /// whose constant term is negated (Cauchy's bound), refined by Newton's method.
+#[contraction::contract]
 fn jt_cauchy(moduli: &[f64]) -> f64 {
     let count = moduli.len();
     let n = count - 1;
@@ -6385,7 +6522,7 @@ fn jt_cauchy(moduli: &[f64]) -> f64 {
         let value = terms
             .iter()
             .skip(1)
-            .fold(terms[0], |sum, term| sum * candidate + term);
+            .fold(terms[0], |sum, &term| sum * candidate + term);
         if value <= 0.0 {
             break;
         }
@@ -6401,7 +6538,7 @@ fn jt_cauchy(moduli: &[f64]) -> f64 {
         let value = partial[n];
         let derivative = partial[1..n]
             .iter()
-            .fold(partial[0], |sum, term| sum * x + term);
+            .fold(partial[0], |sum, &term| sum * x + term);
         step = value / derivative;
         x -= step;
     }
@@ -6410,6 +6547,7 @@ fn jt_cauchy(moduli: &[f64]) -> f64 {
 
 /// A power of two that brings coefficients with these `moduli` away from overflow and underflow,
 /// or 1 when they are safe already.
+#[contraction::contract]
 fn jt_scale(moduli: &[f64]) -> f64 {
     let high = f64::MAX.sqrt();
     let low = f64::MIN_POSITIVE / JT_ETA;
@@ -6435,6 +6573,7 @@ fn jt_scale(moduli: &[f64]) -> f64 {
 }
 
 /// Complex division, infinite when the divisor is zero.
+#[contraction::contract]
 fn jt_divide(numerator: (f64, f64), divisor: (f64, f64)) -> (f64, f64) {
     let (a, b) = numerator;
     let (c, d) = divisor;

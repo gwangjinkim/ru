@@ -117,7 +117,13 @@ pub fn real_from_string(chars: Gc<'_, Chars>, warnings: &mut CoercionWarnings) -
 /// GNU R's `IntegerFromString`: the string as `real_from_string` reads it, truncated, and
 /// missing with the range warning outside the integers.
 pub fn integer_from_string(chars: Gc<'_, Chars>, warnings: &mut CoercionWarnings) -> R<i32> {
-    let (converted, out_of_range) = real_to_int(real_from_string(chars, warnings)?);
+    let value = real_from_string(chars, warnings)?;
+    // GNU R casts the text "NaN" to an integer without a check. The cast gives `NA` on x86 and
+    // zero on ARM, where `as.integer("NaN")` is 0.
+    if cfg!(target_arch = "aarch64") && value.is_nan() && !is_na_real(value) {
+        return Ok(0);
+    }
+    let (converted, out_of_range) = real_to_int(value);
     warnings.integer_range |= out_of_range;
     Ok(converted)
 }

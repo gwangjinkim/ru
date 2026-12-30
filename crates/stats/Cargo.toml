@@ -11,8 +11,13 @@ doctest = false
 path = "src/stats.rs"
 
 [dependencies]
+contraction = { path = "../contraction" }
 heap = { path = "../heap" }
 interp = { path = "../interp" }
 numeric = { path = "../numeric" }
 libc = "0.2"
 rustc-hash.workspace = true
+
+# `#[contract]` asks for it, see crates/contraction.
+[lints.rust]
+unexpected_cfgs = { level = "warn", check-cfg = ["cfg(fused_products)"] }

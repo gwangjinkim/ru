@@ -37,9 +37,14 @@ fn main() {
     // `RY_EXPORT` marks a function (the name precedes the first parenthesis) and
     // `RY_EXPORT_DATA` a variable (the name precedes the initializer or the semicolon, or an
     // array bound).
+    // `RY_EXPORT_APPLE` marks a function only macOS has.
+    let apple = env::var("CARGO_CFG_TARGET_OS").is_ok_and(|system| system == "macos");
     let functions = text
         .lines()
-        .filter_map(|line| line.strip_prefix("RY_EXPORT "))
+        .filter_map(|line| {
+            line.strip_prefix("RY_EXPORT ")
+                .or_else(|| line.strip_prefix("RY_EXPORT_APPLE ").filter(|_| apple))
+        })
         .filter_map(|declaration| {
             let name_end = declaration.find('(')?;
             let name = declaration[..name_end].trim().rsplit([' ', '*']).next()?;

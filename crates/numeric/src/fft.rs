@@ -104,6 +104,7 @@ struct Factors {
 }
 
 /// GNU R's `fft_factor`.
+#[contraction::contract]
 fn factorize(n: usize) -> Result<Factors, FftError> {
     let mut nfac = [0i64; 24];
     let mut count = 0usize;
@@ -239,6 +240,7 @@ enum Step {
     clippy::too_many_lines,
     unused_assignments
 )]
+#[contraction::contract]
 fn butterflies(data: &mut [f64], ntot: i64, n: i64, nspan: i64, isn: i64, factors: Factors) {
     let Factors {
         mut nfac,

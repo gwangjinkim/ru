@@ -35,6 +35,7 @@ impl Matrix {
     }
 
     /// The address of element `(row, column)`, both 1-based.
+    #[contraction::contract(fortran)]
     unsafe fn at(self, row: isize, column: isize) -> *mut f64 {
         self.base.offset((row - 1) + (column - 1) * self.ld)
     }
@@ -58,6 +59,7 @@ unsafe fn element(vector: *mut f64, index: isize) -> *mut f64 {
 /// The Euclidean norm after Blue's algorithm as the reference BLAS 3.10 and later (and so GNU R
 /// 4.6) compute it: values in the middle range are summed as plain squares, and only values
 /// near the overflow or underflow limits are scaled.
+#[contraction::contract(fortran)]
 pub unsafe fn dnrm2(count: isize, x: *const f64) -> f64 {
     let tsml = f64::from_bits(((1023 - 511) as u64) << 52);
     let tbig = f64::from_bits(((1023 + 486) as u64) << 52);
@@ -105,6 +107,7 @@ pub unsafe fn dnrm2(count: isize, x: *const f64) -> f64 {
     scale * sum_of_squares.sqrt()
 }
 
+#[contraction::contract(fortran)]
 pub unsafe fn ddot(count: isize, x: *const f64, y: *const f64) -> f64 {
     let mut sum = 0.0;
     for index in 0..count.max(0) {
@@ -113,6 +116,7 @@ pub unsafe fn ddot(count: isize, x: *const f64, y: *const f64) -> f64 {
     sum
 }
 
+#[contraction::contract(fortran)]
 pub unsafe fn daxpy(count: isize, factor: f64, x: *const f64, y: *mut f64) {
     if factor == 0.0 {
         return;
@@ -128,7 +132,7 @@ pub unsafe fn dscal(count: isize, factor: f64, x: *mut f64) {
     }
 }
 
-unsafe fn dasum(count: isize, x: *const f64) -> f64 {
+pub unsafe fn dasum(count: isize, x: *const f64) -> f64 {
     let mut sum = 0.0;
     for index in 0..count.max(0) {
         sum += (*x.offset(index)).abs();
@@ -151,6 +155,7 @@ unsafe fn dcopy(count: isize, x: *const f64, y: *mut f64) {
 }
 
 /// Applies the plane rotation `(c, s)` to the pairs `(x[i], y[i])`.
+#[contraction::contract(fortran)]
 unsafe fn drot(count: isize, x: *mut f64, y: *mut f64, c: f64, s: f64) {
     for index in 0..count.max(0) {
         let (a, b) = (*x.offset(index), *y.offset(index));
@@ -162,6 +167,7 @@ unsafe fn drot(count: isize, x: *mut f64, y: *mut f64, c: f64, s: f64) {
 /// Constructs the Givens rotation that zeroes `b` against `a`, as the reference BLAS 3.10 and
 /// later (and so GNU R 4.6) do: on return `a` holds `r`, and the rotation is `(c, s)`. The
 /// reconstruction value BLAS also stores in `b` is not needed.
+#[contraction::contract(fortran)]
 fn drotg(a: &mut f64, b: &mut f64) -> (f64, f64) {
     let safe_minimum = f64::MIN_POSITIVE;
     let safe_maximum = f64::from_bits(2046u64 << 52);
@@ -204,6 +210,7 @@ fn sign(a: f64, b: f64) -> f64 {
 /// R's `dqrdc2`: Householder QR with limited pivoting. A column whose norm falls below `tol`
 /// times its original norm moves to the right-hand end, and `rank` counts the columns left.
 /// `work` needs room for `2 * p` values.
+#[contraction::contract(fortran)]
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn dqrdc2_(
     x: *mut f64,
@@ -288,6 +295,7 @@ pub unsafe extern "C" fn dqrdc2_(
 
 /// LINPACK's `dqrdc`: Householder QR with optional column pivoting (`job != 0`), where
 /// `jpvt[j] > 0` marks an initial column, `< 0` a final one, and `0` a free one.
+#[contraction::contract(fortran)]
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn dqrdc_(
     x: *mut f64,
@@ -547,6 +555,7 @@ unsafe fn qr_solve(
 
 /// R's `dqrls`: the least squares fit behind `lm.fit()`. Decomposes `x` with `dqrdc2`, then
 /// computes coefficients, residuals and effects for each column of `y`.
+#[contraction::contract(fortran)]
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn dqrls_(
     x: *mut f64,
@@ -781,6 +790,7 @@ pub unsafe fn triangular_solve(t: Matrix, n: isize, b: *mut f64, job: c_int, inf
 /// LINPACK's `dtrco`: estimates the reciprocal condition number of a triangular matrix,
 /// lower when `job == 0`, upper otherwise. `z` is workspace that ends up holding an
 /// approximate null vector.
+#[contraction::contract(fortran)]
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn dtrco_(
     t: *mut f64,
@@ -875,6 +885,7 @@ pub unsafe extern "C" fn dtrco_(
 /// definite matrix, in place. `info` is the order of the leading minor that is not positive
 /// definite, or 0. As in GNU R, a pivot of at most 1e-14 times its diagonal element counts as
 /// not positive, which `test_numerics` pins at the boundary.
+#[contraction::contract(fortran)]
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn dpofa_(a: *mut f64, lda: *const c_int, n: *const c_int, info: *mut c_int) {
     let a = Matrix::new(a, *lda);
@@ -1029,6 +1040,7 @@ pub unsafe extern "C" fn dposl_(a: *mut f64, lda: *const c_int, n: *const c_int,
 }
 
 /// LINPACK's `dpoco`: factors with `dpofa` and estimates the reciprocal condition number.
+#[contraction::contract(fortran)]
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn dpoco_(
     a: *mut f64,
@@ -1138,6 +1150,7 @@ pub unsafe extern "C" fn dpoco_(
 /// LINPACK's `dpodi`: from the factor `dpofa` produced, the determinant as
 /// `det[0] * 10^det[1]` (tens digit of `job`) and the inverse in the upper triangle (units
 /// digit).
+#[contraction::contract(fortran)]
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn dpodi_(
     a: *mut f64,
@@ -1193,6 +1206,7 @@ pub unsafe extern "C" fn dpodi_(
 
 /// LINPACK's `dpbfa`: the Cholesky factor of a positive definite band matrix with `m`
 /// superdiagonals, stored in LINPACK's band layout.
+#[contraction::contract(fortran)]
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn dpbfa_(
     abd: *mut f64,
@@ -1255,6 +1269,7 @@ pub unsafe extern "C" fn dpbsl_(
 /// bidiagonalization and implicitly shifted QR. `job` is two decimal digits: the tens digit
 /// asks for `U` (1 for all `n` columns, 2 or more for the first `min(n, p)`), the units digit
 /// for `V`. `info` is nonzero when 30 iterations did not converge for some value.
+#[contraction::contract(fortran)]
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn dsvdc_(
     x: *mut f64,

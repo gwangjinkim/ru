@@ -11,6 +11,7 @@ use {
     crate::routines::{real_matrix, real_values},
     heap::object::{NA_REAL, Sexp, SexpType},
     interp::{
+        arith,
         builtin_libraries::NativeCall,
         unwind::R,
         values::{self, symbols},
@@ -46,6 +47,7 @@ unsafe fn orders(arma: Sexp) -> R<Orders> {
 /// Maps unconstrained values to the coefficients of a stationary autoregression: `tanh`
 /// gives partial autocorrelations in (-1, 1), and the Durbin-Levinson recursion turns them
 /// into coefficients (Jones, "Maximum likelihood fitting of ARMA models", 1980).
+#[contraction::contract]
 fn partrans(raw: &[f64]) -> Vec<f64> {
     let p = raw.len();
     let mut coefficients: Vec<f64> = raw.iter().map(|value| value.tanh()).collect();
@@ -61,6 +63,7 @@ fn partrans(raw: &[f64]) -> Vec<f64> {
 }
 
 /// The inverse of [`partrans`]: the recursion run backwards, then `atanh`.
+#[contraction::contract]
 fn invpartrans(phi: &[f64]) -> Vec<f64> {
     let p = phi.len();
     let mut coefficients = phi.to_vec();
@@ -72,7 +75,10 @@ fn invpartrans(phi: &[f64]) -> Vec<f64> {
         }
         coefficients[..j].copy_from_slice(&work[..j]);
     }
-    coefficients.iter().map(|value| value.atanh()).collect()
+    coefficients
+        .iter()
+        .map(|value| arith::atanh(*value))
+        .collect()
 }
 
 /// `ARIMA_transPars(par, arma, trans)`: the expanded AR and MA polynomials (seasonal factors
@@ -85,6 +91,7 @@ pub unsafe fn transpars(call: &NativeCall<'_>) -> R<Sexp> {
     values::list_vector(&[values::real_vector(&phi)?, values::real_vector(&theta)?])
 }
 
+#[contraction::contract]
 fn expand(input: &[f64], orders: &Orders, transform: bool) -> (Vec<f64>, Vec<f64>) {
     let Orders {
         p: mp,
@@ -163,6 +170,7 @@ pub unsafe fn invtrans(call: &NativeCall<'_>) -> R<Sexp> {
 
 /// `ARIMA_Gradtrans(par, arma)`: the Jacobian of `ARIMA_undoPars`, by forward differences
 /// with step 1e-3 (identity outside the AR parts).
+#[contraction::contract]
 pub unsafe fn gradtrans(call: &NativeCall<'_>) -> R<Sexp> {
     let raw = real_values(call.arg(0))?;
     let orders = orders(call.arg(1))?;
@@ -192,6 +200,7 @@ pub unsafe fn gradtrans(call: &NativeCall<'_>) -> R<Sexp> {
 
 /// `ARIMA_CSS(y, arma, phi, theta, ncond, residuals)`: the conditional sum of squares of an
 /// ARIMA model, given the first `ncond` observations, divided by the number of terms.
+#[contraction::contract]
 pub unsafe fn css(call: &NativeCall<'_>) -> R<Sexp> {
     let y = real_values(call.arg(0))?;
     let orders = orders(call.arg(1))?;
@@ -218,7 +227,7 @@ pub unsafe fn css(call: &NativeCall<'_>) -> R<Sexp> {
     for l in condition..n {
         let mut value = w[l];
         for (j, coefficient) in phi.iter().enumerate() {
-            value -= coefficient * w[l - j - 1];
+            value -= *coefficient * w[l - j - 1];
         }
         for j in 0..(l - condition).min(theta.len()) {
             value -= theta[j] * residuals[l - j - 1];
@@ -251,6 +260,7 @@ pub unsafe fn get_q0(call: &NativeCall<'_>) -> R<Sexp> {
 
 /// Solves the Lyapunov equation for the symmetric `r` by `r` covariance, with its upper
 /// triangle as unknowns.
+#[contraction::contract]
 fn stationary_covariance(phi: &[f64], theta: &[f64], r: usize) -> Option<Vec<f64>> {
     let transition = |i: usize, j: usize| -> f64 {
         let mut value = 0.0;
@@ -308,6 +318,7 @@ fn stationary_covariance(phi: &[f64], theta: &[f64], r: usize) -> Option<Vec<f64
 }
 
 /// Gaussian elimination with partial pivoting of the row-major `n` by `n` system.
+#[contraction::contract]
 fn solve(matrix: &mut [f64], rhs: &mut [f64], n: usize) -> Option<Vec<f64>> {
     for column in 0..n {
         let pivot = (column..n).max_by(|&a, &b| {
@@ -397,6 +408,7 @@ impl Model {
 
     /// The prediction step: `a = T a`, and `Pn = V + T P T'` (accumulated onto `V` term by term,
     /// as GNU R does) unless `keep_prior`.
+    #[contraction::contract]
     fn predict(&mut self, keep_prior: bool) {
         let n = self.size;
         let mut next = vec![0.0; n];
@@ -426,6 +438,7 @@ impl Model {
 
     /// The update step for observation `y`, from the predicted `a` and `Pn`: returns the
     /// innovation and its variance.
+    #[contraction::contract]
     fn update(&mut self, y: f64) -> (f64, f64) {
         let n = self.size;
         // The innovation and its variance accumulate onto `y` and `h` term by term, the order
@@ -466,6 +479,7 @@ impl Model {
 /// standardized residuals). Observations whose innovation variance is at least 1e4 (those
 /// dominated by the diffuse prior of the differenced states) are left out of the sums. The
 /// filtered state is left in `mod`.
+#[contraction::contract]
 pub unsafe fn arima_like(call: &NativeCall<'_>) -> R<Sexp> {
     let y = real_values(call.arg(0))?;
     let model_list = call.arg(1);
@@ -648,6 +662,7 @@ pub unsafe fn arima_like(call: &NativeCall<'_>) -> R<Sexp> {
 /// `KalmanLike(y, mod, nit, op, update)`: the filter of a general state space model, as
 /// `c(s2, mean log variance)`, or with `op` a list of those values, the standardized
 /// residuals and the filtered states. With `update` the filtered model is attached.
+#[contraction::contract]
 pub unsafe fn kalman_like(call: &NativeCall<'_>) -> R<Sexp> {
     let y = observations(call)?;
     let model_list = values::duplicate(call.arg(1))?;
@@ -701,6 +716,7 @@ unsafe fn observations(call: &NativeCall<'_>) -> R<Vec<f64>> {
 }
 
 /// `KalmanFore(n.ahead, mod, update)`: forecasts and their variances.
+#[contraction::contract]
 pub unsafe fn kalman_fore(call: &NativeCall<'_>) -> R<Sexp> {
     let steps = values::as_integer_scalar_warning(call.arg(0))?;
     let model_list = values::duplicate(call.arg(1))?;
@@ -736,6 +752,7 @@ pub unsafe fn kalman_fore(call: &NativeCall<'_>) -> R<Sexp> {
 
 /// `KalmanSmooth(y, mod, nit)`: the fixed-interval smoothed states and their variances, by
 /// the filter and de Jong's backward recursion; a missing observation contributes nothing.
+#[contraction::contract]
 pub unsafe fn kalman_smooth(call: &NativeCall<'_>) -> R<Sexp> {
     let y = observations(call)?;
     let model_list = values::duplicate(call.arg(1))?;

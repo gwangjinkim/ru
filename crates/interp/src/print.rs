@@ -1351,7 +1351,12 @@ pub unsafe fn pointer_text(object: Sexp) -> String {
         // A hash table in use points at itself in GNU R.
         format!("<pointer: {:p}>", object.as_ptr())
     } else if address.is_null() {
-        "<pointer: (nil)>".to_owned()
+        let null = if cfg!(target_os = "macos") {
+            "0x0"
+        } else {
+            "(nil)"
+        };
+        format!("<pointer: {null}>")
     } else {
         format!("<pointer: {address:p}>")
     }

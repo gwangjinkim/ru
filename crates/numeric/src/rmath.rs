@@ -324,12 +324,14 @@ pub fn forceint(x: f64) -> f64 {
 }
 
 /// `R_nonint`: whether `x` is not within rounding of an integer.
+#[contraction::contract]
 fn nonint(x: f64) -> bool {
     (x - forceint(x)).abs() > 1e-9 * fmax2(1.0, x.abs())
 }
 
 /// Whether `choose` and `lchoose` treat `n` as an integer, which allows more slack than
 /// `nonint`, so `choose(4 - 1e-7, 4)` is 1.
+#[contraction::contract]
 fn near_integer(x: f64) -> bool {
     (x - forceint(x)).abs() <= 1e-7 * fmax2(1.0, x.abs())
 }
@@ -472,6 +474,7 @@ pub fn pythag(a: f64, b: f64) -> f64 {
 
 /// `signif(x, digits)`, GNU R's `fprec`: `x` rounded to `digits` significant decimal digits by
 /// scaling it with a power of ten, rounding half to even, and scaling back.
+#[contraction::contract]
 pub fn fprec(x: f64, digits: f64) -> f64 {
     const MAX_DIGITS: i32 = 22;
     const MAX10E: i32 = 308;
@@ -544,6 +547,7 @@ pub fn fprec(x: f64, digits: f64) -> f64 {
 /// tie the one with an even last digit. So `round(0.15, 1)` is 0.1, because the double nearest
 /// 0.15 lies below it, and `round(99.21 + 1e-14, 2)` is the double nearest 99.21 even though
 /// scaling `x` by 100 already gives a whole number.
+#[contraction::contract]
 pub fn fround(x: f64, digits: f64) -> f64 {
     const MAX10E: i32 = 308;
     // Large `digits` matter for tiny numbers, down to the subnormals' 10^-323.
@@ -597,6 +601,7 @@ pub fn fround(x: f64, digits: f64) -> f64 {
 /// [`fround`] of every element of `input` with the same `digits`, written to `output`, with `NA`
 /// kept as `NA`. For 1 to 308 digits the power of ten is computed once rather than per element,
 /// and the result is the one `fround` gives, element by element.
+#[contraction::contract]
 pub fn fround_slice(input: &[f64], digits: f64, output: &mut [f64]) {
     let keep_na = |x: f64, rounded: f64| {
         if heap::object::is_na_real(x) {
@@ -701,6 +706,7 @@ pub fn small_power_product(base: f64, exponent: f64) -> Option<f64> {
 }
 
 /// `x^y` with R's conventions for the cases C's `pow` leaves to the platform.
+#[contraction::contract]
 pub fn r_pow(x: f64, y: f64) -> f64 {
     if y == 2.0 {
         return x * x;
@@ -786,6 +792,7 @@ pub fn r_pow_di(x: f64, n: c_int) -> f64 {
 }
 
 /// `(1 + x)^y`, accurate for small `x`.
+#[contraction::contract]
 pub fn pow1p(x: f64, y: f64) -> f64 {
     if y.is_nan() {
         return if x == 0.0 { 1.0 } else { y };
@@ -830,6 +837,7 @@ pub fn cospi_(x: f64) -> f64 {
 }
 
 /// `sin(pi * x)`, exact at multiples of one half.
+#[contraction::contract]
 pub fn sinpi_(x: f64) -> f64 {
     if x.is_nan() {
         return x;
@@ -856,6 +864,7 @@ pub fn sinpi_(x: f64) -> f64 {
 }
 
 /// `tan(pi * x)`, exact at multiples of one quarter.
+#[contraction::contract]
 pub fn tanpi_(x: f64) -> f64 {
     if x.is_nan() {
         return x;
@@ -937,6 +946,7 @@ pub fn logspace_sum(logx: &[f64]) -> f64 {
 
 /// `sum_{k >= 0} x^k / (i + k d)`, by the continued fraction of GNU R's `logcf`, with a relative
 /// tolerance `eps`. It is the series behind `log1pmx` and `lgamma1p`.
+#[contraction::contract]
 fn logcf(x: f64, i: f64, d: f64, eps: f64) -> f64 {
     let scale_factor = scale_factor();
     let mut c1 = 2.0 * d;
@@ -979,6 +989,7 @@ fn scale_factor() -> f64 {
 }
 
 /// `log(1 + x) - x`, accurate near zero.
+#[contraction::contract]
 pub fn log1pmx(x: f64) -> f64 {
     const MIN_LOG1_VALUE: f64 = -0.79149064;
     if !(MIN_LOG1_VALUE..=1.0).contains(&x) {
@@ -1039,6 +1050,7 @@ const LGAMMA1P_COEFFICIENTS: [f64; 40] = [
 ];
 
 /// `log(gamma(1 + a))`, accurate for small `a`.
+#[contraction::contract]
 pub fn lgamma1p(a: f64) -> f64 {
     const EULER: f64 = 0.577_215_664_901_532_9;
     // zeta(42) - 1, the remainder the series scales.
@@ -1048,13 +1060,14 @@ pub fn lgamma1p(a: f64) -> f64 {
     }
     let count = LGAMMA1P_COEFFICIENTS.len();
     let mut lgam = TAIL * logcf(-a / 2.0, (count + 2) as f64, 1.0, 1e-14);
-    for coefficient in LGAMMA1P_COEFFICIENTS.iter().rev() {
+    for &coefficient in LGAMMA1P_COEFFICIENTS.iter().rev() {
         lgam = coefficient - a * lgam;
     }
     (a * lgam - EULER) * a - log1pmx(a)
 }
 
 /// Evaluates `c[0]/2 + sum c[k] T_k(x)` by Clenshaw's recurrence.
+#[contraction::contract]
 fn chebyshev_eval(x: f64, coefficients: &[f64]) -> f64 {
     if !(-1.1..=1.1).contains(&x) {
         return f64::NAN;
@@ -1105,6 +1118,7 @@ const LGAMMACOR_SERIES: [f64; 5] = [
 ];
 
 /// The remainder of Stirling's approximation of `log(gamma(x))` for `x >= 10`.
+#[contraction::contract]
 fn lgammacor(x: f64) -> f64 {
     const XBIG: f64 = 94906265.62425156;
     if x < 10.0 {
@@ -1117,6 +1131,7 @@ fn lgammacor(x: f64) -> f64 {
     1.0 / (x * 12.0)
 }
 
+#[contraction::contract]
 pub fn gammafn(x: f64) -> f64 {
     const XMIN: f64 = -170.5674972726612;
     const XMAX: f64 = 171.61447887182298;
@@ -1198,6 +1213,7 @@ pub fn lgammafn(x: f64) -> f64 {
 }
 
 /// `log|gamma(x)|` and the sign of `gamma(x)`.
+#[contraction::contract]
 pub fn lgammafn_sign(x: f64) -> (f64, c_int) {
     const XMAX: f64 = 2.5327372760800758e305;
     const DXREL: f64 = 1.490116119384765625e-8;
@@ -1286,6 +1302,7 @@ unsafe extern "C" {
 /// `stirlerr(n) = ln(n!) - ln(sqrt(2 pi n) (n / e)^n)`, with GNU R's pieces: the table at half
 /// integers up to 15, a direct form below 5.25, and Stirling's series with as many terms as each
 /// range needs. R before 4.4 used one cutoff set and the direct form up to 15.
+#[contraction::contract]
 #[allow(clippy::excessive_precision)]
 fn stirlerr(n: f64) -> f64 {
     if !r_at_least_release(4, 4, 0) {
@@ -1377,6 +1394,7 @@ fn stirlerr(n: f64) -> f64 {
 /// ln sqrt(2 pi)` (Loader 2000). Up to 15 it is read from the table at half integers or computed
 /// from that definition; above 15 it is Stirling's series `sum_k B_2k / (2k (2k - 1) n^(2k - 1))`
 /// with as many terms as Loader's cutoffs (35, 80 and 500) need for full precision.
+#[contraction::contract]
 fn stirlerr_before_4_4(n: f64) -> f64 {
     // |B_2k| / (2k (2k - 1)) for k = 1..5; the series alternates in sign.
     const STIRLING_SERIES: [f64; 5] = [
@@ -1414,6 +1432,7 @@ fn stirlerr_before_4_4(n: f64) -> f64 {
 }
 
 /// The deviance term `x log(x/np) + np - x`, by a series when `x` is near `np` (Loader 2000).
+#[contraction::contract]
 fn bd0(x: f64, np: f64) -> f64 {
     if !finite(x) || !finite(np) || np == 0.0 {
         return f64::NAN;
@@ -1477,6 +1496,7 @@ fn bd0(x: f64, np: f64) -> f64 {
 /// `x ln(x/m) + m - x` as an unevaluated sum `(high, low)` (Welinder's `ebd0`). A plain double
 /// holds the deviance only to an absolute precision of an ulp of its largest term, which
 /// `exp(-bd0)` turns into a relative error of the Poisson density; the two parts keep it.
+#[contraction::contract]
 fn ebd0(x: f64, m: f64) -> (f64, f64) {
     const SCALE_BITS: i32 = 10;
     const TABLE_STEPS: i32 = 128;
@@ -1529,6 +1549,7 @@ fn ebd0(x: f64, m: f64) -> (f64, f64) {
 }
 
 /// `frexp`: `x = fraction * 2^exponent` with the fraction in `[0.5, 1)`, for finite nonzero `x`.
+#[contraction::contract]
 fn frexp(x: f64) -> (f64, i32) {
     if x == 0.0 || !x.is_finite() {
         return (x, 0);
@@ -1546,6 +1567,7 @@ fn frexp(x: f64) -> (f64, i32) {
 }
 
 /// `ldexp`: `x * 2^n` with a single rounding, also into the subnormal range.
+#[contraction::contract]
 fn ldexp(mut x: f64, mut n: i32) -> f64 {
     let two_1023 = f64::from_bits(0x7fe0_0000_0000_0000);
     let two_m969 = f64::from_bits(0x0010_0000_0000_0000) * f64::from_bits((1023 + 53) << 52);
@@ -2341,6 +2363,7 @@ const BD0_SCALE: [[f64; 4]; 129] = [
     [0.0, 0.0, 0.0, 0.0],
 ];
 
+#[contraction::contract]
 pub fn lbeta(a: f64, b: f64) -> f64 {
     if a.is_nan() || b.is_nan() {
         return a + b;
@@ -2371,6 +2394,7 @@ pub fn lbeta(a: f64, b: f64) -> f64 {
     }
 }
 
+#[contraction::contract]
 pub fn beta(a: f64, b: f64) -> f64 {
     const XMAX: f64 = 171.61447887182298;
     if a.is_nan() || b.is_nan() {
@@ -2441,6 +2465,7 @@ pub fn lchoose(n: f64, k: f64) -> f64 {
     lfastchoose(n, k)
 }
 
+#[contraction::contract]
 pub fn choose(n: f64, k: f64) -> f64 {
     const K_SMALL_MAX: f64 = 30.0;
     let k0 = k;
@@ -2488,6 +2513,7 @@ pub fn choose(n: f64, k: f64) -> f64 {
 }
 
 /// `d^n/dx^n cot(x)` for `n <= 5`, GNU R's closed forms.
+#[contraction::contract]
 fn d_n_cot(x: f64, n: c_int) -> f64 {
     match n {
         0 => x.cos() / x.sin(),
@@ -2539,6 +2565,7 @@ const BERNOULLI: [f64; 22] = [
 /// for `k = n + j` and returns the error code (1 for invalid arguments, 2 for overflow, 3 when
 /// the backward recurrence would exceed 100 steps, 4 for `x <= 0` beyond the fifth derivative).
 /// GNU R's underflow count increments its pointer rather than the count, so it is always 0.
+#[contraction::contract]
 pub fn dpsifn(x: f64, n: c_int, kode: c_int, ans: &mut [f64]) -> c_int {
     let m = ans.len() as c_int;
     if n < 0 || !(1..=2).contains(&kode) || m < 1 {
@@ -2707,6 +2734,7 @@ pub fn dpsifn(x: f64, n: c_int, kode: c_int, ans: &mut [f64]) -> c_int {
 
 /// The asymptotic expansion of `dpsifn` at `xdmy = x + xinc` (Amos's label 10), recurring back
 /// to `x` and down to the lower derivatives.
+#[contraction::contract]
 #[allow(clippy::too_many_arguments)]
 fn dpsifn_asymptotic(
     x: f64,
@@ -2903,6 +2931,7 @@ pub fn pentagamma(x: f64) -> f64 {
     polygamma(x, 3, 6.0)
 }
 
+#[contraction::contract]
 pub fn dnorm(x: f64, mu: f64, sigma: f64, log: bool) -> f64 {
     if x.is_nan() || mu.is_nan() || sigma.is_nan() {
         return x + mu + sigma;
@@ -2974,6 +3003,7 @@ pub fn pnorm(x: f64, mu: f64, sigma: f64, lower: bool, log: bool) -> f64 {
 
 /// Both tails of the standard normal distribution by Cody's rational Chebyshev approximations
 /// (Cody 1969, Math. Comp. 23). `tail` 0 computes the lower tail, 1 the upper and 2 both.
+#[contraction::contract]
 pub fn pnorm_both(x: f64, tail: c_int, log: bool) -> (f64, f64) {
     const A: [f64; 5] = [
         2.2352520354606839287,
@@ -3108,6 +3138,7 @@ const PNORM_Q: [f64; 5] = [
 ];
 
 /// The factor of `exp(-x^2/2)` in Cody's approximation for `0.674 < |x| <= sqrt(32)`.
+#[contraction::contract]
 fn pnorm_middle_temp(y: f64) -> f64 {
     let mut xnum = PNORM_C[8] * y;
     let mut xden = y;
@@ -3119,6 +3150,7 @@ fn pnorm_middle_temp(y: f64) -> f64 {
 }
 
 /// The factor of `exp(-x^2/2)` in Cody's asymptotic approximation for `|x| > sqrt(32)`.
+#[contraction::contract]
 fn pnorm_tail_temp(x: f64, y: f64) -> f64 {
     let xsq = 1.0 / (x * x);
     let mut xnum = PNORM_P[5] * xsq;
@@ -3147,6 +3179,7 @@ fn pnorm_uses_tail_formula(x: f64, tail: c_int, log: bool) -> bool {
 /// bit, with `lower` choosing the tail. The two exponentials of each tail value are gathered
 /// into one batch per chunk ([`exp_batch`]), and everything around them performs the scalar
 /// function's operations in the same order.
+#[contraction::contract]
 pub fn pnorm_standard_fill(values: &mut [f64], lower: bool) {
     let tail = if lower { 0 } else { 1 };
     let mut squares = [0.0f64; PNORM_CHUNK];
@@ -3215,6 +3248,7 @@ fn exp_batch(values: &mut [f64]) {
 
 /// The normal quantile by Wichura's AS 241 (PPND16), with asymptotic expansions of the
 /// Mills ratio where the log probability is so small that AS 241's tail formula loses digits.
+#[contraction::contract]
 pub fn qnorm(p: f64, mu: f64, sigma: f64, lower: bool, log: bool) -> f64 {
     if p.is_nan() || mu.is_nan() || sigma.is_nan() {
         return p + mu + sigma;
@@ -3310,7 +3344,7 @@ pub const QNORM_CHUNK: usize = 256;
 /// runs the scalar algorithm's exact operations in the same order, without contraction into
 /// fused multiply-adds, so a lane's result is the scalar result.
 pub fn qnorm_central_fill(probabilities: &[f64], out: &mut [f64], tails: &mut [u16]) -> usize {
-    #[cfg(target_arch = "x86_64")]
+    #[cfg(all(target_arch = "x86_64", not(fused_products)))]
     if std::arch::is_x86_feature_detected!("avx") {
         // SAFETY: the CPU supports AVX, as just checked.
         return unsafe { qnorm_central_avx(probabilities, out, tails) };
@@ -3339,6 +3373,7 @@ fn qnorm_tail_positions(
 
 /// The central region across AVX lanes, and the tail positions from a comparison mask per four
 /// probabilities.
+#[contraction::contract]
 #[cfg(target_arch = "x86_64")]
 #[target_feature(enable = "avx")]
 fn qnorm_central_avx(probabilities: &[f64], out: &mut [f64], tails: &mut [u16]) -> usize {
@@ -3451,7 +3486,7 @@ pub fn qnorm_tails_fill(
 }
 
 fn qnorm_tail_lanes_dispatch(logs: &[f64], values: &mut [f64]) {
-    #[cfg(target_arch = "x86_64")]
+    #[cfg(all(target_arch = "x86_64", not(fused_products)))]
     if std::arch::is_x86_feature_detected!("avx") {
         // SAFETY: the CPU supports AVX, as just checked.
         return unsafe { qnorm_tail_lanes_avx(logs, values) };
@@ -3483,6 +3518,7 @@ fn qnorm_tail_lanes(logs: &[f64], values: &mut [f64]) {
 }
 
 /// The rational approximation for `1.6 <= r + 1.6 <= 5`, as `qnorm` evaluates it.
+#[contraction::contract]
 #[inline(always)]
 fn qnorm_tail_near(r: f64) -> f64 {
     (((((((r * 7.7454501427834140764e-4 + 0.0227238449892691845833) * r
@@ -3512,6 +3548,7 @@ fn qnorm_tail_near(r: f64) -> f64 {
 }
 
 /// The rational approximation for `5 < r + 5 <= 27`, as `qnorm` evaluates it.
+#[contraction::contract]
 #[inline(always)]
 fn qnorm_tail_far(r: f64) -> f64 {
     (((((((r * 2.01033439929228813265e-7 + 2.71155556874348757815e-5) * r
@@ -3548,6 +3585,7 @@ fn qnorm_central_lanes(probabilities: &[f64], out: &mut [f64]) {
 }
 
 /// Wichura's AS 241 rational approximation for `|p - 0.5| <= 0.425`, where `q = p - 0.5`.
+#[contraction::contract]
 #[inline]
 fn qnorm_central(q: f64) -> f64 {
     let r = 0.180625 - q * q;
@@ -3609,6 +3647,7 @@ pub fn punif(x: f64, a: f64, b: f64, lower: bool, log: bool) -> f64 {
     }
 }
 
+#[contraction::contract]
 pub fn qunif(p: f64, a: f64, b: f64, lower: bool, log: bool) -> f64 {
     if p.is_nan() || a.is_nan() || b.is_nan() {
         return p + a + b;
@@ -3624,6 +3663,7 @@ pub fn qunif(p: f64, a: f64, b: f64, lower: bool, log: bool) -> f64 {
 
 // The Poisson density, the gamma distribution and its special cases.
 
+#[contraction::contract]
 pub fn dpois_raw(x: f64, lambda: f64, log: bool) -> f64 {
     // 2^1023 / pi: from here 2 pi x overflows.
     const X_LARGE: f64 = 2.861_117_485_757_028_2e+307;
@@ -3670,6 +3710,7 @@ pub fn dpois(x: f64, lambda: f64, log: bool) -> f64 {
     dpois_raw(forceint(x), lambda, log)
 }
 
+#[contraction::contract]
 pub fn dgamma(x: f64, shape: f64, scale: f64, log: bool) -> f64 {
     if x.is_nan() || shape.is_nan() || scale.is_nan() {
         return x + shape + scale;
@@ -3734,6 +3775,7 @@ pub fn pgamma(x: f64, shape: f64, scale: f64, lower: bool, log: bool) -> f64 {
 /// `P(alph, x)` when `lower_tail`, else `Q(alph, x)`, for `alph > 0` (Welinder's `pgamma_raw`).
 /// It picks among the series of Abramowitz and Stegun 6.5.29 for small `x`, a scaled series or
 /// continued fraction for `x` far from `alph`, and Temme-style Poisson asymptotics near it.
+#[contraction::contract]
 fn pgamma_raw(x: f64, alph: f64, lower_tail: bool, log_p: bool) -> f64 {
     if x <= 0.0 {
         return dt0(lower_tail, log_p);
@@ -3790,6 +3832,7 @@ fn pgamma_raw(x: f64, alph: f64, lower_tail: bool, log_p: bool) -> f64 {
 }
 
 /// `dpois(x_plus_1 - 1, lambda)`, also for `x_plus_1` below one.
+#[contraction::contract]
 fn dpois_wrap(x_plus_1: f64, lambda: f64, log: bool) -> f64 {
     // If |x| > |k| * M_CUTOFF then log(exp(-x) * k^x) is about -x.
     const M_CUTOFF: f64 = M_LN2 * 1024.0 / DBL_EPSILON;
@@ -3812,6 +3855,7 @@ fn dpois_wrap(x_plus_1: f64, lambda: f64, log: bool) -> f64 {
 }
 
 /// The lower or upper tail for `x < 1` by Abramowitz and Stegun 6.5.29.
+#[contraction::contract]
 fn pgamma_smallx(x: f64, alph: f64, lower_tail: bool, log_p: bool) -> f64 {
     let mut sum = 0.0;
     let mut c = alph;
@@ -3850,6 +3894,7 @@ fn pgamma_smallx(x: f64, alph: f64, lower_tail: bool, log_p: bool) -> f64 {
 }
 
 /// `sum_{n >= 1} x^n / (y (y + 1) ... (y + n - 1))`, about `x / y` for large `y`.
+#[contraction::contract]
 fn pd_upper_series(x: f64, mut y: f64, log_p: bool) -> f64 {
     let mut term = x / y;
     let mut sum = term;
@@ -3865,6 +3910,7 @@ fn pd_upper_series(x: f64, mut y: f64, log_p: bool) -> f64 {
 }
 
 /// The continued fraction for the scaled upper-tail `F_gamma`, about `(y / d) (1 + (1 - y) / d)`.
+#[contraction::contract]
 fn pd_lower_cf(y: f64, d: f64) -> f64 {
     const MAX_IT: u32 = 200_000;
     let scale_factor = scale_factor();
@@ -3924,6 +3970,7 @@ fn pd_lower_cf(y: f64, d: f64) -> f64 {
 }
 
 /// `sum_{n >= 0} y (y - 1) ... (y - n) / lambda^(n + 1)`, about `y / lambda`.
+#[contraction::contract]
 fn pd_lower_series(lambda: f64, mut y: f64) -> f64 {
     let mut term = 1.0;
     let mut sum = 0.0;
@@ -3943,6 +3990,7 @@ fn pd_lower_series(lambda: f64, mut y: f64) -> f64 {
 
 /// `dnorm(x) / pnorm(x, lower_tail)` with more accuracy than the quotient, given `lp =
 /// pnorm(x, lower_tail, log = TRUE)` (Abramowitz and Stegun 26.2.12).
+#[contraction::contract]
 fn dpnorm(mut x: f64, mut lower_tail: bool, lp: f64) -> f64 {
     if x < 0.0 {
         x = -x;
@@ -3969,6 +4017,7 @@ fn dpnorm(mut x: f64, mut lower_tail: bool, lp: f64) -> f64 {
 
 /// The probability that a Poisson variate is at most `x`, by an asymptotic expansion in the
 /// normal distribution (Smith's, at members.aol.com/iandjmsmith/PoissonApprox.htm).
+#[contraction::contract]
 fn ppois_asymp(x: f64, lambda: f64, lower_tail: bool, log_p: bool) -> f64 {
     const COEFS_A: [f64; 8] = [
         -1e99,
@@ -4011,7 +4060,7 @@ fn ppois_asymp(x: f64, lambda: f64, lower_tail: bool, log_p: bool) -> f64 {
     }
     let mut elfb = x;
     let mut elfb_term = 1.0;
-    for coefficient in &COEFS_B[1..8] {
+    for &coefficient in &COEFS_B[1..8] {
         elfb += elfb_term * coefficient;
         elfb_term /= x;
     }
@@ -4030,6 +4079,7 @@ fn ppois_asymp(x: f64, lambda: f64, lower_tail: bool, log_p: bool) -> f64 {
 }
 
 /// The starting value of `qgamma`: AS 91's chi-squared approximations.
+#[contraction::contract]
 pub fn qchisq_appr(p: f64, nu: f64, g: f64, lower: bool, log: bool, tol: f64) -> f64 {
     const C7: f64 = 4.67;
     const C8: f64 = 6.66;
@@ -4079,6 +4129,7 @@ pub fn qchisq_appr(p: f64, nu: f64, g: f64, lower: bool, log: bool, tol: f64) ->
 /// The gamma quantile: AS 91's chi-squared approximation, then up to 1000 steps of a seven-term
 /// Taylor series on `pgamma`, then a Newton iteration on the log scale for the last digits (GNU
 /// R's `qgamma`).
+#[contraction::contract]
 pub fn qgamma(p: f64, alpha: f64, scale: f64, lower: bool, log: bool) -> f64 {
     const EPS1: f64 = 1e-2;
     const EPS2: f64 = 5e-7;
@@ -4248,6 +4299,7 @@ pub fn pexp(x: f64, scale: f64, lower: bool, log: bool) -> f64 {
     }
 }
 
+#[contraction::contract]
 pub fn qexp(p: f64, scale: f64, lower: bool, log: bool) -> f64 {
     if p.is_nan() || scale.is_nan() {
         return p + scale;
@@ -4261,6 +4313,7 @@ pub fn qexp(p: f64, scale: f64, lower: bool, log: bool) -> f64 {
     -scale * dt_clog(p, lower, log)
 }
 
+#[contraction::contract]
 pub fn dweibull(x: f64, shape: f64, scale: f64, log: bool) -> f64 {
     if x.is_nan() || shape.is_nan() || scale.is_nan() {
         return x + shape + scale;
@@ -4301,6 +4354,7 @@ pub fn pweibull(x: f64, shape: f64, scale: f64, lower: bool, log: bool) -> f64 {
     }
 }
 
+#[contraction::contract]
 pub fn qweibull(p: f64, shape: f64, scale: f64, lower: bool, log: bool) -> f64 {
     if p.is_nan() || shape.is_nan() || scale.is_nan() {
         return p + shape + scale;
@@ -4314,6 +4368,7 @@ pub fn qweibull(p: f64, shape: f64, scale: f64, lower: bool, log: bool) -> f64 {
     scale * (-dt_clog(p, lower, log)).powf(1.0 / shape)
 }
 
+#[contraction::contract]
 pub fn dlnorm(x: f64, meanlog: f64, sdlog: f64, log: bool) -> f64 {
     if x.is_nan() || meanlog.is_nan() || sdlog.is_nan() {
         return x + meanlog + sdlog;
@@ -4365,6 +4420,7 @@ pub fn qlnorm(p: f64, meanlog: f64, sdlog: f64, lower: bool, log: bool) -> f64 {
     qnorm(p, meanlog, sdlog, lower, log).exp()
 }
 
+#[contraction::contract]
 pub fn dcauchy(x: f64, location: f64, scale: f64, log: bool) -> f64 {
     if x.is_nan() || location.is_nan() || scale.is_nan() {
         return x + location + scale;
@@ -4456,6 +4512,7 @@ pub fn qcauchy(p: f64, location: f64, scale: f64, lower: bool, log: bool) -> f64
     location + if lower { -scale } else { scale } / tanpi_(p)
 }
 
+#[contraction::contract]
 pub fn dlogis(x: f64, location: f64, scale: f64, log: bool) -> f64 {
     if x.is_nan() || location.is_nan() || scale.is_nan() {
         return x + location + scale;
@@ -4499,6 +4556,7 @@ pub fn plogis(x: f64, location: f64, scale: f64, lower: bool, log: bool) -> f64 
     }
 }
 
+#[contraction::contract]
 pub fn qlogis(p: f64, location: f64, scale: f64, lower: bool, log: bool) -> f64 {
     if p.is_nan() || location.is_nan() || scale.is_nan() {
         return p + location + scale;
@@ -4529,6 +4587,7 @@ pub fn qlogis(p: f64, location: f64, scale: f64, lower: bool, log: bool) -> f64 
 // The beta distribution. The incomplete beta ratio is Didonato and Morris's ACM TOMS 708
 // (`bratio`), extended to return log probabilities without underflow.
 
+#[contraction::contract]
 pub fn dbeta(x: f64, a: f64, b: f64, log: bool) -> f64 {
     if x.is_nan() || a.is_nan() || b.is_nan() {
         return x + a + b;
@@ -4632,6 +4691,7 @@ fn log1_exp_toms(x: f64) -> f64 {
 
 /// The incomplete beta ratio `I_x(a, b)` and its complement `1 - I_x(a, b)`, with `y = 1 - x`
 /// passed separately for accuracy near one, and TOMS 708's error code.
+#[contraction::contract]
 fn bratio(a: f64, b: f64, x: f64, y: f64, log: bool) -> (f64, f64, i32) {
     let mut eps = 2.0 * (0.5 * DBL_EPSILON);
     let mut w = d0(log);
@@ -4935,6 +4995,7 @@ fn finish(w: f64, w1: f64, do_swap: bool, ierr: i32) -> (f64, f64, i32) {
 }
 
 /// `I_x(a, b)` for `b < min(eps, eps * a)` and `x <= 1/2`.
+#[contraction::contract]
 fn fpser(a: f64, b: f64, x: f64, eps: f64, log: bool) -> f64 {
     let mut answer;
     if log {
@@ -4975,6 +5036,7 @@ fn fpser(a: f64, b: f64, x: f64, eps: f64, log: bool) -> f64 {
 }
 
 /// `I_{1-x}(b, a)` for `a <= min(eps, eps * b)`, `b x <= 1` and `x <= 1/2`.
+#[contraction::contract]
 fn apser(a: f64, b: f64, x: f64, eps: f64) -> f64 {
     const G: f64 = 0.577215664901533;
     let bx = b * x;
@@ -5000,6 +5062,7 @@ fn apser(a: f64, b: f64, x: f64, eps: f64) -> f64 {
 }
 
 /// The power series of `I_x(a, b)` for `b <= 1` or `b x <= 0.7`.
+#[contraction::contract]
 fn bpser(a: f64, b: f64, x: f64, eps: f64, log: bool) -> f64 {
     if x == 0.0 {
         return d0(log);
@@ -5114,6 +5177,7 @@ fn bpser(a: f64, b: f64, x: f64, eps: f64, log: bool) -> f64 {
 }
 
 /// `I_x(a, b) - I_x(a + n, b)` for a positive integer `n`.
+#[contraction::contract]
 #[allow(clippy::too_many_arguments)]
 fn bup(a: f64, b: f64, x: f64, y: f64, n: i32, eps: f64, log: bool) -> f64 {
     let apb = a + b;
@@ -5174,6 +5238,7 @@ fn bup(a: f64, b: f64, x: f64, y: f64, n: i32, eps: f64, log: bool) -> f64 {
 }
 
 /// The continued fraction of `I_x(a, b)` for `a, b > 1`, with `lambda = (a + b) y - b`.
+#[contraction::contract]
 fn bfrac(a: f64, b: f64, x: f64, y: f64, lambda: f64, eps: f64, log: bool) -> f64 {
     if !finite(lambda) {
         return f64::NAN;
@@ -5256,6 +5321,7 @@ fn bfrac(a: f64, b: f64, x: f64, y: f64, lambda: f64, eps: f64, log: bool) -> f6
 }
 
 /// `x^a y^b / Beta(a, b)`.
+#[contraction::contract]
 fn brcomp(a: f64, b: f64, x: f64, y: f64, log: bool) -> f64 {
     const CONST: f64 = 0.398942280401433;
     if x == 0.0 || y == 0.0 {
@@ -5372,6 +5438,7 @@ fn brcomp(a: f64, b: f64, x: f64, y: f64, log: bool) -> f64 {
 }
 
 /// `exp(mu) x^a y^b / Beta(a, b)`.
+#[contraction::contract]
 fn brcmp1(mu: i32, a: f64, b: f64, x: f64, y: f64, log: bool) -> f64 {
     const CONST: f64 = 0.398942280401433;
     let a0 = a.min(b);
@@ -5478,6 +5545,7 @@ fn brcmp1(mu: i32, a: f64, b: f64, x: f64, y: f64, log: bool) -> f64 {
 
 /// The asymptotic expansion of `I_x(a, b)` for large `a` and `b <= 1`, added to `w` (on the
 /// log scale when `log_w`).
+#[contraction::contract]
 #[allow(clippy::too_many_arguments)]
 fn bgrat(a: f64, b: f64, x: f64, y: f64, w: &mut f64, eps: f64, ierr: &mut i32, log_w: bool) {
     const N_TERMS: usize = 30;
@@ -5576,6 +5644,7 @@ fn bgrat(a: f64, b: f64, x: f64, y: f64, w: &mut f64, eps: f64, ierr: &mut i32, 
 }
 
 /// `Q(a, x) / r` with `r = exp(-x) x^a / gamma(a)` and `a <= 1`.
+#[contraction::contract]
 fn grat_r(a: f64, x: f64, log_r: f64, eps: f64) -> f64 {
     if a * x == 0.0 {
         if x <= a {
@@ -5641,6 +5710,7 @@ fn grat_r(a: f64, x: f64, log_r: f64, eps: f64) -> f64 {
 
 /// The asymptotic expansion of `I_x(a, b)` for large `a` and `b`, with
 /// `lambda = (a + b) y - b >= 0`.
+#[contraction::contract]
 fn basym(a: f64, b: f64, lambda: f64, eps: f64, log: bool) -> f64 {
     const NUM_IT: usize = 20;
     const E0: f64 = 1.12837916709551;
@@ -5736,6 +5806,7 @@ fn basym(a: f64, b: f64, lambda: f64, eps: f64, log: bool) -> f64 {
 
 /// TOMS 708's bounds on `exp`: the largest `w` with finite `exp(w)` for `l == 0`, otherwise
 /// the most negative `w` with nonzero `exp(w)`, each with a little room to spare.
+#[contraction::contract]
 fn exparg(l: i32) -> f64 {
     const LNB: f64 = 0.69314718055995;
     let m = if l == 0 {
@@ -5747,6 +5818,7 @@ fn exparg(l: i32) -> f64 {
 }
 
 /// `exp(mu + x)`.
+#[contraction::contract]
 fn esum(mu: i32, x: f64, log: bool) -> f64 {
     if log {
         return x + mu as f64;
@@ -5773,6 +5845,7 @@ fn esum(mu: i32, x: f64, log: bool) -> f64 {
 }
 
 /// `exp(x) - 1`.
+#[contraction::contract]
 fn rexpm1(x: f64) -> f64 {
     const P1: f64 = 9.14041914819518e-10;
     const P2: f64 = 0.0238082361044469;
@@ -5793,6 +5866,7 @@ fn rexpm1(x: f64) -> f64 {
 }
 
 /// `log(1 + a)`.
+#[contraction::contract]
 fn alnrel(a: f64) -> f64 {
     const P1: f64 = -1.29418923021993;
     const P2: f64 = 0.405303492862024;
@@ -5810,6 +5884,7 @@ fn alnrel(a: f64) -> f64 {
 }
 
 /// `x - log(1 + x)`.
+#[contraction::contract]
 fn rlog1(x: f64) -> f64 {
     const A: f64 = 0.0566749439387324;
     const B: f64 = 0.0456512608815524;
@@ -5880,6 +5955,7 @@ const ERF_S: [f64; 4] = [
 ];
 const ERF_C: f64 = 0.564189583547756;
 
+#[contraction::contract]
 fn erf_middle(ax: f64) -> f64 {
     let p = &ERF_P;
     let q = &ERF_Q;
@@ -5895,6 +5971,7 @@ fn erf_middle(ax: f64) -> f64 {
 }
 
 /// The error function, TOMS 708's rational approximations.
+#[contraction::contract]
 fn erf_toms(x: f64) -> f64 {
     let ax = x.abs();
     if ax <= 0.5 {
@@ -5920,6 +5997,7 @@ fn erf_toms(x: f64) -> f64 {
 }
 
 /// `erfc(x)` for `ind == 0`, otherwise `exp(x^2) erfc(x)`.
+#[contraction::contract]
 fn erfc1(ind: i32, x: f64) -> f64 {
     let ax = x.abs();
     if ax <= 0.5 {
@@ -5964,6 +6042,7 @@ fn erfc1(ind: i32, x: f64) -> f64 {
 }
 
 /// `1/gamma(a + 1) - 1` for `-0.5 <= a <= 1.5`.
+#[contraction::contract]
 fn gam1(a: f64) -> f64 {
     let d = a - 0.5;
     let t = if d > 0.0 { d - 0.5 } else { a };
@@ -6025,6 +6104,7 @@ fn gam1(a: f64) -> f64 {
 }
 
 /// `log(gamma(1 + a))` for `-0.2 <= a <= 1.25`.
+#[contraction::contract]
 fn gamln1(a: f64) -> f64 {
     if a < 0.6 {
         const P: [f64; 7] = [
@@ -6072,6 +6152,7 @@ fn gamln1(a: f64) -> f64 {
 
 /// The digamma function, Cody, Strecok and Thacher's rational approximations as TOMS 708
 /// uses them; zero signals an argument it cannot handle.
+#[contraction::contract]
 fn psi(x: f64) -> f64 {
     const PIOV4: f64 = 0.785398163397448;
     const DX0: f64 = 1.461632144968362341262659542325721325;
@@ -6176,6 +6257,7 @@ fn psi(x: f64) -> f64 {
 }
 
 /// `log(Beta(a0, b0))`.
+#[contraction::contract]
 fn betaln(a0: f64, b0: f64) -> f64 {
     const E: f64 = 0.918938533204673;
     let mut a = a0.min(b0);
@@ -6239,6 +6321,7 @@ fn betaln(a0: f64, b0: f64) -> f64 {
 }
 
 /// `log(gamma(a + b))` for `1 <= a, b <= 2`.
+#[contraction::contract]
 fn gsumln(a: f64, b: f64) -> f64 {
     let x = a + b - 2.0;
     if x <= 0.25 {
@@ -6260,6 +6343,7 @@ const DEL_C: [f64; 6] = [
 ];
 
 /// `del(a0) + del(b0) - del(a0 + b0)` where `del` is Stirling's remainder, for `a0, b0 >= 8`.
+#[contraction::contract]
 fn bcorr(a0: f64, b0: f64) -> f64 {
     let c = &DEL_C;
     let a = a0.min(b0);
@@ -6285,6 +6369,7 @@ fn bcorr(a0: f64, b0: f64) -> f64 {
 }
 
 /// `log(gamma(b) / gamma(a + b))` for `b >= 8`.
+#[contraction::contract]
 fn algdiv(a: f64, b: f64) -> f64 {
     let co = &DEL_C;
     let (h, c, x, d);
@@ -6316,6 +6401,7 @@ fn algdiv(a: f64, b: f64) -> f64 {
 }
 
 /// `log(gamma(a))` for positive `a`.
+#[contraction::contract]
 fn gamln(a: f64) -> f64 {
     const D: f64 = 0.418938533204673;
     let c = &DEL_C;
@@ -6357,6 +6443,7 @@ const N_NEWTON_FREE: i32 = 4;
 
 /// Returns `[qbeta, 1 - qbeta]`, the second useful when the quantile is close to one. With
 /// `log_q_cut` infinite the results are on the log scale.
+#[contraction::contract]
 #[allow(clippy::too_many_lines, unused_assignments)]
 fn qbeta_raw(
     alpha: f64,
@@ -6785,6 +6872,7 @@ fn qbeta_raw(
 // The binomial, negative binomial, geometric and hypergeometric distributions.
 
 /// The binomial density by Loader's saddle point, with `q = 1 - p` passed separately.
+#[contraction::contract]
 pub fn dbinom_raw(x: f64, n: f64, p: f64, q: f64, log: bool) -> f64 {
     if p == 0.0 {
         return if x == 0.0 { d1(log) } else { d0(log) };
@@ -6889,6 +6977,7 @@ pub fn pbinom(x: f64, n: f64, p: f64, lower: bool, log: bool) -> f64 {
 /// Johnson, Kemp and Kotz (2005), section 1.8). `p` is first nudged by a few units in the last
 /// place so that a probability that was rounded on the way in still finds its own integer, and a
 /// start past 4096 walks in shrinking strides.
+#[contraction::contract]
 #[allow(clippy::too_many_arguments)]
 fn discrete_quantile(
     mut p: f64,
@@ -6983,6 +7072,7 @@ fn discrete_quantile(
     }
 }
 
+#[contraction::contract]
 pub fn qbinom(p: f64, n: f64, pr: f64, lower: bool, log: bool) -> f64 {
     if p.is_nan() || n.is_nan() || pr.is_nan() {
         return p + n + pr;
@@ -7019,6 +7109,7 @@ pub fn qbinom(p: f64, n: f64, pr: f64, lower: bool, log: bool) -> f64 {
     )
 }
 
+#[contraction::contract]
 pub fn dnbinom(x: f64, size: f64, prob: f64, log: bool) -> f64 {
     if x.is_nan() || size.is_nan() || prob.is_nan() {
         return x + size + prob;
@@ -7066,6 +7157,7 @@ pub fn dnbinom(x: f64, size: f64, prob: f64, log: bool) -> f64 {
 }
 
 /// `x (x - 1) / (2 size)`, from R 4.5.1 on without overflow for huge `x`.
+#[contraction::contract]
 fn x_choose_two_over(x: f64, size: f64) -> f64 {
     if !r_at_least_release(4, 5, 1) {
         return x * (x - 1.0) / (2.0 * size);
@@ -7077,6 +7169,7 @@ fn x_choose_two_over(x: f64, size: f64) -> f64 {
     }
 }
 
+#[contraction::contract]
 pub fn dnbinom_mu(x: f64, size: f64, mu: f64, log: bool) -> f64 {
     if x.is_nan() || size.is_nan() || mu.is_nan() {
         return x + size + mu;
@@ -7183,6 +7276,7 @@ pub fn pnbinom_mu(x: f64, size: f64, mu: f64, lower: bool, log: bool) -> f64 {
     if lower { w } else { wc }
 }
 
+#[contraction::contract]
 pub fn qnbinom(p: f64, size: f64, prob: f64, lower: bool, log: bool) -> f64 {
     if p.is_nan() || size.is_nan() || prob.is_nan() {
         return p + size + prob;
@@ -7209,6 +7303,7 @@ pub fn qnbinom(p: f64, size: f64, prob: f64, lower: bool, log: bool) -> f64 {
     })
 }
 
+#[contraction::contract]
 pub fn qnbinom_mu(p: f64, size: f64, mu: f64, lower: bool, log: bool) -> f64 {
     if size == f64::INFINITY {
         return qpois(p, mu, lower, log);
@@ -7234,6 +7329,7 @@ pub fn qnbinom_mu(p: f64, size: f64, mu: f64, lower: bool, log: bool) -> f64 {
     })
 }
 
+#[contraction::contract]
 pub fn dgeom(x: f64, p: f64, log: bool) -> f64 {
     if x.is_nan() || p.is_nan() {
         return x + p;
@@ -7249,6 +7345,7 @@ pub fn dgeom(x: f64, p: f64, log: bool) -> f64 {
     if log { p.ln() + prob } else { p * prob }
 }
 
+#[contraction::contract]
 pub fn pgeom(x: f64, p: f64, lower: bool, log: bool) -> f64 {
     if x.is_nan() || p.is_nan() {
         return x + p;
@@ -7299,6 +7396,7 @@ pub fn qgeom(p: f64, prob: f64, lower: bool, log: bool) -> f64 {
     fmax2(0.0, (quotient - 1.0 - 1e-12).ceil())
 }
 
+#[contraction::contract]
 pub fn dhyper(x: f64, r: f64, b: f64, n: f64, log: bool) -> f64 {
     if x.is_nan() || r.is_nan() || b.is_nan() || n.is_nan() {
         return x + r + b + n;
@@ -7325,6 +7423,7 @@ pub fn dhyper(x: f64, r: f64, b: f64, n: f64, log: bool) -> f64 {
 }
 
 /// `phyper(x) / dhyper(x)` in the lower tail, for `x (NR + NB) <= n NR`.
+#[contraction::contract]
 fn pdhyper(x: f64, nr: f64, nb: f64, n: f64, log: bool) -> f64 {
     let mut x = x;
     let mut sum = LongDouble::ZERO;
@@ -7338,6 +7437,7 @@ fn pdhyper(x: f64, nr: f64, nb: f64, n: f64, log: bool) -> f64 {
     if log { sum.ln_1p() } else { 1.0 + sum }
 }
 
+#[contraction::contract]
 pub fn phyper(x: f64, nr: f64, nb: f64, n: f64, lower: bool, log: bool) -> f64 {
     if x.is_nan() || nr.is_nan() || nb.is_nan() || n.is_nan() {
         return x + nr + nb + n;
@@ -7369,10 +7469,12 @@ pub fn phyper(x: f64, nr: f64, nb: f64, n: f64, lower: bool, log: bool) -> f64 {
     if log {
         dt_log_of_log(d + pd, lower)
     } else {
-        d_lval(d * pd, lower)
+        // `d_lval`, a macro in GNU R, so the product stands in the difference.
+        if lower { d * pd } else { 0.5 - d * pd + 0.5 }
     }
 }
 
+#[contraction::contract]
 pub fn qhyper(p: f64, nr: f64, nb: f64, n: f64, lower: bool, log: bool) -> f64 {
     if p.is_nan() || nr.is_nan() || nb.is_nan() || n.is_nan() {
         return p + nr + nb + n;
@@ -7465,6 +7567,7 @@ pub fn qpois(p: f64, lambda: f64, lower: bool, log: bool) -> f64 {
     })
 }
 
+#[contraction::contract]
 pub fn dt(x: f64, n: f64, log: bool) -> f64 {
     if x.is_nan() || n.is_nan() {
         return x + n;
@@ -7501,6 +7604,7 @@ pub fn dt(x: f64, n: f64, log: bool) -> f64 {
     (t - u).exp() * M_1_SQRT_2PI * i_sqrt
 }
 
+#[contraction::contract]
 pub fn pt(x: f64, n: f64, lower: bool, log: bool) -> f64 {
     if x.is_nan() || n.is_nan() {
         return x + n;
@@ -7541,6 +7645,7 @@ pub fn pt(x: f64, n: f64, lower: bool, log: bool) -> f64 {
 
 /// Student's t quantile by Hill's algorithm 396 with a two-term Taylor refinement (Hill 1981),
 /// bisection below one degree of freedom.
+#[contraction::contract]
 pub fn qt(p: f64, ndf: f64, lower: bool, log: bool) -> f64 {
     const EPS: f64 = 1e-12;
     if p.is_nan() || ndf.is_nan() {
@@ -7718,6 +7823,7 @@ pub fn qt(p: f64, ndf: f64, lower: bool, log: bool) -> f64 {
     q
 }
 
+#[contraction::contract]
 pub fn df(x: f64, m: f64, n: f64, log: bool) -> f64 {
     if x.is_nan() || m.is_nan() || n.is_nan() {
         return x + m + n;
@@ -7765,6 +7871,7 @@ pub fn df(x: f64, m: f64, n: f64, log: bool) -> f64 {
     if log { f.ln() + dens } else { f * dens }
 }
 
+#[contraction::contract]
 pub fn pf(x: f64, df1: f64, df2: f64, lower: bool, log: bool) -> f64 {
     if x.is_nan() || df1.is_nan() || df2.is_nan() {
         return x + df2 + df1;
@@ -7801,6 +7908,7 @@ pub fn pf(x: f64, df1: f64, df2: f64, lower: bool, log: bool) -> f64 {
     if value.is_nan() { f64::NAN } else { value }
 }
 
+#[contraction::contract]
 pub fn qf(p: f64, df1: f64, df2: f64, lower: bool, log: bool) -> f64 {
     if p.is_nan() || df1.is_nan() || df2.is_nan() {
         return p + df1 + df2;
@@ -7824,6 +7932,7 @@ pub fn qf(p: f64, df1: f64, df2: f64, lower: bool, log: bool) -> f64 {
     if value.is_nan() { f64::NAN } else { value }
 }
 
+#[contraction::contract]
 pub fn dnf(x: f64, df1: f64, df2: f64, ncp: f64, log: bool) -> f64 {
     if x.is_nan() || df1.is_nan() || df2.is_nan() || ncp.is_nan() {
         return x + df2 + df1 + ncp;
@@ -7861,6 +7970,7 @@ pub fn dnf(x: f64, df1: f64, df2: f64, ncp: f64, log: bool) -> f64 {
     }
 }
 
+#[contraction::contract]
 pub fn pnf(x: f64, df1: f64, df2: f64, ncp: f64, lower: bool, log: bool) -> f64 {
     if x.is_nan() || df1.is_nan() || df2.is_nan() || ncp.is_nan() {
         return x + df2 + df1 + ncp;
@@ -7889,6 +7999,7 @@ pub fn pnf(x: f64, df1: f64, df2: f64, ncp: f64, lower: bool, log: bool) -> f64 
     )
 }
 
+#[contraction::contract]
 pub fn qnf(p: f64, df1: f64, df2: f64, ncp: f64, lower: bool, log: bool) -> f64 {
     if p.is_nan() || df1.is_nan() || df2.is_nan() || ncp.is_nan() {
         return p + df1 + df2 + ncp;
@@ -7906,6 +8017,7 @@ pub fn qnf(p: f64, df1: f64, df2: f64, ncp: f64, lower: bool, log: bool) -> f64 
     y / (1.0 - y) * (df2 / df1)
 }
 
+#[contraction::contract]
 pub fn dnt(x: f64, df: f64, ncp: f64, log: bool) -> f64 {
     if x.is_nan() || df.is_nan() {
         return x + df;
@@ -7936,6 +8048,7 @@ pub fn dnt(x: f64, df: f64, ncp: f64, log: bool) -> f64 {
     if log { u } else { u.exp() }
 }
 
+#[contraction::contract]
 pub fn qnt(p: f64, df: f64, ncp: f64, lower: bool, log: bool) -> f64 {
     const ACCU: f64 = 1e-13;
     const EPS: f64 = 1e-11;
@@ -7986,6 +8099,7 @@ pub fn qnt(p: f64, df: f64, ncp: f64, lower: bool, log: bool) -> f64 {
 
 /// The probability that the range of `cc` standard normal samples is below `w`, raised to
 /// the power `rr`, by 12-point Gauss-Legendre quadrature.
+#[contraction::contract]
 fn wprob(w: f64, rr: f64, cc: f64) -> f64 {
     const NLEG: usize = 12;
     const IHALF: usize = 6;
@@ -8069,6 +8183,7 @@ fn wprob(w: f64, rr: f64, cc: f64) -> f64 {
     if pr_w >= 1.0 { 1.0 } else { pr_w }
 }
 
+#[contraction::contract]
 pub fn ptukey(q: f64, rr: f64, cc: f64, df: f64, lower: bool, log: bool) -> f64 {
     const NLEGQ: usize = 16;
     const IHALFQ: usize = 8;
@@ -8155,7 +8270,8 @@ pub fn ptukey(q: f64, rr: f64, cc: f64, df: f64, lower: bool, log: bool) -> f64 
                     q * (((-(XLEGQ[j] * ulen)) + twa1) * 0.5).sqrt()
                 };
                 let wprb = wprob(qsqz, rr, cc);
-                otsum += (wprb * ALEGQ[j]) * t1.exp();
+                let rotsum = (wprb * ALEGQ[j]) * t1.exp();
+                otsum += rotsum;
             }
         }
         if i as f64 * ulen >= 1.0 && otsum <= EPS2 {
@@ -8173,6 +8289,7 @@ pub fn ptukey(q: f64, rr: f64, cc: f64, df: f64, lower: bool, log: bool) -> f64 
 }
 
 /// Odeh and Evans's starting value for `qtukey`.
+#[contraction::contract]
 fn qinv(p: f64, c: f64, v: f64) -> f64 {
     const P0: f64 = 0.322232421088;
     const Q0: f64 = 0.993484626060e-01;
@@ -8205,6 +8322,7 @@ fn qinv(p: f64, c: f64, v: f64) -> f64 {
     t * (q * (c - 1.0).ln() + C5)
 }
 
+#[contraction::contract]
 pub fn qtukey(p: f64, rr: f64, cc: f64, df: f64, lower: bool, log: bool) -> f64 {
     const EPS: f64 = 0.0001;
     const MAXITER: i32 = 50;
@@ -8341,6 +8459,7 @@ impl WilcoxMemo {
 
     /// GNU R's `cwilcox(k, m, n)` up to its memo read: the folding of `k` into the lower half,
     /// the ordering `i <= j`, and the rewrite of `k < j` to `(k, i, k)`.
+    #[contraction::contract]
     fn step(&mut self, k: i64, m: usize, n: usize) -> WilcoxStep {
         let (mut k, mut m, mut n) = (k, m, n);
         loop {
@@ -8378,6 +8497,7 @@ impl WilcoxMemo {
 /// The rounded sample sizes as table dimensions, or the function's result when they are too large:
 /// GNU R's error for one that is no `int`, and `NaN` for two that need a table larger than
 /// `MAX_COUNT_CELLS`.
+#[contraction::contract]
 fn wilcox_sizes(m: f64, n: f64) -> Result<(usize, usize), f64> {
     for (name, size) in [("m", m), ("n", n)] {
         if size > f64::from(i32::MAX) {
@@ -8456,6 +8576,7 @@ pub fn wilcox_free() {
 /// The number of choices with Mann-Whitney statistic `k`, by Löffler's recursion
 /// `w[k] = sum(w[i] sigma[k - i]) / k`, where `sigma` sums the divisors of `k` up to `m`
 /// less those from `n + 1` to `m + n`. `filled` counts the entries of `w` computed so far.
+#[contraction::contract]
 fn cwilcox(k: usize, m: usize, n: usize) -> f64 {
     let total = m * n;
     if k > total {
@@ -8511,6 +8632,7 @@ fn cwilcox(k: usize, m: usize, n: usize) -> f64 {
     })
 }
 
+#[contraction::contract]
 pub fn dwilcox(x: f64, m: f64, n: f64, log: bool) -> f64 {
     if x.is_nan() || m.is_nan() || n.is_nan() {
         return x + m + n;
@@ -8541,6 +8663,7 @@ pub fn dwilcox(x: f64, m: f64, n: f64, log: bool) -> f64 {
     }
 }
 
+#[contraction::contract]
 pub fn pwilcox(q: f64, m: f64, n: f64, lower: bool, log: bool) -> f64 {
     if q.is_nan() || m.is_nan() || n.is_nan() {
         return q + m + n;
@@ -8581,6 +8704,7 @@ pub fn pwilcox(q: f64, m: f64, n: f64, lower: bool, log: bool) -> f64 {
     dt_val(p, lower, log)
 }
 
+#[contraction::contract]
 pub fn qwilcox(x: f64, m: f64, n: f64, lower: bool, log: bool) -> f64 {
     if x.is_nan() || m.is_nan() || n.is_nan() {
         return x + m + n;
@@ -8636,6 +8760,7 @@ pub fn qwilcox(x: f64, m: f64, n: f64, lower: bool, log: bool) -> f64 {
 }
 
 /// Whether `signrank_counts(n)` fits in `MAX_COUNT_CELLS`; a larger `n` gives `NaN`.
+#[contraction::contract]
 fn signrank_valid(n: f64) -> bool {
     if n.is_finite() && n * (n + 1.0) / 2.0 <= MAX_COUNT_CELLS {
         return true;
@@ -8654,6 +8779,7 @@ thread_local! {
 /// The number of subsets of `1..=n` with each sum from 0 to the middle sum `n (n + 1) / 4`.
 /// The counts are symmetric about the middle, so, as in GNU R, only the lower half is built
 /// and [`signrank_count`] reflects a larger sum into it.
+#[contraction::contract]
 fn signrank_counts(n: usize) -> Rc<[f64]> {
     debug_assert!(signrank_valid(n as f64));
     if let Some(counts) = SIGNRANK_COUNTS.with_borrow(|table| {
@@ -8686,6 +8812,7 @@ fn signrank_counts(n: usize) -> Rc<[f64]> {
 }
 
 /// The number of subsets of `1..=n` that sum to `sum`, at most `n (n + 1) / 2`.
+#[contraction::contract]
 fn signrank_count(counts: &[f64], n: usize, sum: usize) -> f64 {
     counts[sum.min(n * (n + 1) / 2 - sum)]
 }
@@ -8695,6 +8822,7 @@ pub fn signrank_free() {
     SIGNRANK_COUNTS.with_borrow_mut(|table| *table = None);
 }
 
+#[contraction::contract]
 pub fn dsignrank(x: f64, n: f64, log: bool) -> f64 {
     if x.is_nan() || n.is_nan() {
         return x + n;
@@ -8715,6 +8843,7 @@ pub fn dsignrank(x: f64, n: f64, log: bool) -> f64 {
     d_exp(count.ln() - n as f64 * M_LN2, log)
 }
 
+#[contraction::contract]
 pub fn psignrank(x: f64, n: f64, lower: bool, log: bool) -> f64 {
     if x.is_nan() || n.is_nan() {
         return x + n;
@@ -8743,12 +8872,12 @@ pub fn psignrank(x: f64, n: f64, lower: bool, log: bool) -> f64 {
     let mut p = 0.0;
     let mut lower = lower;
     if x <= n * (n + 1.0) / 4.0 {
-        for count in &counts[..=x as usize] {
+        for &count in &counts[..=x as usize] {
             p += count * f;
         }
     } else {
         let x = n * (n + 1.0) / 2.0 - x;
-        for count in &counts[..x as usize] {
+        for &count in &counts[..x as usize] {
             p += count * f;
         }
         lower = !lower;
@@ -8756,6 +8885,7 @@ pub fn psignrank(x: f64, n: f64, lower: bool, log: bool) -> f64 {
     dt_val(p, lower, log)
 }
 
+#[contraction::contract]
 pub fn qsignrank(x: f64, n: f64, lower: bool, log: bool) -> f64 {
     if x.is_nan() || n.is_nan() {
         return x + n;
@@ -8840,6 +8970,7 @@ fn bessel_limits_widened() -> bool {
     r_at_least_release(4, 6, 2)
 }
 
+#[contraction::contract]
 pub fn bessel_i(x: f64, alpha: f64, expo: f64) -> f64 {
     if x.is_nan() || alpha.is_nan() {
         return x + alpha;
@@ -8900,6 +9031,7 @@ pub fn bessel_i(x: f64, alpha: f64, expo: f64) -> f64 {
     value
 }
 
+#[contraction::contract]
 pub fn bessel_j(x: f64, alpha: f64) -> f64 {
     if x.is_nan() || alpha.is_nan() {
         return x + alpha;
@@ -9004,6 +9136,7 @@ pub fn bessel_k(x: f64, alpha: f64, expo: f64) -> f64 {
     value
 }
 
+#[contraction::contract]
 pub fn bessel_y(x: f64, alpha: f64) -> f64 {
     if x.is_nan() || alpha.is_nan() {
         return x + alpha;
@@ -9107,6 +9240,7 @@ fn order_index(n: i64) -> usize {
 
 /// `I_(alpha + k)(x)`, or `exp(-x) I_(alpha + k)(x)` for `ize == 2`, into `bi[k]` for
 /// `0 <= alpha < 1`, by Olver and Sookne's backward recurrence (Cody's RIBESL). Returns `ncalc`.
+#[contraction::contract]
 fn i_bessel(x: f64, alpha: f64, ize: i32, bi: &mut [f64]) -> i64 {
     const CONST: f64 = 1.585;
     let nb = bi.len() as i64;
@@ -9364,6 +9498,7 @@ fn i_bessel(x: f64, alpha: f64, ize: i32, bi: &mut [f64]) -> i64 {
 /// `J_(alpha + k)(x)` into `b[k]` for `0 <= alpha < 1` (Cody's RJBESL): the ascending series
 /// for small x, the asymptotic series for large x and not much larger orders, and Olver and
 /// Sookne's backward recurrence otherwise. Returns `ncalc`.
+#[contraction::contract]
 fn j_bessel(x: f64, alpha: f64, b: &mut [f64]) -> i64 {
     const PI2: f64 = 0.636619772367581343075535;
     const TWOPI1: f64 = 6.28125;
@@ -9699,6 +9834,7 @@ fn j_bessel(x: f64, alpha: f64, b: &mut [f64]) -> i64 {
 
 /// `K_(alpha + k)(x)`, or `exp(x) K_(alpha + k)(x)` for `ize == 2`, into `bk[k]` for
 /// `0 <= alpha < 1`, by Temme's and Campbell's methods (Cody's RKBESL). Returns `ncalc`.
+#[contraction::contract]
 fn k_bessel(x: f64, alpha: f64, ize: i32, bk: &mut [f64]) -> i64 {
     /// `log(2)` less Euler's constant.
     const A: f64 = 0.11593151565841244881;
@@ -10031,6 +10167,7 @@ fn bessel_k_ratios_to_values(bk: &mut [f64], ncalc: i64) -> i64 {
 /// `Y_(alpha + k)(x)` into `by[k]` for `0 <= alpha < 1` (Cody's RYBESL): Temme's series below
 /// x = 3, Temme's continued fraction below 16 and Campbell's asymptotic series above, then the
 /// forward recurrence. Returns `ncalc`.
+#[contraction::contract]
 fn y_bessel(x: f64, alpha: f64, by: &mut [f64]) -> i64 {
     /// The Chebyshev coefficients of `1 / gamma(1 - x)` for `|x| <= 1/2`.
     const CH: [f64; 21] = [
@@ -10304,6 +10441,7 @@ fn y_bessel(x: f64, alpha: f64, by: &mut [f64]) -> i64 {
 
 /// Cody's rational approximation to `gamma(x)`, which the Bessel routines use in place of
 /// [`gammafn`].
+#[contraction::contract]
 fn gamma_cody(x: f64) -> f64 {
     const SQRTPI: f64 = 0.9189385332046727417803297;
     const XBIG: f64 = 171.624;

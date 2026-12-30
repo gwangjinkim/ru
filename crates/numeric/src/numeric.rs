@@ -28,8 +28,14 @@
     clippy::type_complexity
 )]
 
+// `#[contract]` writes paths from the crate's root, in this crate too.
+extern crate self as numeric;
+
+pub mod blas;
 pub mod c_format;
+pub mod contraction;
 pub mod fft;
+pub mod fortran_blas;
 pub mod linpack;
 pub mod long_double;
 pub mod product;

@@ -628,6 +628,15 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "3d52eff69cd5e647efe296129160853a42795992097e8af39800e1060caeea9b"
 
 [[package]]
+name = "contraction"
+version = "0.5.1"
+dependencies = [
+ "proc-macro2",
+ "quote",
+ "syn 2.0.106",
+]
+
+[[package]]
 name = "core-foundation"
 version = "0.10.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1453,6 +1462,7 @@ version = "0.5.1"
 dependencies = [
  "ab_glyph",
  "bincode",
+ "contraction",
  "flate2",
  "heap",
  "interp",
@@ -1926,6 +1936,7 @@ name = "interp"
 version = "0.5.1"
 dependencies = [
  "bzip2",
+ "contraction",
  "encoding_rs",
  "fancy-regex",
  "flate2",
@@ -2516,6 +2527,7 @@ dependencies = [
 name = "numeric"
 version = "0.5.1"
 dependencies = [
+ "contraction",
  "heap",
  "libc",
  "rustc-hash",
@@ -4464,6 +4476,7 @@ checksum = "a2eb9349b6444b326872e140eb1cf5e7c522154d69e7a0ffb0fb81c06b37543f"
 name = "stats"
 version = "0.5.1"
 dependencies = [
+ "contraction",
  "heap",
  "interp",
  "libc",

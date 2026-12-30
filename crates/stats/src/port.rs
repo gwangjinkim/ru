@@ -358,6 +358,7 @@ mod code {
     pub const BAD_START: i32 = 63;
 }
 
+#[contraction::contract(fortran)]
 unsafe fn minimize(
     model: &mut LeastSquares<'_>,
     start: &[f64],
@@ -572,6 +573,7 @@ fn free_variables(x: &[f64], gradient: &[f64], lower: &[f64], upper: &[f64]) -> 
 
 /// The decrease the quadratic model predicts for the full Newton step over the free
 /// variables, `g' H^-1 g / 2`, or `None` when that part of `H` is not positive definite.
+#[contraction::contract(fortran)]
 fn newton_reduction(hessian: &[f64], gradient: &[f64], free: &[bool], n: usize) -> Option<f64> {
     let indices: Vec<usize> = (0..n).filter(|&i| free[i]).collect();
     if indices.is_empty() {
@@ -594,6 +596,7 @@ fn newton_reduction(hessian: &[f64], gradient: &[f64], free: &[bool], n: usize) 
 /// radius`: the Newton step when it fits, otherwise `(H + mu D^2) s = -g` with `mu` found by
 /// Newton's method on `1/||D s|| = 1/radius`, after Moré and Sorensen. The flag says whether
 /// the step is the Newton step.
+#[contraction::contract(fortran)]
 fn trust_region_step(
     hessian: &[f64],
     gradient: &[f64],
@@ -700,6 +703,7 @@ fn trust_region_step(
 
 /// Factors a symmetric column-major matrix in place into its lower Cholesky factor `L`,
 /// returning false when the matrix is not numerically positive definite.
+#[contraction::contract(fortran)]
 fn cholesky(matrix: &mut [f64], size: usize) -> bool {
     for j in 0..size {
         let mut diagonal = matrix[j * size + j];
@@ -723,6 +727,7 @@ fn cholesky(matrix: &mut [f64], size: usize) -> bool {
 }
 
 /// Solves `L y = b` for the lower factor `cholesky` left in `factor`.
+#[contraction::contract(fortran)]
 fn forward_substitute(factor: &[f64], size: usize, rhs: &[f64]) -> Vec<f64> {
     let mut solution = rhs.to_vec();
     for i in 0..size {
@@ -735,6 +740,7 @@ fn forward_substitute(factor: &[f64], size: usize, rhs: &[f64]) -> Vec<f64> {
 }
 
 /// Solves `L' x = y` for the lower factor `cholesky` left in `factor`.
+#[contraction::contract(fortran)]
 fn backward_substitute(factor: &[f64], size: usize, rhs: &[f64]) -> Vec<f64> {
     let mut solution = rhs.to_vec();
     for i in (0..size).rev() {
@@ -746,16 +752,19 @@ fn backward_substitute(factor: &[f64], size: usize, rhs: &[f64]) -> Vec<f64> {
     solution
 }
 
+#[contraction::contract(fortran)]
 fn dot(a: &[f64], b: &[f64]) -> f64 {
-    a.iter().zip(b).map(|(x, y)| x * y).sum()
+    a.iter().zip(b).map(|(&x, &y)| x * y).sum()
 }
 
+#[contraction::contract(fortran)]
 fn quadratic_form(matrix: &[f64], vector: &[f64], n: usize) -> f64 {
     (0..n)
         .map(|j| vector[j] * (0..n).map(|i| matrix[j * n + i] * vector[i]).sum::<f64>())
         .sum()
 }
 
+#[contraction::contract(fortran)]
 fn scaled_norm(step: &[f64], scale: &[f64]) -> f64 {
     step.iter()
         .zip(scale)
@@ -765,6 +774,7 @@ fn scaled_norm(step: &[f64], scale: &[f64]) -> f64 {
 }
 
 /// PORT's relative step size: the largest scaled change over the largest scaled magnitude.
+#[contraction::contract(fortran)]
 fn relative_step(x: &[f64], new_x: &[f64], scale: &[f64]) -> f64 {
     let (mut change, mut size) = (0.0f64, 0.0f64);
     for i in 0..x.len() {
@@ -834,6 +844,7 @@ impl Objective<'_> {
     /// Stores the Hessian's lower triangle in `packed`, by rows, which is how PORT keeps a
     /// symmetric matrix. GNU R reads the result with `REAL()` before it checks the type, so
     /// anything but a double matrix stops there.
+    #[contraction::contract(fortran)]
     unsafe fn hessian(&self, expression: Sexp, packed: &mut [f64]) -> R<()> {
         let n = self.n;
         let matrix = interp::scope(|| {
@@ -914,6 +925,7 @@ impl LeastSquares<'_> {
     }
 
     /// The gradient and the Gauss-Newton Hessian (column-major, `n * n`) at `x`.
+    #[contraction::contract(fortran)]
     unsafe fn derivatives(&mut self, x: &[f64]) -> R<(Vec<f64>, Vec<f64>)> {
         self.set(x)?;
         let residuals = self.residuals()?;

@@ -191,6 +191,7 @@ fn brent_fmin(lower: f64, upper: f64, tolerance: f64, f: &mut dyn FnMut(f64) -> 
 
 /// [`brent_fmin`] with a relative tolerance `epsilon` and an optional limit on the number of
 /// evaluations after the first. Returns the minimum and the number of those evaluations.
+#[contraction::contract]
 pub fn brent_minimize(
     lower: f64,
     upper: f64,
@@ -284,6 +285,7 @@ pub fn brent_minimize(
 /// Brent's root finder: bisection safeguarding inverse quadratic (or secant) interpolation.
 /// Returns the root, the iterations used and the final bracket width; a failure to converge
 /// returns -1 for both.
+#[contraction::contract]
 fn brent_zeroin(
     lower: f64,
     upper: f64,
@@ -383,6 +385,7 @@ struct Problem<'a> {
 
 impl Problem<'_> {
     /// The scaled objective at the scaled parameters `p`.
+    #[contraction::contract]
     unsafe fn value(&mut self, p: &[f64]) -> R<f64> {
         if !p.iter().all(|value| value.is_finite()) {
             return Err(self.call.error("non-finite value supplied by optim"));
@@ -420,6 +423,7 @@ impl Problem<'_> {
 
     /// The gradient of the scaled objective at the scaled parameters `p`: the R gradient
     /// function's, or central differences of the objective (one-sided at a bound).
+    #[contraction::contract]
     unsafe fn gradient(&mut self, p: &[f64]) -> R<Vec<f64>> {
         let n = p.len();
         if self.gradient != nil() {
@@ -721,6 +725,7 @@ impl lbfgsb::Objective for ProblemObjective<'_, '_> {
 
 /// `optimhess(par, fn, gr, control)`: the Hessian at `par`, by central differences of the
 /// gradient, symmetrized.
+#[contraction::contract]
 pub unsafe fn optimhess(call: &NativeCall<'_>) -> R<Sexp> {
     let par = coerce_vector(call.arg(0), SexpType::Real)?;
     let control = call.arg(3);
@@ -769,6 +774,7 @@ const BIG: f64 = 1.0e35;
 /// Nelder and Mead's simplex search as Nash gives it: reflection, extension, contraction
 /// towards the centroid, and shrinking towards the best vertex, until the spread of the
 /// function values over the simplex falls below the tolerance.
+#[contraction::contract]
 unsafe fn nelder_mead(
     problem: &mut Problem<'_>,
     start: &[f64],
@@ -980,6 +986,7 @@ type Minimum = (Vec<f64>, f64, (usize, usize), i32);
 /// Nash's variable metric method: BFGS updates of an inverse Hessian approximation, with a
 /// backtracking line search on an Armijo condition and a reset to steepest descent whenever
 /// the update fails.
+#[contraction::contract]
 unsafe fn variable_metric(
     problem: &mut Problem<'_>,
     start: &[f64],
@@ -1146,6 +1153,7 @@ unsafe fn variable_metric(
 /// Nash's conjugate gradients method, with Fletcher-Reeves (1), Polak-Ribiere (2) or
 /// Beale-Sorenson (3) updates, a backtracking line search refined by one quadratic
 /// interpolation step, and a restart every `n` cycles.
+#[contraction::contract]
 unsafe fn conjugate_gradients(
     problem: &mut Problem<'_>,
     start: &[f64],
@@ -1324,6 +1332,7 @@ unsafe fn conjugate_gradients(
 /// Simulated annealing as `optim`'s "SANN": Gaussian candidate moves scaled by the
 /// temperature, which falls logarithmically and stays at each level for `tmax` steps,
 /// accepting uphill moves by the Metropolis criterion. Returns the best point found.
+#[contraction::contract]
 unsafe fn simulated_annealing(
     problem: &mut Problem<'_>,
     start: &[f64],
@@ -1493,6 +1502,7 @@ pub unsafe fn call_dqagi(call: &NativeCall<'_>) -> R<Sexp> {
 
 /// A vectorized integrand: replaces every abscissa in `x` by the integrand's value there.
 pub trait Integrand {
+    #[contraction::contract]
     unsafe fn evaluate(&mut self, x: &mut [f64]) -> R<()>;
 }
 
@@ -1520,6 +1530,7 @@ pub struct Quadrature {
 
 /// QUADPACK's QAGS: the integral over the finite `[a, b]` with the 21-point Gauss-Kronrod
 /// rule. The number of subintervals allowed is the length of `intervals.left`.
+#[contraction::contract]
 pub unsafe fn qags(
     f: &mut dyn Integrand,
     a: f64,
@@ -1724,6 +1735,7 @@ fn rule_error(difference: f64, absolute: f64, deviation: f64) -> f64 {
 }
 
 /// The 21-point Gauss-Kronrod rule on `[a, b]`.
+#[contraction::contract]
 unsafe fn kronrod21(f: &mut dyn Integrand, a: f64, b: f64) -> R<Rule> {
     let center = (a + b) * 0.5;
     let half = (b - a) * 0.5;
@@ -1782,6 +1794,7 @@ unsafe fn kronrod21(f: &mut dyn Integrand, a: f64, b: f64) -> R<Rule> {
 
 /// The 15-point Gauss-Kronrod rule on `[a, b]` within (0, 1], for the integral over the
 /// infinite range mapped there by `x = bound + sign (1 - t) / t`.
+#[contraction::contract]
 unsafe fn kronrod15_infinite(
     f: &mut dyn Integrand,
     bound: f64,
@@ -1840,6 +1853,7 @@ unsafe fn kronrod15_infinite(
 /// QUADPACK's QAGSE/QAGIE driver: bisects the interval with the largest error estimate,
 /// keeping the error estimates sorted, and accelerates convergence by Wynn's epsilon
 /// algorithm over the sequence of estimates once the smallest intervals dominate the error.
+#[contraction::contract]
 unsafe fn adaptive(
     intervals: &mut Subintervals<'_>,
     abs_tol: f64,
@@ -2202,6 +2216,7 @@ fn sort_errors(
 /// QUADPACK's QELG: Wynn's epsilon algorithm on `table[1..=size]`, which it extends and then
 /// shortens. Returns the extrapolated limit and an error estimate from the last three
 /// results.
+#[contraction::contract]
 fn epsilon_algorithm(
     size: &mut usize,
     table: &mut [f64; 55],

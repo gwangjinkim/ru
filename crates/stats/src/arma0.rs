@@ -32,6 +32,7 @@ use {
     crate::routines::{new_real_matrix, new_reals, read_integers, read_reals},
     heap::object::NA_REAL,
     interp::{
+        arith,
         handles::{self, Cx, Integer, List, Local, NativeArgs, Real},
         unwind::{R, Unwind},
     },
@@ -91,6 +92,7 @@ thread_local! {
 }
 
 /// `setup_starma(arma, x, n, xreg, m, delta, trans, ncond)`.
+#[contraction::contract]
 pub fn setup_starma<'s>(context: &mut Cx<'s>, arguments: &NativeArgs<'_, 's>) -> R<Local<'s>> {
     let na = read_integers(context, arguments.value(0))?;
     let x = read_reals(context, arguments.value(1))?;
@@ -282,6 +284,7 @@ pub fn invtrans<'s>(context: &mut Cx<'s>, arguments: &NativeArgs<'_, 's>) -> R<L
 }
 
 /// `Gradtrans(G, x)`: the Jacobian of `Dotrans`, by forward differences with step 1e-3.
+#[contraction::contract]
 pub fn gradtrans<'s>(context: &mut Cx<'s>, arguments: &NativeArgs<'_, 's>) -> R<Local<'s>> {
     const EPS: f64 = 1e-3;
     let index = model_index(context, arguments);
@@ -388,6 +391,7 @@ fn parameters<'s>(
 }
 
 /// The body of `arma0fa` once the parameters are read.
+#[contraction::contract]
 fn likelihood(arguments: &NativeArgs<'_, '_>, g: &mut Starma, inparams: &[f64]) -> R<f64> {
     let mut params = std::mem::take(&mut g.params);
     let transformed = dotrans(arguments, g, inparams, &mut params, g.trans);
@@ -457,10 +461,10 @@ fn likelihood(arguments: &NativeArgs<'_, '_>, g: &mut Starma, inparams: &[f64]) 
             let mut tmp = w[i];
             let lags = i - ncond;
             for (coefficient, value) in phi[..lags.min(p)].iter().zip(w[..i].iter().rev()) {
-                tmp -= coefficient * value;
+                tmp -= *coefficient * *value;
             }
             for (coefficient, value) in theta[..lags.min(q)].iter().zip(resid[..i].iter().rev()) {
-                tmp -= coefficient * value;
+                tmp -= *coefficient * *value;
             }
             resid[i] = tmp;
             if !tmp.is_nan() {
@@ -485,6 +489,7 @@ fn likelihood(arguments: &NativeArgs<'_, '_>, g: &mut Starma, inparams: &[f64]) 
 }
 
 /// The body of `arma0_kfore` once its arguments are read: the forecasts and their variances.
+#[contraction::contract]
 fn forecast(
     arguments: &NativeArgs<'_, '_>,
     g: &mut Starma,
@@ -551,6 +556,7 @@ fn dotrans(
 /// Maps unconstrained values to the coefficients of a stationary autoregression: `tanh` gives
 /// partial autocorrelations in (-1, 1), and the Durbin-Levinson recursion turns them into
 /// coefficients.
+#[contraction::contract]
 fn partrans(arguments: &NativeArgs<'_, '_>, raw: &[f64], new: &mut [f64]) -> R<()> {
     let p = raw.len();
     if p > 100 {
@@ -574,6 +580,7 @@ fn partrans(arguments: &NativeArgs<'_, '_>, raw: &[f64], new: &mut [f64]) -> R<(
     Ok(())
 }
 
+#[contraction::contract]
 fn invpartrans(arguments: &NativeArgs<'_, '_>, phi: &[f64], new: &mut [f64]) -> R<()> {
     let p = phi.len();
     if p > 100 {
@@ -595,36 +602,14 @@ fn invpartrans(arguments: &NativeArgs<'_, '_>, phi: &[f64], new: &mut [f64]) -> 
         new[..j].copy_from_slice(&work[..j]);
     }
     for value in new.iter_mut() {
-        *value = atanh(*value);
+        *value = arith::atanh(*value);
     }
     Ok(())
 }
 
-/// The C library's `atanh`, which GNU R calls and whose rounding `f64::atanh` does not
-/// reproduce: glibc's algorithm, over the platform's `log1p`.
-fn atanh(x: f64) -> f64 {
-    let magnitude = x.abs();
-    let half = if magnitude < 0.5 {
-        if magnitude < 2f64.powi(-28) {
-            return x;
-        }
-        let twice = magnitude + magnitude;
-        0.5 * (twice + twice * magnitude / (1.0 - magnitude)).ln_1p()
-    } else if magnitude < 1.0 {
-        0.5 * ((magnitude + magnitude) / (1.0 - magnitude)).ln_1p()
-    } else if magnitude > 1.0 {
-        // glibc's spelling of the processor's default NaN, whose sign differs between
-        // processors.
-        #[expect(clippy::eq_op)]
-        return (x - x) / (x - x);
-    } else {
-        return x / 0.0;
-    };
-    half.copysign(x)
-}
-
 /// AS 154: sets `V` and the initial state `a` and covariance `P` of the ARMA process from
 /// `phi` and `theta`. Returns the fault code, 0 on success.
+#[contraction::contract]
 fn starma(g: &mut Starma) -> i32 {
     let (p, q, r, np, nrbar) = (g.p, g.q, g.r, g.np, g.nrbar);
     let Starma {
@@ -788,6 +773,7 @@ fn starma(g: &mut Starma) -> i32 {
 
 /// Updates `d`, `rbar` and `thetab` by the inclusion of `xnext` and `ynext` (AS 154's
 /// Givens update).
+#[contraction::contract]
 fn inclu2(
     np: usize,
     xnext: &[f64],
@@ -829,6 +815,7 @@ fn inclu2(
 /// AS 154's filter: updates `a`, `P`, `sumlog` and `ssq` by the inclusion of `w[0..n]`, and
 /// sets the standardized residuals. Once the prediction variance falls below `1 + delta` it
 /// switches to the quick recursions, which treat the filter as converged.
+#[contraction::contract]
 fn karma(g: &mut Starma, sumlog: &mut f64, ssq: &mut f64, iupd: i32, nit: &mut usize) {
     let (p, q, r, n, delta) = (g.p, g.q, g.r, g.n, g.delta);
     let Starma {
@@ -941,10 +928,10 @@ fn karma(g: &mut Starma, sumlog: &mut f64, ssq: &mut f64, iupd: i32, nit: &mut u
         for ii in i..n {
             let mut et = w[ii];
             for (coefficient, value) in phi.iter().zip(w[..ii].iter().rev()) {
-                et -= coefficient * value;
+                et -= *coefficient * *value;
             }
             for (coefficient, value) in theta.iter().zip(resid[..ii].iter().rev()) {
-                et -= coefficient * value;
+                et -= *coefficient * *value;
             }
             resid[ii] = et;
             sum += et * et;
@@ -957,6 +944,7 @@ fn karma(g: &mut Starma, sumlog: &mut f64, ssq: &mut f64, iupd: i32, nit: &mut u
 
 /// AS 182: finite sample predictions `y[0..il]` and their mean square errors `amse` for the
 /// ARIMA process whose differencing polynomial has coefficients `delta[0..d]`.
+#[contraction::contract]
 fn forkal(
     arguments: &NativeArgs<'_, '_>,
     g: &mut Starma,

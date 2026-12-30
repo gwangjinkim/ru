@@ -10,6 +10,7 @@ fn main() {
     println!("cargo:rerun-if-env-changed=RU_LONG_DOUBLE");
     println!("cargo:rustc-check-cfg=cfg(x87)");
     println!("cargo:rustc-check-cfg=cfg(long_double_is_double)");
+    println!("cargo:rustc-check-cfg=cfg(fused_products)");
     let target = |name: &str| env::var(name).unwrap_or_default();
     let architecture = target("CARGO_CFG_TARGET_ARCH");
     let apple = target("CARGO_CFG_TARGET_VENDOR") == "apple";

@@ -76,7 +76,7 @@ use {
         vector_math,
     },
     heap::object::{NA_INTEGER, NA_REAL, Sexp, SexpType, is_na_real},
-    numeric::c_format::format_g,
+    numeric::{c_format::format_g, long_double::LongDouble},
 };
 
 /// Generates the `.Internal` table and the stats routine table from one list, so that both
@@ -496,6 +496,7 @@ impl Kernel for Qnorm {
         qnorm(v[0], v[1], v[2], f[0] != 0, f[1] != 0)
     }
 
+    #[contraction::contract]
     fn fill_first(
         probabilities: &[f64],
         rest: &[f64; 4],
@@ -774,6 +775,7 @@ unsafe fn random_result(drawn: Sexp, integer: bool) -> R<Sexp> {
 
 /// `rmultinom(n, size, prob)`: `n` draws of the counts of `size` objects put into
 /// `length(prob)` boxes, as the columns of an integer matrix.
+#[contraction::contract]
 unsafe fn rmultinom_routine(n: Sexp, size: Sexp, prob: Sexp) -> R<Sexp> {
     let draws = as_integer_scalar_warning(n)?;
     let size = as_integer_scalar_warning(size)?;
@@ -834,6 +836,7 @@ unsafe fn rmultinom_routine(n: Sexp, size: Sexp, prob: Sexp) -> R<Sexp> {
 // Random generation. Each generator consumes the uniform, normal and exponential deviates in
 // the order of the published algorithm GNU R implements, so that a seed reproduces its stream.
 
+#[contraction::contract]
 pub fn rnorm(deviates: &mut impl Deviates, mu: f64, sigma: f64) -> R<f64> {
     if mu.is_nan() || !sigma.is_finite() || sigma < 0.0 {
         return Ok(f64::NAN);
@@ -844,6 +847,7 @@ pub fn rnorm(deviates: &mut impl Deviates, mu: f64, sigma: f64) -> R<f64> {
     Ok(mu + sigma * deviates.normal()?)
 }
 
+#[contraction::contract]
 pub fn runif(deviates: &mut impl Deviates, a: f64, b: f64) -> R<f64> {
     if !a.is_finite() || !b.is_finite() || b < a {
         return Ok(f64::NAN);
@@ -881,6 +885,7 @@ impl Sampler for NormalSampler {
         rnorm(deviates, self.mu, self.sigma)
     }
 
+    #[contraction::contract]
     fn fill<D: Deviates>(&mut self, deviates: &mut D, slots: &mut [f64]) -> R<()> {
         let Self { mu, sigma } = *self;
         // Exactly the parameters for which `rnorm` draws a deviate.
@@ -897,6 +902,7 @@ impl Sampler for NormalSampler {
         Ok(())
     }
 
+    #[contraction::contract]
     fn fill_recycled<D: Deviates>(
         deviates: &mut D,
         values: &[&[f64]],
@@ -914,7 +920,7 @@ impl Sampler for NormalSampler {
         }
         deviates.fill_normal(slots)?;
         let parameters = means.iter().cycle().zip(deviations.iter().cycle());
-        for (slot, (mu, sigma)) in slots.iter_mut().zip(parameters) {
+        for (slot, (&mu, &sigma)) in slots.iter_mut().zip(parameters) {
             *slot = mu + sigma * *slot;
         }
         Ok(true)
@@ -943,6 +949,7 @@ impl Sampler for UniformSampler {
         runif(deviates, self.a, self.b)
     }
 
+    #[contraction::contract]
     fn fill<D: Deviates>(&mut self, deviates: &mut D, slots: &mut [f64]) -> R<()> {
         let Self { a, b } = *self;
         // Exactly the parameters for which `runif` draws a deviate.
@@ -958,6 +965,7 @@ impl Sampler for UniformSampler {
         Ok(())
     }
 
+    #[contraction::contract]
     fn fill_recycled<D: Deviates>(
         deviates: &mut D,
         values: &[&[f64]],
@@ -974,7 +982,7 @@ impl Sampler for UniformSampler {
         {
             return Ok(false);
         }
-        for (slot, (a, b)) in slots.iter_mut().zip(pairs()) {
+        for (slot, (&a, &b)) in slots.iter_mut().zip(pairs()) {
             *slot = a + (b - a) * *slot;
         }
         Ok(true)
@@ -988,6 +996,7 @@ pub fn rexp(deviates: &mut impl Deviates, scale: f64) -> R<f64> {
     Ok(scale * deviates.exponential()?)
 }
 
+#[contraction::contract]
 pub fn rcauchy(deviates: &mut impl Deviates, location: f64, scale: f64) -> R<f64> {
     if location.is_nan() || !scale.is_finite() || scale < 0.0 {
         return Ok(f64::NAN);
@@ -998,6 +1007,7 @@ pub fn rcauchy(deviates: &mut impl Deviates, location: f64, scale: f64) -> R<f64
     Ok(location + scale * (M_PI * deviates.uniform()?).tan())
 }
 
+#[contraction::contract]
 pub fn rlogis(deviates: &mut impl Deviates, location: f64, scale: f64) -> R<f64> {
     if location.is_nan() || !scale.is_finite() {
         return Ok(f64::NAN);
@@ -1053,6 +1063,7 @@ pub fn rnchisq(deviates: &mut impl Deviates, df: f64, lambda: f64) -> R<f64> {
 }
 
 /// A noncentral beta deviate from two chi-squares, as GNU R's `rnbeta`.
+#[contraction::contract]
 pub fn rnbeta(deviates: &mut impl Deviates, a: f64, b: f64, ncp: f64) -> R<f64> {
     let numerator = rnchisq(deviates, 2.0 * a, ncp)?;
     Ok(numerator / (numerator + rchisq(deviates, 2.0 * b)?))
@@ -1166,6 +1177,7 @@ pub fn rnbinom_mu(deviates: &mut impl Deviates, size: f64, mu: f64) -> R<f64> {
 
 /// Gamma deviates by Ahrens and Dieter's algorithms GS (1974) for shapes below one and GD
 /// (1982) for the others.
+#[contraction::contract]
 #[allow(clippy::excessive_precision)]
 pub fn rgamma(deviates: &mut impl Deviates, a: f64, scale: f64) -> R<f64> {
     const Q1: f64 = 0.04166669;
@@ -1272,6 +1284,7 @@ pub fn rgamma(deviates: &mut impl Deviates, a: f64, scale: f64) -> R<f64> {
 }
 
 /// Beta deviates by Cheng's (1978) algorithms BB (both shapes above one) and BC.
+#[contraction::contract]
 pub fn rbeta(deviates: &mut impl Deviates, aa: f64, bb: f64) -> R<f64> {
     const LOG_4: f64 = 1.3862944;
     if aa.is_nan() || bb.is_nan() || aa < 0.0 || bb < 0.0 {
@@ -1554,6 +1567,7 @@ impl PoissonTable {
 }
 
 impl PoissonNormal {
+    #[contraction::contract]
     #[inline]
     fn new(mu: f64) -> Self {
         Self {
@@ -1565,6 +1579,7 @@ impl PoissonNormal {
         }
     }
 
+    #[contraction::contract]
     #[allow(clippy::excessive_precision)]
     fn draw(&mut self, deviates: &mut impl Deviates) -> R<f64> {
         let Self {
@@ -1624,6 +1639,7 @@ impl PoissonNormal {
 }
 
 /// The log Poisson probability and the discrete normal approximation at `count`.
+#[contraction::contract]
 #[allow(clippy::excessive_precision)]
 fn poisson_probabilities(
     mu: f64,
@@ -1789,6 +1805,7 @@ impl Sampler for Binomial {
 }
 
 /// The inversion setup of [`binomial_kind`], for exactly the parameters it inverts for.
+#[contraction::contract]
 #[inline]
 fn binomial_inversion(size: f64, pp: f64) -> Option<BinomialInversion> {
     let rounded = forceint(size);
@@ -1818,6 +1835,7 @@ fn binomial_inversion(size: f64, pp: f64) -> Option<BinomialInversion> {
     })
 }
 
+#[contraction::contract]
 fn binomial_kind(size: f64, pp: f64) -> BinomialKind {
     if !size.is_finite() {
         return BinomialKind::Constant(f64::NAN);
@@ -1914,6 +1932,7 @@ impl BinomialInversion {
 }
 
 impl Btpe {
+    #[contraction::contract]
     fn draw(&self, deviates: &mut impl Deviates) -> R<i64> {
         let Self {
             shape: BinomialShape { n, g, r, .. },
@@ -2016,6 +2035,7 @@ impl Btpe {
 }
 
 /// `log(i!)`, exactly for small `i` and by Stirling's series beyond.
+#[contraction::contract]
 #[allow(clippy::excessive_precision)]
 fn log_factorial(i: f64) -> f64 {
     const SMALL: [f64; 8] = [
@@ -2099,6 +2119,7 @@ struct RatioSetup {
 }
 
 impl Hypergeometric {
+    #[contraction::contract]
     pub fn new(red: f64, black: f64, drawn: f64) -> Self {
         let constant = |value| Self {
             kind: HypergeometricKind::Constant(value),
@@ -2252,6 +2273,7 @@ impl Sampler for Hypergeometric {
 
 impl Reduced {
     /// The reduced count, or `None` when the ratio method rejects 10000 candidates in a row.
+    #[contraction::contract]
     fn draw(&self, deviates: &mut impl Deviates) -> R<Option<f64>> {
         const DELTA_LOWER: f64 = 0.0078;
         const DELTA_UPPER: f64 = 0.0034;
@@ -2390,6 +2412,7 @@ impl Reduced {
     }
 }
 
+#[contraction::contract]
 pub fn rsignrank(deviates: &mut impl Deviates, n: f64) -> R<f64> {
     if n.is_nan() {
         return Ok(n);
@@ -2399,9 +2422,11 @@ pub fn rsignrank(deviates: &mut impl Deviates, n: f64) -> R<f64> {
         return Ok(f64::NAN);
     }
     // GNU R counts the ranks in an `int`, and a count above its range converts to a negative one.
-    if n > f64::from(i32::MAX) {
+    // An ARM processor converts it to the greatest one.
+    if n > f64::from(i32::MAX) && !cfg!(target_arch = "aarch64") {
         return Ok(0.0);
     }
+    let n = n.min(f64::from(i32::MAX));
     // Each rank joins the positive ranks with probability 1/2. Below 2^26 ranks every partial
     // sum is a whole number below 2^52, so an integer sum has the bits of GNU R's double one,
     // and for a deviate inside (0, 1) `floor(u + 0.5)` is the comparison `u + 0.5 >= 1`.
@@ -2488,6 +2513,7 @@ impl Wilcoxon {
         }
     }
 
+    #[contraction::contract]
     #[inline]
     pub fn draw(&mut self, deviates: &mut impl Deviates) -> R<f64> {
         let sample = match self.outcome {
@@ -2536,6 +2562,7 @@ impl Sampler for Wilcoxon {
 /// binomial draws conditional on the boxes before. The remaining mass starts at the sum of the
 /// probabilities, added in order as GNU R does, so probabilities that sum to one only within
 /// rounding give GNU R's conditionals.
+#[contraction::contract]
 pub fn rmultinom(
     deviates: &mut impl Deviates,
     size: i32,
@@ -2547,19 +2574,16 @@ pub fn rmultinom(
         return Ok(());
     };
     let mut left = size;
-    // GNU R keeps the remaining probability in a `long double`. In plain `f64` ten draws of 0.1
+    // GNU R keeps the remaining probability in a `long double`. In a double ten draws of 0.1
     // leave a conditional probability a hair above 0.5, which makes `rbinom` draw the
-    // complement and changes the counts, so the sum is carried as an unevaluated pair of
-    // doubles (`high + low`) that is at least as precise.
-    let (mut high, mut low) = (0.0, 0.0);
+    // complement and changes the counts.
+    let mut remaining = LongDouble::ZERO;
     for &probability in probabilities {
-        (high, low) = two_sum_pair(high, low, probability);
+        remaining += probability;
     }
     for (index, &probability) in probabilities[..last].iter().enumerate() {
         if probability > 0.0 {
-            let quotient = probability / high;
-            let residual = (-quotient).mul_add(high, probability) - quotient * low;
-            let conditional = quotient + residual / high;
+            let conditional = (LongDouble::from(probability) / remaining).to_f64();
             counts[index] = if conditional < 1.0 {
                 rbinom(deviates, f64::from(left), conditional)? as i32
             } else {
@@ -2570,20 +2594,10 @@ pub fn rmultinom(
         if left <= 0 {
             return Ok(());
         }
-        (high, low) = two_sum_pair(high, low, -probability);
+        remaining += -probability;
     }
     counts[last] = left;
     Ok(())
-}
-
-/// `high + low + value` as a normalized pair of doubles, by Knuth's two-sum.
-fn two_sum_pair(high: f64, low: f64, value: f64) -> (f64, f64) {
-    let sum = high + value;
-    let virtual_value = sum - high;
-    let error = (high - (sum - virtual_value)) + (value - virtual_value);
-    let low = low + error;
-    let total = sum + low;
-    (total, low - (total - sum))
 }
 
 #[cfg(test)]

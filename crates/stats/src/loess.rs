@@ -53,6 +53,7 @@ use {
 /// `.C(loess_raw, y, x, weights, robust, d, n, span, degree, nonparametric, drop.square,
 /// sum.drop.sqr, span * cell, surf.stat, fitted.values, parameter, a, xi, vert, vval, diagonal,
 /// trL, delta1, delta2, setLf)`.
+#[contraction::contract(fortran)]
 pub unsafe fn loess_raw(call: &NativeCall<'_>) -> R<Sexp> {
     let mut arguments = c_arguments(call)?;
     let y = real_values(arguments[0])?;
@@ -248,6 +249,7 @@ pub unsafe fn loess_dfitse(call: &NativeCall<'_>) -> R<Sexp> {
 
 /// `.C(loess_ifit, parameter, a, xi, vert, vval, m, x.evaluate, fit)`: interpolates a fitted
 /// k-d tree at new points.
+#[contraction::contract(fortran)]
 pub unsafe fn loess_ifit(call: &NativeCall<'_>) -> R<Sexp> {
     let mut arguments = c_arguments(call)?;
     let parameter = integer_values(arguments[0])?;
@@ -331,6 +333,7 @@ pub unsafe fn loess_ise(call: &NativeCall<'_>) -> R<Sexp> {
 
 /// `.Fortran(lowesw, residuals, n, robust, work)`: bisquare robustness weights with six
 /// median absolute residuals as the cutoff.
+#[contraction::contract(fortran)]
 pub unsafe fn lowesw(call: &NativeCall<'_>) -> R<Sexp> {
     let mut arguments = c_arguments(call)?;
     let residuals = real_values(arguments[0])?;
@@ -370,6 +373,7 @@ pub unsafe fn lowesw(call: &NativeCall<'_>) -> R<Sexp> {
 /// `.Fortran(lowesp, n, y, fitted, prior.weights, robust, work, pseudovalues)`: pseudovalues
 /// whose ordinary residuals have the spread of the robust fit's, so that a Gaussian residual
 /// sum of squares can measure a robust fit.
+#[contraction::contract(fortran)]
 pub unsafe fn lowesp(call: &NativeCall<'_>) -> R<Sexp> {
     let mut arguments = c_arguments(call)?;
     let y = real_values(arguments[1])?;
@@ -453,6 +457,7 @@ struct Config {
 }
 
 impl Config {
+    #[contraction::contract(fortran)]
     #[allow(clippy::too_many_arguments)]
     unsafe fn new(
         call: &NativeCall<'_>,
@@ -547,6 +552,7 @@ unsafe fn emit(call: &NativeCall<'_>, warnings: Vec<String>) -> R<()> {
 }
 
 /// `loess_prune`: copies the fitted tree out of the workspace into the arguments R keeps.
+#[contraction::contract(fortran)]
 unsafe fn write_tree(arguments: &mut [Sexp], workspace: &Workspace) -> R<()> {
     let tree = &workspace.tree;
     let (d, vc) = (tree.d, tree.vc);
@@ -627,6 +633,7 @@ struct Tree {
 }
 
 impl Tree {
+    #[contraction::contract(fortran)]
     fn new(d: usize, nvmax: usize, ncmax: usize) -> Tree {
         let vc = 1 << d;
         Tree {
@@ -645,23 +652,28 @@ impl Tree {
         }
     }
 
+    #[contraction::contract(fortran)]
     fn vertex(&self, vertex: usize, k: usize) -> f64 {
         self.coordinates[vertex + (self.nvmax + 1) * (k - 1)]
     }
 
+    #[contraction::contract(fortran)]
     fn set_vertex(&mut self, vertex: usize, k: usize, value: f64) {
         self.coordinates[vertex + (self.nvmax + 1) * (k - 1)] = value;
     }
 
+    #[contraction::contract(fortran)]
     fn corner(&self, cell: usize, which: usize) -> usize {
         self.corners[cell * self.vc + which - 1]
     }
 
+    #[contraction::contract(fortran)]
     fn set_corner(&mut self, cell: usize, which: usize, vertex: usize) {
         self.corners[cell * self.vc + which - 1] = vertex;
     }
 
     /// `ehg126`: the bounding box of the data, widened a little, and the vertices it implies.
+    #[contraction::contract(fortran)]
     fn bounding_box(&mut self, x: &[f64], n: usize) {
         let (d, vc) = (self.d, self.vc);
         for k in 1..=d {
@@ -683,6 +695,7 @@ impl Tree {
 
     /// The vertices of the box other than the first and last, each taking its coordinates from
     /// those two according to the bits of its number.
+    #[contraction::contract(fortran)]
     fn fill_box_vertices(&mut self) {
         let (d, vc) = (self.d, self.vc);
         for i in 2..vc {
@@ -699,6 +712,7 @@ impl Tree {
     /// `ehg125`: splits `cell` at `value` in dimension `k`, giving its children the vertices of
     /// the two halves. A vertex that already exists is reused. Returns false when the vertex
     /// table is full.
+    #[contraction::contract(fortran)]
     fn split_cell(
         &mut self,
         cell: usize,
@@ -752,6 +766,7 @@ impl Tree {
 
     /// `ehg124`: builds the tree over the points in `order`, splitting each cell with more than
     /// `leaf_size` points at the median of its widest dimension.
+    #[contraction::contract(fortran)]
     fn build(
         &mut self,
         x: &[f64],
@@ -943,6 +958,7 @@ impl Tree {
 }
 
 /// `ehg129`: the extent of the points `order[low..=high]` in each of the first `d` columns.
+#[contraction::contract(fortran)]
 fn ehg129(low: usize, high: usize, d: usize, x: &[f64], n: usize, order: &[usize]) -> Vec<f64> {
     let mut sigma = vec![0.0; d];
     for (k, width) in sigma.iter_mut().enumerate() {
@@ -1015,6 +1031,7 @@ fn ehg106(il: usize, ir: usize, k: usize, keys: &[f64], order: &mut [usize]) {
 
 /// `ehg128`: evaluates the interpolant, cubic Hermite blending of the vertex values and slopes
 /// in `vval` (`vval(comp, vertex)` at `comp + (d + 1) * vertex`), at `z`.
+#[contraction::contract(fortran)]
 fn ehg128(tree: &Tree, z: &[f64], vval: &[f64], warnings: &mut Vec<String>) -> f64 {
     let (d, vc) = (tree.d, tree.vc);
     let width = d + 1;
@@ -1149,6 +1166,7 @@ fn ehg128(tree: &Tree, z: &[f64], vval: &[f64], warnings: &mut Vec<String>) -> f
 
 /// The cubic Hermite basis at `h`: the value functions at the lower and upper end, then the
 /// slope functions.
+#[contraction::contract(fortran)]
 fn hermite(h: f64) -> (f64, f64, f64, f64) {
     let phi0 = ((1.0 - h) * (1.0 - h)) * (1.0 + 2.0 * h);
     let phi1 = (h * h) * (3.0 - 2.0 * h);
@@ -1162,6 +1180,7 @@ fn hermite(h: f64) -> (f64, f64, f64, f64) {
 /// one, and the interpolated slope across the side. `along` is the coordinate the side runs
 /// along; `own` and `neighbour` are the corner numbers of this cell's side and of the matching
 /// side of the finer neighbour.
+#[contraction::contract(fortran)]
 #[allow(clippy::too_many_arguments)]
 fn blend_edge(
     tree: &Tree,
@@ -1229,6 +1248,7 @@ fn blend_edge(
 }
 
 /// `ehg133`: the interpolant at each of `m` points, stored column-major `m` by `d`.
+#[contraction::contract(fortran)]
 fn evaluate_tree(
     tree: &Tree,
     vval: &[f64],
@@ -1272,6 +1292,7 @@ struct Workspace {
 }
 
 impl Workspace {
+    #[contraction::contract(fortran)]
     fn new(config: Config) -> Workspace {
         let (d, n, nf, nvmax) = (config.d, config.n, config.nf, config.nvmax);
         let keep = config.keep_operator;
@@ -1298,6 +1319,7 @@ impl Workspace {
 
     /// `lowesb` and `ehg131`: builds the k-d tree and fits the local polynomial at each vertex.
     /// With `influence`, also accumulates the diagonal of the operator at the data.
+    #[contraction::contract(fortran)]
     fn lowesb(&mut self, x: &[f64], y: &[f64], weights: &[f64], influence: bool) {
         let n = self.config.n;
         let tree = &mut self.tree;
@@ -1337,6 +1359,7 @@ impl Workspace {
 
     /// `ehg139`: the local fit at each vertex of the tree, and when asked for the diagonal of
     /// the operator and the operator rows of every vertex.
+    #[contraction::contract(fortran)]
     fn ehg139(&mut self, x: &[f64], y: &[f64], weights: &[f64], influence: bool) {
         let (d, n, nf) = (self.config.d, self.config.n, self.config.nf);
         let width = d + 1;
@@ -1413,6 +1436,7 @@ impl Workspace {
 
     /// The operator rows of vertex `l`: its neighbourhood and, for each neighbour, the value
     /// and slope coefficients that map the neighbour's response to the vertex fit.
+    #[contraction::contract(fortran)]
     fn store_vertex_operator(&mut self, l: usize) {
         let (d, nf, nvmax) = (self.config.d, self.config.nf, self.config.nvmax);
         let width = d + 1;
@@ -1450,6 +1474,7 @@ impl Workspace {
     }
 
     /// `lowesf` and `ehg136`: direct fits at `m` points, with the operator's diagonal or rows.
+    #[contraction::contract(fortran)]
     fn lowesf(
         &mut self,
         x: &[f64],
@@ -1517,6 +1542,7 @@ impl Workspace {
 
     /// `lowesl` and `ehg191`: the operator of the interpolated surface at `m` points, as a
     /// column-major `m` by `n` matrix.
+    #[contraction::contract(fortran)]
     fn lowesl(&mut self, points: &[f64], m: usize) -> Vec<f64> {
         let (d, n, nf, nvmax) = (
             self.config.d,
@@ -1557,6 +1583,7 @@ impl Workspace {
 
     /// `lowesa` and `ehg141`: approximate residual degrees of freedom from the trace of the
     /// operator, by interpolating between the fits for degree 1 and degree 2.
+    #[contraction::contract(fortran)]
     fn lowesa(&mut self, trace: f64, tau: i64, singular: i32) -> (f64, f64) {
         let d = self.config.d;
         let n = self.config.n;
@@ -1639,6 +1666,7 @@ impl Solver {
 
     /// `ehg127`: the weighted local polynomial fit at `q`. Leaves the factorization behind for
     /// the operator calculations, and stores the value and slopes of the fit in `s`.
+    #[contraction::contract(fortran)]
     fn ehg127(&mut self, q: &[f64], x: &[f64], y: &[f64], weights: &[f64], s: &mut [f64]) {
         let (n, d, nf, dd) = (self.n, self.d, self.nf, self.nonparametric);
         self.distances.iter_mut().for_each(|value| *value = 0.0);
@@ -1848,11 +1876,13 @@ impl Solver {
     }
 
     /// The `(row, column)` entry of the scaled right singular vectors, 1-based.
+    #[contraction::contract(fortran)]
     fn right(&self, row: usize, column: usize) -> f64 {
         self.right[(row - 1) + 15 * (column - 1)]
     }
 
     /// Row `row` of the right singular vectors dotted with the coefficient vector `gamma`.
+    #[contraction::contract(fortran)]
     fn right_row_dot_gamma(&self, row: usize, k: usize) -> f64 {
         let mut sum = 0.0;
         for column in 0..k {
@@ -1904,6 +1934,7 @@ impl Solver {
     }
 
     /// `gamma = SIGMA^+ U' eta` for the first `k` entries of the rotated response in `eta`.
+    #[contraction::contract(fortran)]
     fn solve_gamma(&mut self) {
         let k = self.columns;
         for j in 1..=k {
@@ -1924,6 +1955,7 @@ impl Solver {
     }
 
     /// Like [`Self::solve_gamma`], accumulating `U' eta` column by column as `ehg136` does.
+    #[contraction::contract(fortran)]
     fn gamma_from_left_vectors(&mut self) {
         let k = self.columns;
         self.gamma[..k].iter_mut().for_each(|value| *value = 0.0);
@@ -1944,6 +1976,7 @@ impl Solver {
 
     /// `eta = Q U[, j] / sigma[j] * w`: the weighted neighbour coefficients of singular
     /// direction `j`, from which the operator rows are assembled.
+    #[contraction::contract(fortran)]
     fn left_vector_response(&mut self, j: usize) {
         let (nf, k) = (self.nf, self.columns);
         self.eta.iter_mut().for_each(|value| *value = 0.0);
@@ -1964,6 +1997,7 @@ impl Solver {
 
 /// `lowesc`: the trace of the operator `l` (column-major `n` by `n`) and the residual degrees
 /// of freedom `tr((I - L)(I - L)')` and `tr(((I - L)(I - L)')^2)`.
+#[contraction::contract(fortran)]
 fn lowesc(n: usize, l: &mut [f64]) -> (f64, f64, f64) {
     for i in 0..n {
         l[i + n * i] -= 1.0;
@@ -2005,6 +2039,7 @@ fn lowesc(n: usize, l: &mut [f64]) -> (f64, f64, f64) {
 
 /// `ehg141`: the approximate residual degrees of freedom for local degree `degree`, from an
 /// empirical fit by Cleveland and Grosse. Returns the number of local parameters too.
+#[contraction::contract(fortran)]
 fn ehg141(
     trace: f64,
     n: usize,
@@ -2057,6 +2092,7 @@ fn ehg141(
 }
 
 /// `ehg196` and `ehg197`: the approximate trace of the operator from the span alone.
+#[contraction::contract(fortran)]
 fn ehg196(tau: i64, d: usize, span: f64) -> f64 {
     let approximate = |degree: i32| {
         let dk = match degree {
@@ -2074,6 +2110,7 @@ fn ehg196(tau: i64, d: usize, span: f64) -> f64 {
 
 /// `ehg176`: a fixed one-dimensional loess fit (its k-d tree and vertex values are data) of the
 /// correction `ehg141` applies to the approximation, evaluated at `z`.
+#[contraction::contract(fortran)]
 fn ehg176(z: f64) -> f64 {
     const SPLIT_DIMENSION: [i32; 17] = [1, 1, 1, 1, 1, 1, 1, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0];
     const LOWER: [(usize, usize); 8] = [

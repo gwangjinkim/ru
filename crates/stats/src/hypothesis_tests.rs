@@ -49,6 +49,7 @@ unsafe fn stats_function(call: &NativeCall<'_>, name: &str, arguments: &[&[f64]]
 
 /// `SWilk(x)`: Shapiro and Wilk's W for the sorted sample `x` and its p-value, by Royston's
 /// approximations (Applied Statistics algorithm AS R94, 1995), as `c(W, p)`.
+#[contraction::contract]
 pub unsafe fn swilk(call: &NativeCall<'_>) -> R<Sexp> {
     let x = real_values(call.arg(0))?;
     let n = x.len();
@@ -179,6 +180,7 @@ pub unsafe fn p_kolmogorov_two_exact(call: &NativeCall<'_>) -> R<Sexp> {
 
 /// `P(D_n < d)` for the one-sample Kolmogorov statistic, by Marsaglia, Tsang and Wang's matrix
 /// power ("Evaluating Kolmogorov's Distribution", 2003).
+#[contraction::contract]
 fn kolmogorov_exact(d: f64, n: usize) -> f64 {
     let k = (n as f64 * d) as usize + 1;
     let m = 2 * k - 1;
@@ -219,6 +221,7 @@ fn kolmogorov_exact(d: f64, n: usize) -> f64 {
     s * 10f64.powi(exponent)
 }
 
+#[contraction::contract]
 fn matrix_multiply(a: &[f64], b: &[f64], m: usize) -> Vec<f64> {
     let mut c = vec![0.0; m * m];
     for i in 0..m {
@@ -234,6 +237,7 @@ fn matrix_multiply(a: &[f64], b: &[f64], m: usize) -> Vec<f64> {
 }
 
 /// `A^n`, with a decimal exponent kept aside to avoid overflow.
+#[contraction::contract]
 fn matrix_power(a: &[f64], a_exponent: i32, m: usize, n: usize) -> (Vec<f64>, i32) {
     if n == 1 {
         return (a.to_vec(), a_exponent);
@@ -284,6 +288,7 @@ pub unsafe fn p_kolmogorov_two_limit(call: &NativeCall<'_>) -> R<Sexp> {
 /// Kolmogorov's limiting distribution at `x`: the theta-function form below 1, and above it the
 /// alternating series `1 - 2 sum (-1)^(k-1) exp(-2 k^2 x^2)`, whose tail alone is the upper
 /// probability.
+#[contraction::contract]
 fn kolmogorov_limit(x: f64, lower: bool, tolerance: f64) -> f64 {
     if x <= 0.0 {
         return if lower { 0.0 } else { 1.0 };
@@ -324,6 +329,7 @@ fn kolmogorov_limit(x: f64, lower: bool, tolerance: f64) -> f64 {
 /// within the band, or for the upper tail the paths that leave it, so that a small upper tail
 /// is not a difference from one; with ties (`z`) the band is only checked where the pooled
 /// values change.
+#[contraction::contract]
 pub unsafe fn psmirnov_exact(call: &NativeCall<'_>) -> R<Sexp> {
     let q = real_values(call.arg(0))?;
     let m = values::as_integer_scalar(call.arg(1)).max(0) as usize;
@@ -419,6 +425,7 @@ impl Ansari {
         }
     }
 
+    #[contraction::contract]
     fn count(&mut self, k: i64, m: usize, n: usize) -> f64 {
         let low = ((m + 1) * (m + 1) / 4) as i64;
         let high = low + (m * n / 2) as i64;
@@ -448,6 +455,7 @@ impl Ansari {
     }
 }
 
+#[contraction::contract]
 fn choose(n: usize, k: usize) -> f64 {
     let k = k.min(n - k);
     let mut result = 1.0;
@@ -458,6 +466,7 @@ fn choose(n: usize, k: usize) -> f64 {
 }
 
 /// `pAnsari(q, m, n)`: the exact distribution function of the Ansari-Bradley statistic.
+#[contraction::contract]
 pub unsafe fn p_ansari(call: &NativeCall<'_>) -> R<Sexp> {
     let q = real_values(call.arg(0))?;
     let m = values::as_integer_scalar(call.arg(1)).max(0) as usize;
@@ -483,6 +492,7 @@ pub unsafe fn p_ansari(call: &NativeCall<'_>) -> R<Sexp> {
 }
 
 /// `qAnsari(p, m, n)`: the quantiles of the Ansari-Bradley statistic.
+#[contraction::contract]
 pub unsafe fn q_ansari(call: &NativeCall<'_>) -> R<Sexp> {
     let p = real_values(call.arg(0))?;
     let m = values::as_integer_scalar(call.arg(1)).max(0) as usize;
@@ -518,6 +528,7 @@ pub unsafe fn q_ansari(call: &NativeCall<'_>) -> R<Sexp> {
 
 /// `pKendall(q, n)`: the exact distribution function of Kendall's statistic (the number of
 /// concordant pairs) for `n` observations without ties.
+#[contraction::contract]
 pub unsafe fn p_kendall(call: &NativeCall<'_>) -> R<Sexp> {
     let q = real_values(call.arg(0))?;
     let n = values::as_integer_scalar(call.arg(1)).max(1) as usize;
@@ -580,6 +591,7 @@ pub unsafe fn p_rho(call: &NativeCall<'_>) -> R<Sexp> {
 }
 
 /// `P(S >= s)` (or `P(S < s)` for the lower tail).
+#[contraction::contract]
 unsafe fn prho(call: &NativeCall<'_>, n: i32, s: f64, lower_tail: bool) -> R<f64> {
     if n <= 1 {
         return Ok(if lower_tail { 0.0 } else { 1.0 });
@@ -668,6 +680,7 @@ fn next_permutation(values: &mut [usize]) -> bool {
 /// `d2x2xk(K, m, n, t, srn)`: the exact distribution of the total of the first cells of `K`
 /// independent 2 x 2 tables with the given margins, by convolving their hypergeometric
 /// densities.
+#[contraction::contract]
 pub unsafe fn d2x2xk(call: &NativeCall<'_>) -> R<Sexp> {
     let k = values::as_integer_scalar(call.arg(0)).max(0) as usize;
     let m = real_values(call.arg(1))?;
@@ -765,6 +778,7 @@ pub unsafe fn smirnov_sim(call: &NativeCall<'_>) -> R<Sexp> {
 /// what a node's completions can add (each remaining column maximized or minimized alone) settle
 /// most paths at once: one whose every completion is below the threshold counts their closed-form
 /// total, and one whose every completion is above it is dropped.
+#[contraction::contract]
 pub unsafe fn fexact(call: &NativeCall<'_>) -> R<Sexp> {
     let x = call.arg(0);
     let Some([rows, columns]) =
@@ -906,6 +920,7 @@ impl PastPaths {
         paths
     }
 
+    #[contraction::contract]
     fn add(&mut self, value: f64, multiplicity: f64) {
         // Values that agree to 1e-9 are the same table value computed in a different order.
         let key = (value * 1e9).round() as i64;
@@ -999,6 +1014,7 @@ fn most_concentrated_column(sum: usize, rows: &[usize], log_factorials: &[f64]) 
 
 /// `chisq_sim(sr, sc, B, E)`: for `B` random tables with row sums `sr` and column sums `sc`,
 /// Pearson's statistic against the expected counts `E`.
+#[contraction::contract]
 pub unsafe fn chisq_sim(call: &NativeCall<'_>) -> R<Sexp> {
     let margins = TableMargins::read(call, call.arg(0), call.arg(1))?;
     let replicates = values::as_integer_scalar(call.arg(2)).max(0) as usize;
@@ -1091,6 +1107,7 @@ fn log_factorials(n: usize) -> Vec<f64> {
 /// distribution given the cells already fixed. The search for the drawn value starts at the
 /// distribution's mode and widens one step up and one step down alternately, so a cell costs
 /// one uniform deviate unless rounding leaves the accumulated probability short of it.
+#[contraction::contract]
 unsafe fn random_table(
     call: &NativeCall<'_>,
     margins: &TableMargins,
@@ -1193,6 +1210,7 @@ unsafe fn random_table(
 /// R 4.6's `dpermdist1(scores)`: the distribution of the sum of a random subset of the
 /// (sorted, non-negative integer) scores, each in or out with probability one half, as the
 /// signed rank statistic with ties needs it. Element `s + 1` is `P(sum = s)`.
+#[contraction::contract]
 pub unsafe fn dpermdist1(call: &NativeCall<'_>) -> R<Sexp> {
     let scores = crate::routines::integer_values(call.arg(0))?;
     let total: usize = scores.iter().map(|&score| score.max(0) as usize).sum();
@@ -1218,6 +1236,7 @@ pub unsafe fn dpermdist1(call: &NativeCall<'_>) -> R<Sexp> {
 /// replacement, as the rank sum statistic with ties needs it. Element `s` is `P(sum = s)`, up
 /// to the sum of the `m` largest scores. Each step mixes "item `i` is in" and "item `i` is out"
 /// by their probabilities, which stays finite where counting subsets would overflow.
+#[contraction::contract]
 pub unsafe fn dpermdist2(call: &NativeCall<'_>) -> R<Sexp> {
     let mut scores = crate::routines::integer_values(call.arg(0))?;
     scores.sort_unstable();

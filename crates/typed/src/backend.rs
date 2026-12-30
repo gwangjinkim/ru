@@ -24,7 +24,7 @@ use {
         shapes, values,
     },
     heap::object::NA_REAL_BITS,
-    interp::standard_library::UnicodeEncoding,
+    interp::{arith, standard_library::UnicodeEncoding},
     rustc_hash::FxHashMap,
     smallvec::SmallVec,
     ssa::{
@@ -3189,15 +3189,15 @@ fn extreme(x: f64, y: f64, pick: fn(f64, f64) -> f64) -> f64 {
 }
 
 extern "C" fn real_exp(x: f64) -> f64 {
-    x.exp()
+    arith::math_value(arith::Math::Exp, x)
 }
 
 extern "C" fn real_log(x: f64) -> f64 {
-    x.ln()
+    arith::real_log(x, f64::ln)
 }
 
 extern "C" fn real_log2(x: f64) -> f64 {
-    x.log2()
+    arith::real_log(x, f64::log2)
 }
 
 extern "C" fn real_log10(x: f64) -> f64 {
@@ -3205,23 +3205,23 @@ extern "C" fn real_log10(x: f64) -> f64 {
 }
 
 extern "C" fn real_sin(x: f64) -> f64 {
-    x.sin()
+    arith::math_value(arith::Math::Sin, x)
 }
 
 extern "C" fn real_cos(x: f64) -> f64 {
-    x.cos()
+    arith::math_value(arith::Math::Cos, x)
 }
 
 extern "C" fn real_tan(x: f64) -> f64 {
-    x.tan()
+    arith::math_value(arith::Math::Tan, x)
 }
 
 extern "C" fn real_atan(x: f64) -> f64 {
-    x.atan()
+    arith::math_value(arith::Math::Atan, x)
 }
 
 extern "C" fn real_asin(x: f64) -> f64 {
-    x.asin()
+    arith::math_value(arith::Math::Asin, x)
 }
 
 extern "C" fn real_acos(x: f64) -> f64 {

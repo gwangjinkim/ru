@@ -150,6 +150,7 @@ pub(crate) fn supsmu(
 /// `smod` holds `m, p, q, n`, the number of terms fitted, the response means, the response
 /// scale, then the directions `a` (p by m), the response loadings `b` (q by m), the ridge
 /// functions `f` and projections `t` (n by m each), and the fit criteria `asr`.
+#[contraction::contract(fortran)]
 pub fn smart<'s>(context: &mut Cx<'s>, arguments: &NativeArgs<'_, 's>) -> R<Local<'s>> {
     let mut count =
         |index: usize| handles::integer_scalar(context, arguments.value(index)).max(0) as usize;
@@ -230,6 +231,7 @@ pub fn smart<'s>(context: &mut Cx<'s>, arguments: &NativeArgs<'_, 's>) -> R<Loca
 
 /// `.Fortran(C_pppred, np, x, smod, y, sc)`: the fitted model of `smod` at each of the `np` rows
 /// of `x`, written to `y` (np by q).
+#[contraction::contract(fortran)]
 pub fn pppred<'s>(context: &mut Cx<'s>, arguments: &NativeArgs<'_, 's>) -> R<Local<'s>> {
     let np = handles::integer_scalar(context, arguments.value(0)).max(0) as usize;
     let x = read_reals(context, arguments.value(1))?;
@@ -383,6 +385,7 @@ struct Trial {
 }
 
 impl Scratch {
+    #[contraction::contract(fortran)]
     fn new(n: usize, p: usize) -> Scratch {
         Scratch {
             order: vec![0; n],
@@ -405,6 +408,7 @@ impl Scratch {
 
 /// `smart1`: standardizes the responses, adds terms with `subfit`, refits them with `fulfit`,
 /// then drops the least important term and refits until `mu` remain.
+#[contraction::contract(fortran)]
 #[allow(clippy::too_many_arguments)]
 fn smart1(
     m: usize,
@@ -523,6 +527,7 @@ fn smart1(
 
 /// `subfit`: adds up to `m` terms one at a time to the residuals `r`, refitting the terms so
 /// far after each, until the fit improves by less than `conv`. Returns the number of terms.
+#[contraction::contract(fortran)]
 fn subfit(
     m: usize,
     problem: Problem<'_>,
@@ -580,6 +585,7 @@ fn subfit(
 
 /// `fulfit`: refits each of the first `lm` terms in turn against the residuals of the others,
 /// keeping a refit only when it lowers the criterion, until the fit converges.
+#[contraction::contract(fortran)]
 #[allow(clippy::too_many_arguments)]
 fn fulfit(
     lm: usize,
@@ -655,6 +661,7 @@ fn fulfit(
 
 /// `onetrm`: fits one term to the q responses `y` (q by n), alternating between the ridge
 /// function of the combined response and the loadings `b`, until the criterion converges.
+#[contraction::contract(fortran)]
 #[allow(clippy::too_many_arguments)]
 fn onetrm(
     jfl: i32,
@@ -729,6 +736,7 @@ fn onetrm(
 /// Gauss-Newton steps that are halved while they fail to lower the criterion. `ist <= 0`
 /// starts from the least squares direction. The ridge function `f` is centered and scaled to
 /// unit weighted variance; `t` holds the projections.
+#[contraction::contract(fortran)]
 #[allow(clippy::too_many_arguments)]
 fn oneone(
     ist: i32,
@@ -876,6 +884,7 @@ fn oneone(
 
 /// `pprdir`: the Gauss-Newton direction `e` for the residuals `r` with derivatives `d`, from
 /// the normal equations solved by [`ppconj`]. `g` is `dp`.
+#[contraction::contract(fortran)]
 fn pprdir(problem: Problem<'_>, r: &[f64], d: &[f64], e: &mut [f64], g: &mut [f64]) {
     let Problem { n, p, w, sw, x, .. } = problem;
     for i in 0..p {
@@ -911,6 +920,7 @@ fn pprdir(problem: Problem<'_>, r: &[f64], d: &[f64], e: &mut [f64], g: &mut [f6
 
 /// `ppconj`: solves `G x = c` for the symmetric `G` packed by columns of its upper triangle, by
 /// conjugate gradients restarted until `x` moves by less than `eps` or `maxit` restarts.
+#[contraction::contract(fortran)]
 fn ppconj(p: usize, g: &[f64], c: &[f64], x: &mut [f64], eps: f64, maxit: i32, sc: &mut [f64]) {
     let packed = |row: usize, column: usize| g[column * (column - 1) / 2 + row - 1];
     let (residual, rest) = sc.split_at_mut(p);
@@ -980,6 +990,7 @@ fn ppconj(p: usize, g: &[f64], c: &[f64], x: &mut [f64], eps: f64, maxit: i32, s
 /// `pprder`: the derivative `d` of the smooth `s` over the sorted projections `x`, by divided
 /// differences between neighbouring groups after [`pool`] merges groups closer than `fdel`
 /// times the interquartile range.
+#[contraction::contract(fortran)]
 fn pprder(
     x: &[f64],
     s: &[f64],
@@ -1058,6 +1069,7 @@ fn pprder(
 
 /// `pool`: merges each group of tied `x` with its nearer neighbour while they are closer than
 /// `del`, replacing both by their weighted mean.
+#[contraction::contract(fortran)]
 fn pool(x: &mut [f64], y: &mut [f64], w: &mut [f64], del: f64) {
     let n = x.len();
     let at = |vector: &[f64], i: usize| vector[i - 1];
@@ -1104,6 +1116,7 @@ fn pool(x: &mut [f64], y: &mut [f64], w: &mut [f64], del: f64) {
 
 /// `newb`: the starting loadings of term `lm` (column `lm` of `b`, q by lm), orthogonalized
 /// against the last q - 1 terms' loadings, or `1, 2, ..., q` when they come out constant.
+#[contraction::contract(fortran)]
 fn newb(lm: usize, q: usize, ww: &[f64], b: &mut [f64]) {
     let sml = 1.0 / BIG;
     let at = |i: usize, l: usize| (l - 1) * q + i - 1;
@@ -1158,6 +1171,7 @@ fn newb(lm: usize, q: usize, ww: &[f64], b: &mut [f64]) {
 
 /// `fsort`: sorts each of the first `mu` columns of `t` (n by mu) increasingly and puts the
 /// matching column of `f` in the same order.
+#[contraction::contract(fortran)]
 fn fsort(mu: usize, n: usize, f: &mut [f64], t: &mut [f64]) {
     let mut order = vec![0; n];
     let mut values = vec![0.0; n];
@@ -1177,6 +1191,7 @@ fn fsort(mu: usize, n: usize, f: &mut [f64], t: &mut [f64]) {
 /// `spline` and `splineAA`: the penalized regression spline on at most 15 interior knots, with
 /// the smoothing parameter matched to `df` degrees of freedom (method 1) or chosen by GCV with
 /// penalty `gcvpen`. Writes the fit to `smo` and returns its equivalent degrees of freedom.
+#[contraction::contract(fortran)]
 fn spline(
     x: &[f64],
     y: &[f64],

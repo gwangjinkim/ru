@@ -11,6 +11,7 @@ doctest = false
 path = "src/interp.rs"
 
 [dependencies]
+contraction = { path = "../contraction" }
 heap = { path = "../heap" }
 numeric = { path = "../numeric" }
 rcmd = { path = "../rcmd" }
@@ -51,3 +52,7 @@ windows-sys = { version = "0.61", features = [
     "Win32_System_Threading",
     "Win32_UI_Shell",
 ] }
+
+# `#[contract]` asks for it, see crates/contraction.
+[lints.rust]
+unexpected_cfgs = { level = "warn", check-cfg = ["cfg(fused_products)"] }

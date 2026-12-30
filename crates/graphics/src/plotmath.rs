@@ -72,6 +72,7 @@ pub unsafe fn expression_metric(
 
 /// `GEMathText`: draws `expression` with `(x, y)` (device units) at `(xc, yc)` of its box,
 /// rotated `rotation` degrees. A non-finite `xc` or `yc` centres the box on that axis.
+#[contraction::contract]
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn math_text(
     x: f64,
@@ -586,6 +587,7 @@ impl Layout {
         }
     }
 
+    #[contraction::contract]
     unsafe fn dots(&mut self, expression: Sexp, draw: bool) -> R<BBox> {
         let bbox = self.symbol_char(ELLIPSIS, false)?;
         if name_is(expression, "cdots") || name_is(expression, "...") {
@@ -624,6 +626,7 @@ impl Layout {
 
     /// `RenderSymbolStr`: a name drawn glyph by glyph in the current font, with an italic
     /// correction after each glyph and digits always upright.
+    #[contraction::contract]
     unsafe fn symbol_string(&mut self, text: &str, draw: bool) -> R<BBox> {
         let mut result = BBox::default();
         let mut last_italic = 0.0;
@@ -692,6 +695,7 @@ impl Layout {
 
     /// `RenderStr`: a string drawn in one piece, measured glyph by glyph for its height and
     /// as a whole for its width, so kerning counts.
+    #[contraction::contract]
     unsafe fn string(&mut self, text: &[u8], draw: bool) -> R<BBox> {
         let mut glyph = BBox::default();
         let mut result = BBox::default();
@@ -747,6 +751,7 @@ impl Layout {
         }
     }
 
+    #[contraction::contract]
     unsafe fn slash(&mut self, draw: bool) -> R<BBox> {
         let depth = 0.5 * self.tex(Parameter::AxisHeight)?;
         let height = self.cap_height()? + 0.5 * self.tex(Parameter::AxisHeight)?;
@@ -830,6 +835,7 @@ impl Layout {
 
     // Scripts: rules 18 to 18f of the TeXbook.
 
+    #[contraction::contract]
     unsafe fn subscript(&mut self, expression: Sexp, draw: bool) -> R<BBox> {
         let body = argument(expression, 1);
         let sub = argument(expression, 2);
@@ -863,6 +869,7 @@ impl Layout {
         Ok(body_bbox)
     }
 
+    #[contraction::contract]
     unsafe fn superscript(&mut self, expression: Sexp, draw: bool) -> R<BBox> {
         let mut body = argument(expression, 1);
         let sup = argument(expression, 2);
@@ -934,6 +941,7 @@ impl Layout {
         Ok(body_bbox)
     }
 
+    #[contraction::contract]
     unsafe fn wide_tilde(&mut self, expression: Sexp, draw: bool) -> R<BBox> {
         let (saved_x, saved_y) = (self.current_x, self.current_y);
         let bbox = self.element(argument(expression, 1), draw)?;
@@ -968,6 +976,7 @@ impl Layout {
         ))
     }
 
+    #[contraction::contract]
     unsafe fn wide_hat(&mut self, expression: Sexp, draw: bool) -> R<BBox> {
         let (saved_x, saved_y) = (self.current_x, self.current_y);
         let bbox = self.element(argument(expression, 1), draw)?;
@@ -989,6 +998,7 @@ impl Layout {
         Ok(bbox.enlarge(accent_gap + hat_height, 0.0, 0.0))
     }
 
+    #[contraction::contract]
     unsafe fn bar(&mut self, expression: Sexp, draw: bool) -> R<BBox> {
         let (saved_x, saved_y) = (self.current_x, self.current_y);
         let bbox = self.element(argument(expression, 1), draw)?;
@@ -1004,6 +1014,7 @@ impl Layout {
         Ok(bbox.enlarge(accent_gap, 0.0, 0.0))
     }
 
+    #[contraction::contract]
     unsafe fn accent(&mut self, expression: Sexp, draw: bool) -> R<BBox> {
         let (saved_x, saved_y) = (self.current_x, self.current_y);
         if length(expression) != 2 {
@@ -1096,6 +1107,7 @@ impl Layout {
     }
 
     /// `NumDenomVShift`: how far the numerator rises and the denominator drops.
+    #[contraction::contract]
     unsafe fn fraction_shifts(&mut self, numerator: BBox, denominator: BBox) -> R<(f64, f64)> {
         let axis = self.tex(Parameter::AxisHeight)?;
         let theta = self.tex(Parameter::RuleThickness)?;
@@ -1123,6 +1135,7 @@ impl Layout {
         Ok((up, down))
     }
 
+    #[contraction::contract]
     unsafe fn underline(&mut self, expression: Sexp, draw: bool) -> R<BBox> {
         let body = argument(expression, 1);
         let (saved_x, saved_y) = (self.current_x, self.current_y);
@@ -1178,6 +1191,7 @@ impl Layout {
 
     /// `RenderDelim`: a delimiter built from the symbol font's top, middle, bottom and
     /// extension pieces, reaching `distance` above and below the axis.
+    #[contraction::contract]
     unsafe fn built_delimiter(&mut self, which: u8, distance: f64, draw: bool) -> R<BBox> {
         let (saved_x, saved_y) = (self.current_x, self.current_y);
         let previous = self.set_font(SYMBOL);
@@ -1261,6 +1275,7 @@ impl Layout {
         Ok(result)
     }
 
+    #[contraction::contract]
     unsafe fn big_group(&mut self, expression: Sexp, draw: bool) -> R<BBox> {
         let axis = self.tex(Parameter::AxisHeight)?;
         let extra = 0.2 * self.x_height()?;
@@ -1285,6 +1300,7 @@ impl Layout {
         Ok(bbox.combine(self.delimiter(PAREN_RIGHT, draw)?))
     }
 
+    #[contraction::contract]
     unsafe fn integral_symbol(&mut self, draw: bool) -> R<BBox> {
         let (saved_x, saved_y) = (self.current_x, self.current_y);
         if self.style > Style::Text {
@@ -1308,6 +1324,7 @@ impl Layout {
         }
     }
 
+    #[contraction::contract]
     unsafe fn integral(&mut self, expression: Sexp, draw: bool) -> R<BBox> {
         let count = length(expression);
         let style = self.style;
@@ -1345,6 +1362,7 @@ impl Layout {
         Ok(operator)
     }
 
+    #[contraction::contract]
     unsafe fn operator_symbol(&mut self, operator: Sexp, draw: bool) -> R<BBox> {
         let saved_cex = self.gc.cex;
         let display = self.style > Style::Text;
@@ -1372,6 +1390,7 @@ impl Layout {
         }
     }
 
+    #[contraction::contract]
     unsafe fn operator(&mut self, expression: Sexp, draw: bool) -> R<BBox> {
         let (saved_x, saved_y) = (self.current_x, self.current_y);
         let count = length(expression);
@@ -1442,6 +1461,7 @@ impl Layout {
         bbox
     }
 
+    #[contraction::contract]
     unsafe fn radical(&mut self, expression: Sexp, draw: bool) -> R<BBox> {
         let body = argument(expression, 1);
         let order = argument(expression, 2);
@@ -1651,6 +1671,7 @@ impl Layout {
     }
 
     /// The pen position rotated about the reference point, in device units.
+    #[contraction::contract]
     unsafe fn converted(&self) -> (f64, f64) {
         let dx = self.current_x - self.reference_x;
         let dy = self.current_y - self.reference_y;
@@ -1834,6 +1855,7 @@ impl Layout {
         self.em_fraction(0.055_555_555_555_555_55)
     }
 
+    #[contraction::contract]
     unsafe fn tex(&self, parameter: Parameter) -> R<f64> {
         let rule = 0.015;
         Ok(match parameter {
@@ -1934,6 +1956,7 @@ impl BBox {
         }
     }
 
+    #[contraction::contract]
     fn center_shift(self) -> f64 {
         0.5 * (self.height - self.depth)
     }

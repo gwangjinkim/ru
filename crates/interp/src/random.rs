@@ -258,6 +258,7 @@ pub unsafe fn put_rng_state() -> R<()> {
 }
 
 /// The first element of `.Random.seed`, which encodes the three kinds.
+#[contraction::contract]
 fn kinds_code(rng: &Rng) -> i32 {
     rng.state.kind() as i32 + 100 * rng.normal_kind as i32 + 10000 * rng.sample_kind as i32
 }
@@ -461,6 +462,7 @@ impl<U: Uniform> Draws<'_, U> {
     /// [`Draws::index_value`] for a whole `n` below 2^53, in integers: the rejection sampler's
     /// candidate compares with `n` exactly either way, and integers spare the per-draw float
     /// tests and `floor` calls.
+    #[contraction::contract]
     #[inline]
     fn whole_index(&mut self, n: u64) -> u64 {
         if self.sample_kind == SampleKind::Rounding {
@@ -1148,6 +1150,7 @@ fn inversion_sample(
 
 /// With replacement, many likely items: Walker's alias method, which draws in constant time
 /// after linear setup.
+#[contraction::contract]
 fn walker_sample(draws: &mut Draws<'_, impl Uniform>, probabilities: &[f64], drawn: &mut [i32]) {
     let count = probabilities.len();
     let mut thresholds: Vec<f64> = probabilities
@@ -1205,6 +1208,7 @@ fn walker_sample(draws: &mut Draws<'_, impl Uniform>, probabilities: &[f64], dra
 
 /// Without replacement: each draw searches the remaining mass, most likely first, and removes
 /// the item it picks.
+#[contraction::contract]
 fn sample_without_replacement(
     draws: &mut Draws<'_, impl Uniform>,
     probabilities: &mut [f64],
@@ -1237,6 +1241,7 @@ fn sample_without_replacement(
 /// Heapsort into descending order, carrying `labels` along. GNU R orders the probabilities this
 /// way, and equal probabilities end up in the order this particular sort leaves them, which
 /// decides which item a draw picks, so another sort would change the samples.
+#[contraction::contract]
 fn sort_descending(values: &mut [f64], labels: &mut [i32]) {
     let count = values.len();
     if count <= 1 {
@@ -1683,6 +1688,7 @@ fn knuth_difference(left: u32, right: u32) -> u32 {
 }
 
 /// The next deviate of Knuth's generator, which is a multiple of 2^-30.
+#[contraction::contract]
 fn knuth(words: &mut [u32; KNUTH_WORDS + 1]) -> f64 {
     const SCALE: f64 = 9.31322574615479e-10;
     if words[KNUTH_WORDS] as usize >= KNUTH_WORDS {
@@ -1710,6 +1716,7 @@ fn advance_knuth(words: &mut [u32; KNUTH_WORDS + 1], count: usize) {
 }
 
 /// Knuth's `ran_start` of 2002.
+#[contraction::contract]
 fn start_knuth_2002(seed: u32) -> Box<[u32; KNUTH_WORDS + 1]> {
     const LONG: usize = KNUTH_WORDS;
     const SHORT: usize = KNUTH_SHORT_LAG;
@@ -1754,6 +1761,7 @@ fn start_knuth_2002(seed: u32) -> Box<[u32; KNUTH_WORDS + 1]> {
 }
 
 /// Knuth's `ran_start` of 1997, which GNU R runs as the R function `.TAOCP1997init`.
+#[contraction::contract]
 fn start_knuth_1997(seed: u32) -> Box<[u32; KNUTH_WORDS + 1]> {
     const LONG: usize = KNUTH_WORDS;
     const SHORT: usize = KNUTH_SHORT_LAG;
@@ -1812,6 +1820,7 @@ fn knuth_words(buffer: &[u32]) -> Box<[u32; KNUTH_WORDS + 1]> {
     words
 }
 
+#[contraction::contract]
 #[inline]
 fn wichmann_hill(seeds: &mut [u32; 3]) -> f64 {
     seeds[0] = seeds[0] * 171 % 30269;
@@ -1843,6 +1852,7 @@ fn super_duper(seeds: &mut [u32; 2]) -> f64 {
 }
 
 // L'Ecuyer's normalizing constant is quoted with every published digit.
+#[contraction::contract]
 #[allow(clippy::excessive_precision)]
 #[inline]
 fn lecuyer_cmrg(seeds: &mut [u32; 6]) -> f64 {
@@ -1878,6 +1888,7 @@ fn user_supplied(generator: &UserGenerator) -> f64 {
 
 /// Keeps a deviate strictly inside (0, 1): a 32-bit generator can produce exactly 0, and its
 /// scaled maximum can round to 1.
+#[contraction::contract]
 fn fixup(value: f64) -> f64 {
     if value <= 0.0 {
         0.5 * INVERSE_2_32_MINUS_1
@@ -1918,7 +1929,7 @@ fn temper_word(mut value: u32) -> u32 {
 /// between iterations, so it runs across SIMD lanes, eight words at a time where AVX2 is
 /// available.
 fn temper_block(words: &[u32], slots: &mut [f64]) {
-    #[cfg(target_arch = "x86_64")]
+    #[cfg(all(target_arch = "x86_64", not(fused_products)))]
     if std::arch::is_x86_feature_detected!("avx2") {
         // SAFETY: the CPU supports AVX2, as just checked.
         return unsafe { temper_block_avx2(words, slots) };
@@ -1929,6 +1940,7 @@ fn temper_block(words: &[u32], slots: &mut [f64]) {
 /// The tempering four words at a time. The unsigned word converts exactly: flipping its top
 /// bit gives the signed value `word - 2^31`, whose conversion plus `2^31` is exact in a double,
 /// and the scale is the power of two `2^-32`.
+#[contraction::contract]
 #[cfg(target_arch = "x86_64")]
 #[target_feature(enable = "avx2")]
 fn temper_block_avx2(words: &[u32], slots: &mut [f64]) {
@@ -1983,7 +1995,7 @@ fn regenerate_twister(position: &mut i32, words: &mut [u32; TWISTER_WORDS]) {
     if *position == TWISTER_WORDS as i32 + 1 {
         seed_twister(words, 4357);
     }
-    #[cfg(target_arch = "x86_64")]
+    #[cfg(all(target_arch = "x86_64", not(fused_products)))]
     if std::arch::is_x86_feature_detected!("avx2") {
         // SAFETY: the CPU supports AVX2, as just checked.
         unsafe { twist_words_avx2(words) };
@@ -2099,6 +2111,7 @@ const INVERSION_SCALE: f64 = 134_217_728.0;
 
 /// The probability whose normal quantile is an inversion deviate, from the deviate's two
 /// uniforms.
+#[contraction::contract]
 #[inline(always)]
 fn inversion_probability(first: f64, second: f64) -> f64 {
     (f64::from((INVERSION_SCALE * first) as i32) + second) / INVERSION_SCALE
@@ -2108,7 +2121,7 @@ fn inversion_probability(first: f64, second: f64) -> f64 {
 /// where the truncation to an integer cannot overflow, because the vector truncation and Rust's
 /// saturating cast disagree outside it.
 fn inversion_fill(uniforms: &[f64], slots: &mut [f64]) {
-    #[cfg(target_arch = "x86_64")]
+    #[cfg(all(target_arch = "x86_64", not(fused_products)))]
     if std::arch::is_x86_feature_detected!("avx2") {
         // SAFETY: the CPU supports AVX2, as just checked.
         return unsafe { inversion_fill_avx2(uniforms, slots) };
@@ -2125,6 +2138,7 @@ fn inversion_fill_portable(uniforms: &[f64], slots: &mut [f64]) {
 /// Four pairs at a time: the unpacks split the first and second uniforms of two loads into
 /// lanes ordered 0, 2, 1, 3, and the final permute restores the order. Each lane performs the
 /// scalar operations: multiply, truncate, convert back, add and divide.
+#[contraction::contract]
 #[cfg(target_arch = "x86_64")]
 #[target_feature(enable = "avx2")]
 fn inversion_fill_avx2(uniforms: &[f64], slots: &mut [f64]) {
@@ -2154,6 +2168,7 @@ fn inversion_fill_avx2(uniforms: &[f64], slots: &mut [f64]) {
     inversion_fill_portable(&uniforms[2 * blocks..], &mut slots[blocks..]);
 }
 
+#[contraction::contract]
 fn next_normal(uniform: &mut impl Uniform, kind: NormalKind, saved: &mut f64) -> R<f64> {
     match kind {
         NormalKind::Inversion => Ok(uniform.inversion_normal()),
@@ -2183,6 +2198,7 @@ fn next_normal(uniform: &mut impl Uniform, kind: NormalKind, saved: &mut f64) ->
 
 /// Ahrens and Dieter's (1973) extension of Forsythe's method, as GNU R's `norm_rand` runs it.
 /// `CENTERS`, `WIDTHS`, `LIMITS` and `SCALES` are the article's a, d, t and h.
+#[contraction::contract]
 fn ahrens_dieter(uniform: &mut impl Uniform) -> f64 {
     #[rustfmt::skip]
     const CENTERS: [f64; 32] = [
@@ -2281,6 +2297,7 @@ fn ahrens_dieter(uniform: &mut impl Uniform) -> f64 {
 /// `norm_rand` runs it. `buggy` keeps the uncorrected version R used before 1.7.0, which
 /// `RNGversion` still selects: a mistyped constant in the main region and a first region that
 /// accepts a candidate without the density test whenever max(u2, u3) <= 0.8056.
+#[contraction::contract]
 #[allow(clippy::excessive_precision)]
 fn kinderman_ramage(uniform: &mut impl Uniform, buggy: bool) -> f64 {
     const A: f64 = 2.216035867166471;
@@ -2351,6 +2368,7 @@ fn kinderman_ramage(uniform: &mut impl Uniform, buggy: bool) -> f64 {
 
 /// Ahrens and Dieter's (1972) algorithm SA for the standard exponential distribution.
 // The coefficients are quoted with every published digit.
+#[contraction::contract]
 #[allow(clippy::excessive_precision)]
 fn next_exponential(generator: &mut impl Uniform) -> f64 {
     // `QUANTILES[k - 1]` is the sum of ln(2)^j / j! for j = 1..=k. The digits are those of the
@@ -2423,6 +2441,7 @@ fn next_index(uniform: &mut impl Uniform, kind: SampleKind, n: f64) -> f64 {
 
 /// The deviate that scales to an index below `n`: past the generator's range two deviates
 /// make one of 25 more bits (GNU R's `ru`).
+#[contraction::contract]
 #[inline]
 fn rounding_deviate(uniform: &mut impl Uniform, n: f64) -> f64 {
     const SCALE: f64 = 33554432.0;

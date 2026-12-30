@@ -1310,6 +1310,8 @@ struct Zone {
     /// The abbreviation of a name the database does not know. GNU R, through the C library,
     /// treats such a zone as UTC under an abbreviation taken from the name's leading letters.
     unknown: Option<String>,
+    /// Whether the zone database has no file of the zone's name.
+    without_file: bool,
 }
 
 /// A zone's abbreviation at one instant, borrowed from the zone or held inline by jiff, so
@@ -1328,7 +1330,25 @@ impl Abbreviation<'_> {
     }
 }
 
+/// Whether times follow the time library that GNU R brings along instead of the C library's, as
+/// GNU R does on a Mac. It pads years to four digits, knows no GNU flags and widths, and takes a
+/// clock time that no instant has for missing.
+const OWN_TIME_LIBRARY: bool = cfg!(any(target_os = "macos", fused_products));
+
+/// The abbreviation GNU R's own library has for a kind of time the zone never had.
+const NO_ABBREVIATION: &str = "   ";
+
 impl Zone {
+    /// What GNU R's own time library warns of when `tz` names no file of the zone database.
+    fn complaint(&self, tz: &str) -> Option<String> {
+        let name = if tz.is_empty() {
+            session_zone_name()
+        } else {
+            tz.to_owned()
+        };
+        (OWN_TIME_LIBRARY && self.without_file).then(|| format!("unknown timezone '{name}'"))
+    }
+
     /// The UTC offset in seconds, whether daylight saving time is in effect, and the zone
     /// abbreviation at `seconds` since the epoch.
     fn offset_at(&self, seconds: f64) -> (i32, bool, Abbreviation<'_>) {
@@ -1352,7 +1372,8 @@ impl Zone {
             return local;
         }
         if self.unknown.is_some() {
-            return if isdst == 1 { local - 3600.0 } else { local };
+            let daylight = isdst == 1 && !OWN_TIME_LIBRARY;
+            return if daylight { local - 3600.0 } else { local };
         }
         let shift = cycles_into_range(local) * GREGORIAN_CYCLE;
         let local = local + shift;
@@ -1377,6 +1398,9 @@ impl Zone {
                 // time reads the clock as the other kind of time, an hour apart.
                 let seconds = offset.seconds() as f64;
                 let instant = local.floor() - seconds;
+                if OWN_TIME_LIBRARY {
+                    return instant + fraction - shift;
+                }
                 let dst = self.rules.to_offset_info(timestamp(instant)).dst().is_dst();
                 // glibc applies this even in a zone that never observes daylight saving time.
                 let correction = match (isdst, dst) {
@@ -1389,6 +1413,7 @@ impl Zone {
             // In a spring-forward gap glibc's `mktime` reads the clock with the offset before
             // the gap unless told the time is daylight time, so an unknown DST flag lands
             // after the gap: New York's 02:30 becomes 03:30 EDT.
+            AmbiguousOffset::Gap { .. } if OWN_TIME_LIBRARY => return NA_REAL,
             AmbiguousOffset::Gap { before, after } => {
                 if isdst == 1 {
                     after
@@ -1398,6 +1423,9 @@ impl Zone {
             }
             // glibc's `mktime` resolves a repeated time with the offset in force at the wall
             // clock read as UTC, so Berlin's 02:30 reads as CET and New York's 01:30 as EDT.
+            AmbiguousOffset::Fold { before, after } if OWN_TIME_LIBRARY => {
+                self.searched_offset(local.floor(), before, after, isdst)
+            }
             AmbiguousOffset::Fold { before, after } => match isdst {
                 0 => after,
                 1 => before,
@@ -1407,11 +1435,56 @@ impl Zone {
         local.floor() - offset.seconds() as f64 + fraction - shift
     }
 
+    /// Which of two offsets GNU R's own `mktime` reads a repeated time with: the one of the kind
+    /// `isdst` asks for if just one is, else the one its search over all instants meets first.
+    fn searched_offset(
+        &self,
+        local: f64,
+        before: jiff::tz::Offset,
+        after: jiff::tz::Offset,
+        isdst: i32,
+    ) -> jiff::tz::Offset {
+        let wall = local as i64;
+        let first = wall - i64::from(before.seconds());
+        let second = wall - i64::from(after.seconds());
+        let daylight = |instant: i64| {
+            let info = self.rules.to_offset_info(timestamp(instant as f64));
+            info.dst().is_dst()
+        };
+        if isdst >= 0 && daylight(first) != daylight(second) {
+            let wanted = daylight(first) == (isdst > 0);
+            return if wanted { before } else { after };
+        }
+        let changes = self.rules.following(timestamp(first as f64)).next();
+        let change = changes.map_or(second, |next| next.timestamp().as_second());
+        let (mut low, mut high) = (i64::MIN, i64::MAX);
+        loop {
+            let middle = (low / 2 + high / 2).clamp(low, high);
+            if middle == first {
+                return before;
+            }
+            if middle == second || low > high {
+                return after;
+            }
+            // Between the two instants the clock runs past the time, jumps back and nears it.
+            if middle < first || (change <= middle && middle < second) {
+                low = if middle == low { low + 1 } else { middle };
+            } else {
+                high = if middle == high { high - 1 } else { middle };
+            }
+        }
+    }
+
     /// The standard and daylight-saving abbreviations GNU R stores after the zone's name in
     /// a POSIXlt's `tzone`: the most recent of each kind the zone has used.
     fn abbreviations(&self) -> (String, String) {
         if let Some(abbreviation) = &self.unknown {
-            return (abbreviation.clone(), String::new());
+            let daylight = if OWN_TIME_LIBRARY {
+                NO_ABBREVIATION
+            } else {
+                ""
+            };
+            return (abbreviation.clone(), daylight.to_owned());
         }
         let now = jiff::Timestamp::now();
         let current = self.rules.to_offset_info(now);
@@ -1434,7 +1507,13 @@ impl Zone {
             }
         }
         let standard = standard.unwrap_or_else(|| current.abbreviation().to_owned());
-        let daylight = daylight.unwrap_or_else(|| standard.clone());
+        let daylight = daylight.unwrap_or_else(|| {
+            if OWN_TIME_LIBRARY {
+                NO_ABBREVIATION.to_owned()
+            } else {
+                standard.clone()
+            }
+        });
         (standard, daylight)
     }
 }
@@ -1539,21 +1618,27 @@ fn resolve_zone(tz: &str) -> Zone {
         return Zone {
             rules: jiff::tz::TimeZone::system(),
             unknown: None,
+            without_file: false,
         };
     }
     // A POSIX zone that names a daylight time without its rules follows the United States', as
     // glibc reads it.
-    let found = jiff::tz::TimeZone::get(&name)
+    let file = jiff::tz::TimeZone::get(&name);
+    let without_file = file.is_err();
+    let found = file
         .or_else(|_| jiff::tz::TimeZone::posix(&name))
         .or_else(|_| jiff::tz::TimeZone::posix(&format!("{name},M3.2.0,M11.1.0")));
     match found {
         Ok(rules) => Zone {
             rules,
             unknown: None,
+            without_file,
         },
         Err(_) => {
             let letters: String = name.chars().take_while(char::is_ascii_alphabetic).collect();
-            let abbreviation = if letters.len() >= 3 {
+            let abbreviation = if OWN_TIME_LIBRARY {
+                "GMT".to_owned()
+            } else if letters.len() >= 3 {
                 letters
             } else {
                 String::new()
@@ -1561,6 +1646,7 @@ fn resolve_zone(tz: &str) -> Zone {
             Zone {
                 rules: jiff::tz::TimeZone::UTC,
                 unknown: Some(abbreviation),
+                without_file,
             }
         }
     }
@@ -1730,6 +1816,149 @@ struct ZoneLabel<'t> {
     instant: i64,
 }
 
+/// Splits a format as GNU R's own `strftime` reads it. Only `%Y` takes flags and a width; before
+/// anything else, as before an unknown conversion, the `%` is dropped.
+fn compile_own_format(format: &str) -> Pieces {
+    let bytes = format.as_bytes();
+    let mut pieces = Pieces::new();
+    let mut position = 0;
+    while position < bytes.len() {
+        let run = bytes[position..]
+            .iter()
+            .position(|&byte| byte == b'%')
+            .unwrap_or(bytes.len() - position);
+        if run > 0 {
+            pieces.push(Piece::Text(position..position + run));
+        }
+        let percent = position + run;
+        if percent == bytes.len() {
+            break;
+        }
+        position = percent + 1;
+        let year = bytes[position..]
+            .iter()
+            .position(|byte| !matches!(byte, b'0'..=b'9' | b'_' | b'+'))
+            .filter(|&at| bytes[position + at] == b'Y');
+        if let Some(end) = year {
+            let written = &format[position..position + end];
+            let digits = written.trim_start_matches(['0', '+', '_']);
+            let flags = &written[..written.len() - digits.len()];
+            // Without a flag the width does not count, as GNU R pads to four digits then.
+            let (pad, width) = match flags.chars().last() {
+                Some(flag) => (Some(flag), digits.parse().ok()),
+                None if pads_years() => (Some('0'), Some(4)),
+                None => (None, digits.parse().ok()),
+            };
+            pieces.push(Piece::Conversion {
+                spec: 'Y',
+                pad,
+                width,
+            });
+            position += end + 1;
+            continue;
+        }
+        while let Some(b'E' | b'O') = bytes.get(position)
+            && position + 1 < bytes.len()
+        {
+            position += 1;
+        }
+        let Some(spec) = format[position..].chars().next() else {
+            pieces.push(Piece::Text(percent..position));
+            break;
+        };
+        let end = position + spec.len_utf8();
+        if !spec.is_ascii()
+            || !b"AaBbhcpPXxCDdFHIjklMmnRrSsTtUuVGgvWwyYZze+".contains(&(spec as u8))
+        {
+            pieces.push(Piece::Text(position..end));
+        } else if spec == 'Y' {
+            let padded = pads_years();
+            pieces.push(Piece::Conversion {
+                spec,
+                pad: padded.then_some('0'),
+                width: padded.then_some(4),
+            });
+        } else {
+            pieces.push(Piece::Conversion {
+                spec,
+                pad: None,
+                width: None,
+            });
+        }
+        position = end;
+    }
+    pieces
+}
+
+/// Whether GNU R's own `strftime` pads a year to four digits, which a variable switches off.
+fn pads_years() -> bool {
+    std::env::var("R_PAD_YEARS_BY_ZERO").map_or(true, |value| value == "yes")
+}
+
+/// How the session's locale writes a date, a time or both, which GNU R's own `strftime` asks for.
+fn locale_format(item: libc::nl_item) -> String {
+    // SAFETY: `nl_langinfo` returns a static string, copied before anything can change the locale.
+    unsafe { std::ffi::CStr::from_ptr(libc::nl_langinfo(item)) }
+        .to_string_lossy()
+        .into_owned()
+}
+
+/// Appends a conversion that GNU R's own `strftime` writes in its own way, and tells whether it
+/// did.
+fn write_own_conversion(
+    time: &BrokenDown,
+    spec: char,
+    pad: Option<char>,
+    width: Option<usize>,
+    zone: &ZoneLabel<'_>,
+    output: &mut String,
+) -> bool {
+    // The century and the year in it have the year's sign and are cut towards zero, and the
+    // sign shows in the century alone.
+    let century = |year: i64, output: &mut String| {
+        if (-99..0).contains(&year) {
+            output.push_str("-0");
+        } else {
+            push_number(output, year / 100, 2, b'0');
+        }
+    };
+    let short = |year: i64, output: &mut String| push_number(output, (year % 100).abs(), 2, b'0');
+    let nested = |format: &str, output: &mut String| {
+        write_pieces(time, format, &compile_own_format(format), zone, output);
+    };
+    match spec {
+        'Y' => {
+            let fill = if matches!(pad, Some('0' | '+')) {
+                b'0'
+            } else {
+                b' '
+            };
+            push_number(output, time.year, width.unwrap_or(0).min(20), fill);
+        }
+        'C' => century(time.year, output),
+        'y' => short(time.year, output),
+        'g' => short(iso_week(time).0, output),
+        'G' => {
+            let year = iso_week(time).0;
+            century(year, output);
+            short(year, output);
+        }
+        'u' => {
+            let weekday = if time.weekday == 0 { 7 } else { time.weekday };
+            push_number(output, weekday, 0, b'0');
+        }
+        'c' => nested(&locale_format(libc::D_T_FMT), output),
+        'x' => nested(&locale_format(libc::D_FMT), output),
+        'X' => nested(&locale_format(libc::T_FMT), output),
+        'D' => nested("%m/%d/%y", output),
+        'F' => nested("%Y-%m-%d", output),
+        'v' => nested("%e-%b-%Y", output),
+        '+' => nested("%a %b %e %H:%M:%S %Z %Y", output),
+        _ => return false,
+    }
+    true
+}
+
 /// One piece of a `strftime` format: text copied as it is (a range of the format), or a
 /// conversion with the GNU padding flag (`_` spaces, `0` zeros, `-` none) and field width.
 #[derive(Clone)]
@@ -1752,6 +1981,9 @@ type Pieces = SmallVec<[Piece; 8]>;
 
 /// Splits a `strftime` format into its pieces, so a vector of times reads the format once.
 fn compile_format(format: &str) -> Pieces {
+    if OWN_TIME_LIBRARY {
+        return compile_own_format(format);
+    }
     let bytes = format.as_bytes();
     let mut pieces = Pieces::new();
     let mut position = 0;
@@ -1835,6 +2067,9 @@ fn write_pieces(
             }
             &Piece::Conversion { spec, pad, width } => (spec, pad, width),
         };
+        if OWN_TIME_LIBRARY && write_own_conversion(time, spec, pad, width, zone, output) {
+            continue;
+        }
         let start = output.len();
         match spec {
             'Y' => push_number(output, time.year, 0, b'0'),
@@ -2153,6 +2388,9 @@ unsafe fn do_as_posixlt(call: &Call<'_>) -> R<Sexp> {
         zone_name(context, argument)
     })?;
     let seconds: Vec<f64> = values::reals(times).to_vec();
+    if let Some(message) = resolve_zone(&tz).complaint(&tz) {
+        crate::conditions::warning(message)?;
+    }
     let result = posixlt_from_seconds(&seconds, &tz)?;
     set_year_names(result, values::names(call.arg(0)))?;
     Ok(result)
@@ -2597,6 +2835,9 @@ fn do_as_posixct<'s>(context: &mut Cx<'s>, arguments: &Args<'_, 's>) -> R<Local<
     };
     let list = posixlt_list(context, arguments.value(0), checks)?;
     let tz = zone_name(context, arguments.value(1))?;
+    if let Some(message) = resolve_zone(&tz).complaint(&tz) {
+        crate::conditions::warn(context, message)?;
+    }
     let seconds = posixlt_instants(context, list, &tz)?;
     let mut result = context.alloc::<Real>(seconds.len())?;
     result.as_mut_slice().copy_from_slice(&seconds);
@@ -2718,7 +2959,29 @@ fn do_format_posixlt<'s>(context: &mut Cx<'s>, arguments: &Args<'_, 's>) -> R<Lo
             .as_deref()
             .unwrap_or(""),
     );
-    let abbreviations = zones.is_none().then(|| rules.abbreviations());
+    let zone_given = tzone.filter(|tzone| !tzone.is_empty());
+    let zone_given = zone_given.and_then(|tzone| string_text(tzone.get(context, 0)));
+    let zone_given = zone_given.filter(|name| !name.is_empty());
+    let names_zone = (0..formats.len()).any(|index| {
+        let format = handles::text(formats.get(context, index));
+        format.contains("%Z") || format.contains("%z")
+    });
+    let zone_given = zone_given.map(Cow::into_owned);
+    let complaint = zone_given
+        .as_ref()
+        .filter(|_| names_zone)
+        .and_then(|name| rules.complaint(name));
+    if let Some(message) = complaint {
+        crate::conditions::warn(context, message)?;
+    }
+    let zone_given = zone_given.unwrap_or_else(session_zone_name);
+    let abbreviations = zones.is_none().then(|| {
+        if OWN_TIME_LIBRARY && (zone_given == "UTC" || zone_given == "GMT") {
+            (zone_given.clone(), NO_ABBREVIATION.to_owned())
+        } else {
+            rules.abbreviations()
+        }
+    });
     // The format of element `index`, `None` for `NA`.
     let format_at = |context: &Cx<'_>, index: usize| -> Option<String> {
         let chars = formats.get(context, index % formats.len());
@@ -2810,14 +3073,13 @@ fn do_format_posixlt<'s>(context: &mut Cx<'s>, arguments: &Args<'_, 's>) -> R<Lo
         // Only `%Z`, `%z`, `%s` and `usetz` read the zone or the offset, and finding an unknown
         // offset costs a zone lookup, so a format without any of them skips both.
         let needs_zone = use_tz
-            || pieces.iter().any(|piece| {
-                matches!(
-                    piece,
-                    Piece::Conversion {
-                        spec: 'Z' | 'z' | 's',
-                        ..
-                    }
-                )
+            || pieces.iter().any(|piece| match piece {
+                Piece::Conversion { spec, .. } => {
+                    matches!(spec, 'Z' | 'z' | 's')
+                        // The locale's own format may name the zone.
+                        || OWN_TIME_LIBRARY && matches!(spec, 'c' | 'x' | 'X' | '+')
+                }
+                _ => false,
             });
         let integer = |value: f64| {
             if value.is_nan() {
@@ -3328,6 +3590,9 @@ unsafe fn do_strptime(call: &Call<'_>) -> R<Sexp> {
         texts => texts.max(length(formats)),
     };
     let zone = resolve_zone(&tz);
+    if let Some(message) = zone.complaint(&tz) {
+        crate::conditions::warning(message)?;
+    }
     let name = if tz.is_empty() {
         session_zone_name()
     } else {
@@ -3384,7 +3649,7 @@ unsafe fn do_strptime(call: &Call<'_>) -> R<Sexp> {
             values::ints_mut(fields[3])[index] = wall.day as i32;
             values::ints_mut(fields[4])[index] = wall.month as i32 - 1;
             values::ints_mut(fields[5])[index] = wall.year as i32 - 1900;
-            if utc {
+            if utc && !OWN_TIME_LIBRARY {
                 values::ints_mut(fields[6])[index] = wall.weekday as i32;
                 values::ints_mut(fields[7])[index] = wall.yearday as i32;
             }

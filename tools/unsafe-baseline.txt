@@ -13,7 +13,7 @@
 39 crates/interp/src/annotations.rs
 4 crates/interp/src/apply_results.rs
 7 crates/interp/src/approximate.rs
-179 crates/interp/src/arith.rs
+185 crates/interp/src/arith.rs
 37 crates/interp/src/arrays.rs
 1 crates/interp/src/attribute_access.rs
 4 crates/interp/src/base_fast_paths.rs
@@ -49,7 +49,7 @@
 23 crates/interp/src/interp.rs
 13 crates/interp/src/kernels.rs
 6 crates/interp/src/latex.rs
-104 crates/interp/src/linalg.rs
+113 crates/interp/src/linalg.rs
 41 crates/interp/src/lower.rs
 7 crates/interp/src/methods.rs
 2 crates/interp/src/methods_core.rs
@@ -59,7 +59,7 @@
 3 crates/interp/src/parallel.rs
 1 crates/interp/src/parse_data.rs
 10 crates/interp/src/pcre.rs
-48 crates/interp/src/platform.rs
+50 crates/interp/src/platform.rs
 26 crates/interp/src/print.rs
 27 crates/interp/src/profile_summary.rs
 36 crates/interp/src/random.rs
@@ -72,13 +72,15 @@
 213 crates/interp/src/standard_library.rs
 4 crates/interp/src/strings.rs
 45 crates/interp/src/subset.rs
-149 crates/interp/src/system.rs
+150 crates/interp/src/system.rs
 28 crates/interp/src/testing.rs
 19 crates/interp/src/tools.rs
 9 crates/interp/src/unwind.rs
 81 crates/interp/src/utils.rs
 112 crates/interp/src/values.rs
+80 crates/numeric/src/blas.rs
 2 crates/numeric/src/c_format.rs
+17 crates/numeric/src/fortran_blas.rs
 58 crates/numeric/src/linpack.rs
 13 crates/numeric/src/long_double.rs
 1 crates/numeric/src/long_double/blocks.rs
@@ -111,7 +113,7 @@
 18 crates/stats/src/loess.rs
 29 crates/stats/src/models.rs
 5 crates/stats/src/multivariate.rs
-25 crates/stats/src/nlm.rs
+26 crates/stats/src/nlm.rs
 30 crates/stats/src/optimize.rs
 17 crates/stats/src/port.rs
 65 crates/stats/src/routines.rs

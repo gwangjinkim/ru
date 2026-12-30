@@ -61,10 +61,12 @@ impl Matrix {
         matrix
     }
 
+    #[contraction::contract]
     fn at(&self, row: usize, column: usize) -> f64 {
         self.cells[row * self.columns + column]
     }
 
+    #[contraction::contract]
     fn at_mut(&mut self, row: usize, column: usize) -> &mut f64 {
         &mut self.cells[row * self.columns + column]
     }
@@ -108,6 +110,7 @@ impl Matrix {
         result
     }
 
+    #[contraction::contract]
     fn times(&self, other: &Matrix) -> Matrix {
         let mut result = Matrix::zero(self.rows, other.columns);
         for row in 0..result.rows {
@@ -240,6 +243,7 @@ fn extend(own: &Lags, other: &Lags, partial: &Matrix) -> Lags {
 
 /// Writes the results the two methods share, and returns the chosen order: the one with the
 /// smallest AIC when `use_aic` is set, and otherwise the largest.
+#[contraction::contract]
 unsafe fn finish(
     arguments: &[Sexp],
     first: usize,
@@ -283,6 +287,7 @@ unsafe fn finish(
 
 /// `.C(multi_yw, acf, n, order.max, nser, coefs, pacf, var, aic, order, use.aic)`: Whittle's
 /// recursion, which runs a forward and a backward autoregression side by side.
+#[contraction::contract]
 pub unsafe fn multi_yw(call: &NativeCall<'_>) -> R<Sexp> {
     let arguments = c_arguments(call)?;
     let observations = f64::from(values::as_integer_scalar(arguments[1]));
@@ -365,6 +370,7 @@ fn whittle_step(
 
 /// `.C(multi_burg, n, resid, order.max, nser, coefs, pacf, var, aic, order, use.aic, vmethod)`:
 /// Burg's method. `resid` holds the series and gets the forward residuals of the chosen order.
+#[contraction::contract]
 pub unsafe fn multi_burg(call: &NativeCall<'_>) -> R<Sexp> {
     let arguments = c_arguments(call)?;
     let n = values::as_integer_scalar(arguments[0]).max(0) as usize;
@@ -453,6 +459,7 @@ pub unsafe fn multi_burg(call: &NativeCall<'_>) -> R<Sexp> {
 /// `burg2`: the forward and backward partial autoregressions that minimize half the log
 /// determinant of the summed squares of both prediction errors, by iteration. The arguments are
 /// the sums of squares and products of the residuals, and the prediction variance.
+#[contraction::contract]
 fn burg_partials(
     forward: &Matrix,
     backward: &Matrix,

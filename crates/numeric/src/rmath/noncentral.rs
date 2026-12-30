@@ -47,6 +47,7 @@ fn ld(value: f64) -> LongDouble {
 /// `M_LN2 * DBL_MIN_EXP`: the smallest logarithm whose exponential is a normal double.
 const SMALLEST_LOG: f64 = M_LN2 * DBL_MIN_EXP as f64;
 
+#[contraction::contract]
 pub fn dnchisq(x: f64, df: f64, ncp: f64, log: bool) -> f64 {
     const EPS: f64 = 5e-15;
     if x.is_nan() || df.is_nan() || ncp.is_nan() {
@@ -118,6 +119,7 @@ pub fn dnchisq(x: f64, df: f64, ncp: f64, log: bool) -> f64 {
     d_val(sum.to_f64(), log)
 }
 
+#[contraction::contract]
 pub fn pnchisq(x: f64, df: f64, ncp: f64, lower: bool, log: bool) -> f64 {
     if x.is_nan() || df.is_nan() || ncp.is_nan() {
         return x + df + ncp;
@@ -156,6 +158,7 @@ pub fn pnchisq(x: f64, df: f64, ncp: f64, lower: bool, log: bool) -> f64 {
 }
 
 /// nmath's `pnchisq_raw`, with `(errmax, reltol, itrmax)` as `accuracy`.
+#[contraction::contract]
 fn pnchisq_raw(
     x: f64,
     f: f64,
@@ -310,6 +313,7 @@ fn pnchisq_raw(
     dt_val(answer.to_f64(), lower, log)
 }
 
+#[contraction::contract]
 pub fn qnchisq(p: f64, df: f64, ncp: f64, lower: bool, log: bool) -> f64 {
     const ACCU: f64 = 1e-13;
     const RACC: f64 = 4.0 * DBL_EPSILON;
@@ -385,6 +389,7 @@ pub fn qnchisq(p: f64, df: f64, ncp: f64, lower: bool, log: bool) -> f64 {
     0.5 * (ux + lx)
 }
 
+#[contraction::contract]
 pub fn dnbeta(x: f64, a: f64, b: f64, ncp: f64, log: bool) -> f64 {
     const EPS: f64 = 1e-15;
     if x.is_nan() || a.is_nan() || b.is_nan() || ncp.is_nan() {
@@ -438,6 +443,7 @@ pub fn dnbeta(x: f64, a: f64, b: f64, ncp: f64, log: bool) -> f64 {
     d_exp((scale + sum.ln()).to_f64(), log)
 }
 
+#[contraction::contract]
 fn pnbeta_raw(x: f64, o_x: f64, a: f64, b: f64, ncp: f64) -> LongDouble {
     const ERRMAX: f64 = 1.0e-9;
     const ITRMAX: f64 = 10_000.0;
@@ -472,7 +478,8 @@ fn pnbeta_raw(x: f64, o_x: f64, a: f64, b: f64, ncp: f64) -> LongDouble {
         gx = gx * ld(x * (a + b + j - 1.0) / (a + j));
         q = q * ld(c / j);
         sumq = sumq - q;
-        answer = answer + ld(temp) * q;
+        let ax = ld(temp) * q;
+        answer = answer + ax;
         error = ((ld(temp) - gx) * sumq).to_f64();
         if !(error > ERRMAX && j < ITRMAX + x0) {
             break;
@@ -525,6 +532,7 @@ pub fn pnbeta(x: f64, a: f64, b: f64, ncp: f64, lower: bool, log: bool) -> f64 {
     pnbeta2(x, 1.0 - x, a, b, ncp, lower, log)
 }
 
+#[contraction::contract]
 pub fn qnbeta(p: f64, a: f64, b: f64, ncp: f64, lower: bool, log: bool) -> f64 {
     const ACCU: f64 = 1e-15;
     const EPS: f64 = 1e-14;
@@ -565,6 +573,7 @@ pub fn qnbeta(p: f64, a: f64, b: f64, ncp: f64, lower: bool, log: bool) -> f64 {
     0.5 * (ux + lx)
 }
 
+#[contraction::contract]
 pub fn pnt(t: f64, df: f64, ncp: f64, lower: bool, log: bool) -> f64 {
     const ITRMAX: i32 = 1000;
     const ERRMAX: f64 = 1e-12;

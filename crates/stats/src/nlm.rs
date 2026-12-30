@@ -50,6 +50,7 @@ use {
 /// `nlm(f, p, hessian, typsize, fscale, msg, ndigit, gradtol, stepmax, steptol, iterlim)`,
 /// called through `.External2`. `msg` holds the print level as bits: 8 silences all output,
 /// 16 prints every iteration, and 2 and 4 skip the checks of an analytic gradient and Hessian.
+#[contraction::contract]
 pub unsafe fn nlm(call: &NativeCall<'_>) -> R<Sexp> {
     let function = call.arg(0);
     if !values::is_function(function) {
@@ -176,6 +177,7 @@ pub unsafe fn nlm(call: &NativeCall<'_>) -> R<Sexp> {
 /// The function UNCMIN minimizes, with its optional analytic derivatives, and where it reports
 /// the iterates.
 pub trait Problem {
+    #[contraction::contract]
     unsafe fn value(&mut self, x: &[f64]) -> R<f64>;
     unsafe fn gradient(&mut self, x: &[f64], gradient: &mut [f64]) -> R<()>;
     /// Writes the analytic Hessian at `x` into the lower triangle and diagonal of `hessian`;
@@ -204,6 +206,7 @@ impl Matrix<'_> {
         self.values[row + column * self.rows]
     }
 
+    #[contraction::contract]
     fn set(&mut self, row: usize, column: usize, value: f64) {
         self.values[row + column * self.rows] = value;
     }
@@ -252,6 +255,7 @@ pub struct Minimum {
 /// last Hessian or its factor. `Err` carries `optif9`'s negative `msg` code for settings
 /// UNCMIN rejects (-1 to -7) or an analytic derivative that disagrees with finite differences
 /// (-21 for the gradient, -22 for the Hessian).
+#[contraction::contract]
 pub unsafe fn minimize(
     problem: &mut dyn Problem,
     a: &mut Matrix<'_>,
@@ -293,7 +297,7 @@ pub unsafe fn minimize(
         let length: f64 = start
             .iter()
             .zip(&sx)
-            .map(|(value, scale)| value * value * scale * scale)
+            .map(|(&value, &scale)| value * value * scale * scale)
             .sum();
         stepmx = 1000.0 * length.sqrt().max(1.0);
     }
@@ -537,6 +541,7 @@ pub unsafe fn minimize(
 /// and diagonal of `hessian`, with steps `10^(-digits/3)` relative to `max(x, typical)` (A5.6.2
 /// from function values alone). `steps` receives the steps actually taken and `shifted` the
 /// values one step along each axis. This is the C API's `fdhess` and `nlm(hessian = TRUE)`.
+#[contraction::contract]
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn finite_difference_hessian(
     value: &mut dyn FnMut(&[f64]) -> R<f64>,
@@ -612,6 +617,7 @@ struct Limits {
 }
 
 /// The termination test of A7.2.1 (`optstp`) for the step from `x` to `xpls`, or 0 to go on.
+#[contraction::contract]
 #[allow(clippy::too_many_arguments)]
 fn stopping_reason(
     xpls: &[f64],
@@ -660,6 +666,7 @@ fn stopping_reason(
 
 /// Forward difference gradient with steps of `sqrt(eta)` relative to each parameter's size
 /// (A5.6.3, `fstofd` with one row).
+#[contraction::contract]
 unsafe fn forward_gradient(
     problem: &mut dyn Problem,
     x: &[f64],
@@ -681,6 +688,7 @@ unsafe fn forward_gradient(
 
 /// Forward difference Hessian from the analytic gradient (`fstofd` for a Hessian), averaged
 /// into the lower triangle.
+#[contraction::contract]
 unsafe fn hessian_from_gradient(
     problem: &mut dyn Problem,
     a: &mut Matrix<'_>,
@@ -711,6 +719,7 @@ unsafe fn hessian_from_gradient(
 
 /// Central difference gradient with steps of `eta^(1/3)` relative to each parameter's size
 /// (A5.6.4, `fstocd`).
+#[contraction::contract]
 unsafe fn central_gradient(
     problem: &mut dyn Problem,
     x: &[f64],
@@ -733,6 +742,7 @@ unsafe fn central_gradient(
 
 /// Second order finite difference Hessian from function values alone (`sndofd`), into the
 /// lower triangle.
+#[contraction::contract]
 unsafe fn second_order_hessian(
     problem: &mut dyn Problem,
     a: &mut Matrix<'_>,
@@ -776,6 +786,7 @@ unsafe fn second_order_hessian(
 }
 
 /// `grdchk`: whether the analytic gradient matches a forward difference one.
+#[contraction::contract]
 #[allow(clippy::too_many_arguments)]
 unsafe fn gradient_agrees(
     problem: &mut dyn Problem,
@@ -801,6 +812,7 @@ unsafe fn gradient_agrees(
 
 /// `heschk`: whether the analytic Hessian matches a finite difference one. Leaves the analytic
 /// Hessian in `a`'s lower triangle.
+#[contraction::contract]
 #[allow(clippy::too_many_arguments)]
 unsafe fn hessian_agrees(
     problem: &mut dyn Problem,
@@ -846,6 +858,7 @@ unsafe fn hessian_agrees(
 /// perturbed by a multiple of the identity when the Hessian is not safely positive definite.
 /// On return the lower triangle holds `L`, the strict upper triangle the Hessian, and `udiag`
 /// its diagonal.
+#[contraction::contract]
 fn perturbed_cholesky(a: &mut Matrix<'_>, n: usize, epsm: f64, sx: &[f64], udiag: &mut [f64]) {
     for j in 0..n {
         for i in j..n {
@@ -930,6 +943,7 @@ fn perturbed_cholesky(a: &mut Matrix<'_>, n: usize, epsm: f64, sx: &[f64], udiag
 /// `choldc` (A5.5.2): Cholesky decomposition of the matrix in `a`'s upper triangle and
 /// diagonal into `L` in its lower triangle, raising diagonal elements that would fall below
 /// `sqrt(diagonal_max * tolerance)`. Returns the largest amount added.
+#[contraction::contract]
 fn cholesky(a: &mut Matrix<'_>, n: usize, diagonal_max: f64, tolerance: f64) -> f64 {
     let mut added = 0.0f64;
     let minimum = (diagonal_max * tolerance).sqrt();
@@ -973,6 +987,7 @@ fn cholesky_solve(a: &Matrix<'_>, x: &mut [f64], b: &[f64]) {
 
 /// Solves `L y = b` in place for `L` in `a`'s lower triangle, column by column as LINPACK's
 /// `dtrsl` does, so the sums round as there. A zero on the diagonal leaves `b` unchanged.
+#[contraction::contract]
 fn solve_lower(a: &Matrix<'_>, b: &mut [f64]) {
     let n = b.len();
     if n == 0 || (0..n).any(|i| a.get(i, i) == 0.0) {
@@ -991,6 +1006,7 @@ fn solve_lower(a: &Matrix<'_>, b: &mut [f64]) {
 }
 
 /// Solves `L' x = b` in place for `L` in `a`'s lower triangle, as `dtrsl` does.
+#[contraction::contract]
 fn solve_lower_transposed(a: &Matrix<'_>, b: &mut [f64]) {
     let n = b.len();
     if n == 0 || (0..n).any(|i| a.get(i, i) == 0.0) {
@@ -1006,31 +1022,15 @@ fn solve_lower_transposed(a: &Matrix<'_>, b: &mut [f64]) {
     }
 }
 
-fn dot(x: &[f64], y: &[f64]) -> f64 {
-    x.iter().zip(y).fold(0.0, |sum, (x, y)| sum + x * y)
+/// The Euclidean norm as BLAS computes it.
+fn norm(x: &[f64]) -> f64 {
+    // SAFETY: the routine reads `x.len()` doubles from `x`.
+    unsafe { numeric::linpack::dnrm2(x.len() as isize, x.as_ptr()) }
 }
 
-/// The Euclidean norm, accumulated with scaling as the reference BLAS `dnrm2` does so that it
-/// neither overflows nor underflows.
-fn norm(x: &[f64]) -> f64 {
-    let mut scale = 0.0f64;
-    let mut sum = 1.0f64;
-    for &value in x {
-        if value != 0.0 {
-            let magnitude = value.abs();
-            if scale < magnitude {
-                sum = 1.0 + sum * (scale / magnitude) * (scale / magnitude);
-                scale = magnitude;
-            } else {
-                sum += (magnitude / scale) * (magnitude / scale);
-            }
-        }
-    }
-    if scale == 0.0 {
-        0.0
-    } else {
-        scale * sum.sqrt()
-    }
+#[contraction::contract]
+fn dot(x: &[f64], y: &[f64]) -> f64 {
+    x.iter().zip(y).fold(0.0, |sum, (x, y)| sum + *x * *y)
 }
 
 /// The current iterate and the step limits every global strategy reads.
@@ -1043,10 +1043,11 @@ struct Step<'a> {
     steptl: f64,
 }
 
+#[contraction::contract]
 fn scaled_length(sx: &[f64], p: &[f64]) -> f64 {
     sx.iter()
         .zip(p)
-        .map(|(scale, value)| scale * scale * value * value)
+        .map(|(&scale, &value)| scale * scale * value * value)
         .sum::<f64>()
         .sqrt()
 }
@@ -1054,6 +1055,7 @@ fn scaled_length(sx: &[f64], p: &[f64]) -> f64 {
 /// `lnsrch` (A6.3.1): backtracking along the Newton direction `p` until the sufficient
 /// decrease condition holds, by quadratic and then cubic interpolation. Returns `iretcd` (0
 /// found, 1 none sufficiently distinct from `x`) and whether a maximal step was taken.
+#[contraction::contract]
 unsafe fn line_search(
     problem: &mut dyn Problem,
     step: &Step<'_>,
@@ -1152,6 +1154,7 @@ struct TrustAttempt {
 /// `tregup` (A6.4.5): evaluates the trust region step `sc` and decides whether to accept it,
 /// shrink the region (`iretcd` 2), or try a doubled region (3), keeping the last acceptable
 /// point in `xplsp`. Returns whether a maximal step was taken.
+#[contraction::contract]
 #[allow(clippy::too_many_arguments)]
 unsafe fn trust_region_update(
     problem: &mut dyn Problem,
@@ -1255,6 +1258,7 @@ unsafe fn trust_region_update(
 }
 
 /// The Cauchy step's ingredients: `|D^-1 g|^2` and `|L' D^-2 g|^2`.
+#[contraction::contract]
 fn cauchy_terms(a: &Matrix<'_>, g: &[f64], sx: &[f64]) -> (f64, f64) {
     let n = g.len();
     let alpha: f64 = (0..n).map(|i| g[i] * g[i] / (sx[i] * sx[i])).sum();
@@ -1270,6 +1274,7 @@ fn cauchy_terms(a: &Matrix<'_>, g: &[f64], sx: &[f64]) -> (f64, f64) {
 }
 
 /// `dogdrv` (A6.4.3): double dogleg steps until the trust region update accepts one.
+#[contraction::contract]
 unsafe fn dogleg_driver(
     problem: &mut dyn Problem,
     a: &Matrix<'_>,
@@ -1424,6 +1429,7 @@ unsafe fn hook_driver(
 /// `hookst` (A6.4.2): the step `sc` solving `(H + mu D^2) sc = -g` with `mu` chosen by More and
 /// Hebdon's iteration so the scaled step length is within [0.75, 1.5] of the radius. Returns
 /// whether the Newton step itself was taken.
+#[contraction::contract]
 #[allow(clippy::too_many_arguments)]
 fn hook_step(
     a: &mut Matrix<'_>,
@@ -1522,6 +1528,7 @@ struct Secant<'a> {
 
 impl Secant<'_> {
     /// The step `s`, the gradient change `y`, `y's`, and whether the update is safe to make.
+    #[contraction::contract]
     fn differences(&self) -> (Vec<f64>, Vec<f64>, f64, bool) {
         let n = self.x.len();
         let s: Vec<f64> = (0..n).map(|i| self.xpls[i] - self.x[i]).collect();
@@ -1534,6 +1541,7 @@ impl Secant<'_> {
 
 /// `secfac` (A9.4.2): the BFGS update of the Cholesky factor `L` in `a`'s lower triangle, done
 /// as a rank-one QR update of `L'`.
+#[contraction::contract]
 fn secant_factored(a: &mut Matrix<'_>, secant: &Secant<'_>, no_update: &mut bool) {
     let n = secant.x.len();
     let (s, y, den1, safe) = secant.differences();
@@ -1593,6 +1601,7 @@ fn secant_factored(a: &mut Matrix<'_>, secant: &Secant<'_>, no_update: &mut bool
 
 /// `qrupdt` (A3.4.1): replaces the upper triangular `R` in `a` by the `R*` of
 /// `Q* R* = R + u v'`, with Jacobi rotations.
+#[contraction::contract]
 fn qr_update(a: &mut Matrix<'_>, n: usize, u: &mut [f64], v: &[f64]) {
     let mut k = n - 1;
     while k > 0 && u[k] == 0.0 {
@@ -1630,6 +1639,7 @@ fn swap_rows(a: &mut Matrix<'_>, n: usize, i: usize) {
 }
 
 /// Pre-multiplies rows `i` and `i + 1` by the Jacobi rotation of `(first, second)`.
+#[contraction::contract]
 fn rotate_rows(a: &mut Matrix<'_>, n: usize, i: usize, first: f64, second: f64) {
     let denominator = first.hypot(second);
     let c = first / denominator;
@@ -1643,6 +1653,7 @@ fn rotate_rows(a: &mut Matrix<'_>, n: usize, i: usize, first: f64, second: f64) 
 
 /// `secunf` (A9.4.1): the BFGS update of the unfactored Hessian kept in the upper triangle and
 /// `udiag`, written into the lower triangle and diagonal.
+#[contraction::contract]
 fn secant_unfactored(
     a: &mut Matrix<'_>,
     secant: &Secant<'_>,
@@ -1857,6 +1868,7 @@ impl Problem for Objective<'_> {
     }
 
     /// The `hessian` attribute is a full matrix by columns; UNCMIN reads its lower triangle.
+    #[contraction::contract]
     unsafe fn hessian(&mut self, x: &[f64], matrix: &mut Matrix<'_>) -> R<()> {
         let n = self.n;
         let hessian = self.evaluate(x)?.hessian.as_deref();

@@ -23,7 +23,7 @@ use {
     crate::ir::Item,
     heap::object::{NA_INTEGER, NA_LOGICAL, NA_REAL, NA_REAL_BITS, is_na_real},
     interp::{
-        arith::{long_double_mean, long_double_mean_from_total, power},
+        arith::{Math, long_double_mean, long_double_mean_from_total, math_value, power},
         format::format_real_alone,
         long_double::{
             LongDouble, add_all, modulus_loses_accuracy, real_integer_divide, real_modulo,
@@ -1549,12 +1549,12 @@ pub unsafe extern "C" fn ry_math(op: u32, a: *mut List, a_owned: u32) -> *mut Li
                         0.0
                     }
                 }),
-                EXP => math_checked(side, &mut produced_nan, f64::exp),
+                EXP => math_checked(side, &mut produced_nan, |x| math_value(Math::Exp, x)),
                 LOG => math_checked(side, &mut produced_nan, f64::ln),
                 SQRT => math_checked(side, &mut produced_nan, f64::sqrt),
-                SIN => math_checked(side, &mut produced_nan, f64::sin),
-                COS => math_checked(side, &mut produced_nan, f64::cos),
-                TAN => math_checked(side, &mut produced_nan, f64::tan),
+                SIN => math_checked(side, &mut produced_nan, |x| math_value(Math::Sin, x)),
+                COS => math_checked(side, &mut produced_nan, |x| math_value(Math::Cos, x)),
+                TAN => math_checked(side, &mut produced_nan, |x| math_value(Math::Tan, x)),
                 LOG2 => math_checked(side, &mut produced_nan, f64::log2),
                 LOG10 => math_checked(side, &mut produced_nan, f64::log10),
                 _ => {

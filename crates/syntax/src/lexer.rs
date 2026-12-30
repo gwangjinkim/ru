@@ -3,7 +3,7 @@
 //! arrive as ordinary tokens.
 
 use {
-    crate::{Classed, SyntaxError, Unexpected, kind::SyntaxKind},
+    crate::{Classed, SyntaxError, Unexpected, characters, kind::SyntaxKind},
     SyntaxKind::*,
     memchr::{memchr, memchr2},
     text_size::{TextRange, TextSize},
@@ -1056,6 +1056,9 @@ pub fn is_letter(c: char) -> bool {
     ];
     if c.is_ascii() {
         return c.is_ascii_alphabetic();
+    }
+    if characters::OWN_CHARACTER_TABLES {
+        return characters::within(&characters::ALPHA, c);
     }
     c.is_alphabetic()
         || c.is_numeric()

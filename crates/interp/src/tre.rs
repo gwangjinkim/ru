@@ -73,7 +73,10 @@ use {
     regex_syntax::hir::{Class, ClassUnicode, ClassUnicodeRange, HirKind},
     smallvec::SmallVec,
     std::{borrow::Cow, cell::RefCell, cmp::Ordering, collections::VecDeque},
-    syntax::is_letter,
+    syntax::{
+        characters::{is_lower, is_upper, simple_lowercase, simple_uppercase},
+        is_letter,
+    },
 };
 
 /// TRE's automata for one pattern.
@@ -1155,8 +1158,11 @@ pub(crate) fn fold_case(pattern: &str) -> Cow<'_, str> {
 
     /// The two cases TRE makes of a letter outside brackets, when folding gives another set.
     fn differing_letter(letter: char) -> Option<String> {
+        // GNU R's own tables put a title-case letter in neither case, and TRE keeps it as it is.
+        let cased = is_upper(letter) || is_lower(letter);
         let mut cases: SmallVec<[Item; 8]> = SmallVec::new();
         for case in [simple_uppercase(letter), simple_lowercase(letter)] {
+            let case = if cased { case } else { letter };
             cases.push(Item::Range(case as u32, case as u32));
         }
         let code = letter as u32;
@@ -1973,43 +1979,6 @@ fn class_predicate(name: &str) -> Option<fn(char) -> bool> {
         "xdigit" => |character: char| character.is_ascii_hexdigit(),
         _ => return None,
     })
-}
-
-/// The C library's `iswupper()`, which also holds for a title-case letter such as `ᾼ`.
-fn is_upper(character: char) -> bool {
-    character.is_uppercase() || simple_lowercase(character) != character
-}
-
-/// The C library's `iswlower()`, which also holds for a title-case letter such as `ǅ`.
-fn is_lower(character: char) -> bool {
-    character.is_lowercase() || simple_uppercase(character) != character
-}
-
-fn simple_uppercase(character: char) -> char {
-    let mut mapped = character.to_uppercase();
-    match (mapped.next(), mapped.next()) {
-        (Some(single), None) => single,
-        // A Greek vowel with an iota below: its capital with the iota is one character too.
-        _ => match character as u32 {
-            code @ (0x1F80..=0x1F87 | 0x1F90..=0x1F97 | 0x1FA0..=0x1FA7) => {
-                char::from_u32(code + 8).unwrap_or(character)
-            }
-            code @ (0x1FB3 | 0x1FC3 | 0x1FF3) => char::from_u32(code + 9).unwrap_or(character),
-            _ => character,
-        },
-    }
-}
-
-fn simple_lowercase(character: char) -> char {
-    // The one letter whose full lower case is longer than `towlower()`'s.
-    if character == '\u{130}' {
-        return 'i';
-    }
-    let mut mapped = character.to_lowercase();
-    match (mapped.next(), mapped.next()) {
-        (Some(single), None) => single,
-        _ => character,
-    }
 }
 
 /// What `tre_add_tags` records besides the tags it inserts into the tree.

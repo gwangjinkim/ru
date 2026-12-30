@@ -47,6 +47,7 @@ pub unsafe fn kmeans_lloyd(call: &NativeCall<'_>) -> R<Sexp> {
 
 /// `.C(kmeans_MacQueen, x, n, p, centers, k, cl, maxiter, nc, wss)`: each transfer moves the
 /// two centres involved at once.
+#[contraction::contract(fortran)]
 pub unsafe fn kmeans_macqueen(call: &NativeCall<'_>) -> R<Sexp> {
     let arguments = c_arguments(call)?;
     let mut problem = KMeans::read(&arguments);
@@ -119,6 +120,7 @@ impl KMeans {
         }
     }
 
+    #[contraction::contract(fortran)]
     fn nearest(&self, i: usize) -> usize {
         let mut best = f64::INFINITY;
         let mut nearest = 0;
@@ -136,6 +138,7 @@ impl KMeans {
         nearest
     }
 
+    #[contraction::contract(fortran)]
     fn recompute_centres(&mut self) {
         self.centres.fill(0.0);
         self.counts.fill(0);
@@ -151,6 +154,7 @@ impl KMeans {
         }
     }
 
+    #[contraction::contract(fortran)]
     unsafe fn write(&self, arguments: &[Sexp]) {
         let mut sums = vec![0.0; self.k];
         for i in 0..self.n {
@@ -171,6 +175,7 @@ impl KMeans {
 /// `.Fortran(kmns, a, m, n, c, k, ic1, ic2, nc, an1, an2, ncp, d, itran, live, iter, wss,
 /// ifault)`: Hartigan and Wong's algorithm, alternating optimal transfer and quick transfer
 /// stages until no point moves.
+#[contraction::contract(fortran)]
 pub unsafe fn kmns(call: &NativeCall<'_>) -> R<Sexp> {
     let arguments = c_arguments(call)?;
     let a = values::reals(arguments[0]).to_vec();
@@ -274,6 +279,7 @@ fn trace(line: &str) {
 }
 
 impl HartiganWong {
+    #[contraction::contract(fortran)]
     fn distance(&self, i: usize, l: usize) -> f64 {
         let mut total = 0.0;
         for j in 0..self.n {
@@ -285,6 +291,7 @@ impl HartiganWong {
 
     /// Returns the iterations used and the fault code (0, 1 for an empty cluster, 2 for no
     /// convergence, 3 for an invalid `k`, 4 when the quick transfer stage ran too long).
+    #[contraction::contract(fortran)]
     fn run(&mut self, max_iterations: i32) -> (i32, i32) {
         let (m, n, k) = (self.m, self.n, self.k);
         if k <= 1 || k >= m {
@@ -372,6 +379,7 @@ impl HartiganWong {
 
     /// Moves `i` from cluster `from` to cluster `to`, updating both centres and their
     /// size factors.
+    #[contraction::contract(fortran)]
     fn transfer(&mut self, i: usize, from: usize, to: usize) {
         let (m, k) = (self.m, self.k);
         let al1 = self.nc[from] as f64;
@@ -395,6 +403,7 @@ impl HartiganWong {
 
     /// AS 136's OPTRA: for each point, the transfer to the cluster that most reduces the
     /// within-cluster sum of squares, among the live clusters.
+    #[contraction::contract(fortran)]
     fn optimal_transfer(&mut self) {
         let (m, k) = (self.m, self.k);
         let steps = m as i64;
@@ -461,6 +470,7 @@ impl HartiganWong {
 
     /// AS 136's QTRAN: swaps each point between its closest and second closest clusters when
     /// that helps, until a full pass over the points moves none.
+    #[contraction::contract(fortran)]
     fn quick_transfer(&mut self) {
         let (m, k) = (self.m, self.k);
         let steps = m as i64;
@@ -526,6 +536,7 @@ impl HartiganWong {
 /// the closest pair of clusters `n - 1` times, keeping each cluster's nearest neighbour to its
 /// right. Methods: 1 Ward (on the given dissimilarities), 2 single, 3 complete, 4 average,
 /// 5 McQuitty, 6 median, 7 centroid, 8 Ward on squared dissimilarities.
+#[contraction::contract(fortran)]
 pub unsafe fn hclust(call: &NativeCall<'_>) -> R<Sexp> {
     let arguments = c_arguments(call)?;
     let n = values::as_integer_scalar(arguments[0]).max(0) as usize;
@@ -698,6 +709,7 @@ pub unsafe fn hcass2(call: &NativeCall<'_>) -> R<Sexp> {
 /// `cutree(merge, which)`: the cluster of each observation when an `hclust` tree is cut into
 /// each number of groups in `which`. Clusters are numbered in order of their first
 /// observation.
+#[contraction::contract(fortran)]
 pub unsafe fn cutree(call: &NativeCall<'_>) -> R<Sexp> {
     let merge = integer_values(call.arg(0))?;
     let which = integer_values(call.arg(1))?;

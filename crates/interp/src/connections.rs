@@ -3641,7 +3641,9 @@ pub fn multibyte_length(bytes: &[u8]) -> Option<usize> {
     let accepted = rest.iter().all(|byte| byte & 0xc0 == 0x80)
         && second >= least_second
         && !(lead == 0xed && second >= 0xa0);
-    accepted.then_some(length)
+    // A Mac's C library knows no character past the last one of Unicode.
+    let past_unicode = lead > 0xf4 || (lead == 0xf4 && second >= 0x90);
+    (accepted && !(cfg!(target_os = "macos") && past_unicode)).then_some(length)
 }
 
 /// How many characters `mbstowcs` counts in `bytes`, or `None` when it cannot decode them.
@@ -3659,11 +3661,11 @@ fn character_count(bytes: &[u8]) -> Option<usize> {
 /// `rest` starts with. The message shows `rest` with each byte the replay cannot decode as
 /// `<xx>`.
 pub fn invalid_multibyte(rest: &[u8]) -> Unwind {
-    // GNU R's `Mbrtowc` replays `rest` through one decoder with a budget of six bytes that it
-    // never refills, and steps one byte after each failure whatever the decoder consumed. So a
+    // GNU R's `Mbrtowc` replays `rest` through one decoder with a budget of the longest
+    // character's bytes, six or a Mac's four, that it never refills, and steps one byte after each failure whatever the decoder consumed. So a
     // character the budget cuts stays half read in the decoder: `held` of its `whole` bytes.
     let mut shown = Vec::new();
-    let mut budget = 6usize;
+    let mut budget = if cfg!(target_os = "macos") { 4usize } else { 6 };
     let (mut held, mut whole) = (0, 0);
     let mut position = 0;
     while let Some(tail) = rest.get(position..).filter(|tail| !tail.is_empty()) {

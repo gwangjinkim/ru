@@ -1,0 +1,17 @@
+[package]
+name = "contraction"
+description = "ry's `#[contract]`: fuses products with sums where Clang does on Apple's ARM machines"
+edition = "2024"
+version.workspace = true
+license = "GPL-2.0-or-later"
+publish = false
+
+[lib]
+proc-macro = true
+doctest = false
+path = "src/contraction.rs"
+
+[dependencies]
+proc-macro2 = "1"
+quote = "1"
+syn = { version = "2", features = ["full", "visit-mut"] }

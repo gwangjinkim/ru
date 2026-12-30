@@ -11,6 +11,7 @@ doctest = false
 path = "src/numeric.rs"
 
 [dependencies]
+contraction = { path = "../contraction" }
 heap = { path = "../heap" }
 libc = "0.2"
 rustc-hash.workspace = true

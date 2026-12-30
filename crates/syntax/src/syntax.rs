@@ -4,6 +4,7 @@
 
 pub mod annotation;
 pub mod ast;
+pub mod characters;
 pub mod highlight;
 pub mod kind;
 pub mod literate;

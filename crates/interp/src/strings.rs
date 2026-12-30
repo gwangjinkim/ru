@@ -26,7 +26,10 @@ use {
         unwind::{R, Unwind, error},
         values::{self, length, na_string, string_at},
     },
-    ::syntax::is_letter,
+    ::syntax::{
+        characters::{self, is_lower, simple_lowercase, simple_uppercase},
+        is_letter,
+    },
     fancy_regex::{Regex, RegexBuilder},
     heap::{
         HeapError,
@@ -1737,7 +1740,8 @@ pub(crate) fn insert_fill(out: &mut String, at: usize, fill: char, count: usize)
     unsafe { out.as_mut_vec()[at..].rotate_right(count) };
 }
 
-/// C's `%a`: a hexadecimal significand with one leading digit and a binary exponent.
+/// C's `%a`: a hexadecimal significand with one leading digit and a binary exponent. The digit
+/// is 0 for a subnormal number, except on a Mac.
 pub fn hexadecimal_form(magnitude: f64, precision: Option<usize>, alternate: bool) -> String {
     const FRACTION_DIGITS: usize = 13;
     let bits = magnitude.to_bits();
@@ -1745,6 +1749,11 @@ pub fn hexadecimal_form(magnitude: f64, precision: Option<usize>, alternate: boo
     let mut fraction = bits & ((1u64 << 52) - 1);
     let (mut lead, exponent) = match (biased, fraction) {
         (0, 0) => (0u64, 0),
+        (0, _) if cfg!(target_os = "macos") => {
+            let shift = fraction.leading_zeros() - 11;
+            fraction = (fraction << shift) & ((1u64 << 52) - 1);
+            (1, -1022 - shift as i32)
+        }
         (0, _) => (0, -1022),
         _ => (1, biased - 1023),
     };
@@ -1810,7 +1819,11 @@ fn change_case<'s>(context: &mut Cx<'s>, arguments: &Args<'_, 's>, upper: bool) 
     map_strings(context, x, text, |text| {
         Some(
             text.chars()
-                .map(|character| change_char_case(character, upper))
+                .map(if upper {
+                    simple_uppercase
+                } else {
+                    simple_lowercase
+                })
                 .collect(),
         )
     })
@@ -1856,38 +1869,6 @@ fn change_ascii_case<'s>(
     }
     handles::copy_attributes(context, x, &mut result)?;
     Ok(result.finish().value())
-}
-
-/// `towupper` and `towlower` are Unicode's simple case mappings, one character to one character.
-/// A character whose full mapping takes several (`ß` to `SS`) has a simple mapping only in the
-/// cases listed here, and is left alone otherwise, as in GNU R.
-fn change_char_case(character: char, upper: bool) -> char {
-    let code = u32::from(character);
-    let simple = if upper {
-        match code {
-            // Greek letters with iota subscript map to their titlecase forms.
-            0x1f80..=0x1f87 | 0x1f90..=0x1f97 | 0x1fa0..=0x1fa7 => Some(code + 8),
-            0x1fb3 | 0x1fc3 | 0x1ff3 => Some(code + 9),
-            _ => None,
-        }
-    } else {
-        (character == 'İ').then_some(u32::from('i'))
-    };
-    if let Some(simple) = simple.and_then(char::from_u32) {
-        return simple;
-    }
-    if upper {
-        single_char(character.to_uppercase(), character)
-    } else {
-        single_char(character.to_lowercase(), character)
-    }
-}
-
-fn single_char(mut mapped: impl Iterator<Item = char>, fallback: char) -> char {
-    match (mapped.next(), mapped.next()) {
-        (Some(single), None) => single,
-        _ => fallback,
-    }
 }
 
 fn do_chartr<'s>(context: &mut Cx<'s>, arguments: &Args<'_, 's>) -> R<Local<'s>> {
@@ -2533,12 +2514,7 @@ fn abbreviate(text: &str, minimum: i32, use_classes: bool) -> String {
     ];
     type Class = fn(char) -> bool;
     let vowel: Class = |character| VOWELS.contains(&(character as u32));
-    // glibc's lower-case class: a letter Unicode calls lower case, or one whose upper-case form is
-    // another single letter, which adds the title-case digraphs.
-    let lowercase: Class = |character| {
-        let mut upper = character.to_uppercase();
-        character.is_lowercase() || (upper.len() == 1 && upper.next() != Some(character))
-    };
+    let lowercase: Class = is_lower;
     let any: Class = |character| !is_space(character);
     // A pass that removes only at the end of a word, then one that removes anywhere after a
     // word's first character.
@@ -3226,8 +3202,10 @@ fn replace(
                         match case {
                             Case::Keep => output.push_str(captured),
                             Case::Upper | Case::Lower => {
-                                output.extend(captured.chars().map(|character| {
-                                    change_char_case(character, case == Case::Upper)
+                                output.extend(captured.chars().map(if case == Case::Upper {
+                                    simple_uppercase
+                                } else {
+                                    simple_lowercase
                                 }))
                             }
                         }
@@ -5175,7 +5153,7 @@ fn push_exact(output: &mut String, character: Option<char>, literal: &str) {
 fn escape_class(escaped: char) -> Option<String> {
     let contents = match escaped.to_ascii_lowercase() {
         'd' => DIGIT,
-        'w' => WORD,
+        'w' => &posix_class("word")?,
         's' => POSIX_SPACE,
         _ => return None,
     };
@@ -5352,6 +5330,11 @@ pub(crate) fn posix_class(name: &str) -> Option<String> {
     if !NAMES.contains(&name) {
         return None;
     }
+    if characters::OWN_CHARACTER_TABLES
+        && let Some(contents) = own_posix_class(name)
+    {
+        return Some(contents);
+    }
     Some(match name {
         "alpha" => POSIX_ALPHA.to_owned(),
         "digit" => "0-9".to_owned(),
@@ -5370,6 +5353,37 @@ pub(crate) fn posix_class(name: &str) -> Option<String> {
         "graph" => format!("[^{NOT_GRAPHIC}{POSIX_SPACE}]"),
         "xdigit" => "0-9A-Fa-f".to_owned(),
         _ => WORD.to_owned(),
+    })
+}
+
+/// A class's contents from GNU R's own tables, or `None` for one that both kinds share. The
+/// characters that stand for bytes past ASCII have the class of the code point equal to the byte.
+fn own_posix_class(name: &str) -> Option<String> {
+    const FIRST_BYTE: u32 = 0x10_FF80;
+    let contents = |ranges: &[(u32, u32)]| {
+        let characters = ranges.iter().filter_map(|&(first, last)| {
+            let last = last.min(FIRST_BYTE - 1);
+            (first <= last).then_some((first, last))
+        });
+        let bytes = ranges.iter().filter_map(|&(first, last)| {
+            let (first, last) = (first.max(0x80), last.min(0xFF));
+            (first <= last).then_some((first + FIRST_BYTE - 0x80, last + FIRST_BYTE - 0x80))
+        });
+        characters
+            .chain(bytes)
+            .map(|(first, last)| format!(r"\x{{{first:X}}}-\x{{{last:X}}}"))
+            .collect::<String>()
+    };
+    Some(match name {
+        "alpha" => contents(&characters::ALPHA),
+        "alnum" => format!("0-9{}", contents(&characters::ALPHA)),
+        "word" => format!("0-9_{}", contents(&characters::ALPHA)),
+        "upper" => contents(&characters::UPPER),
+        "lower" => contents(&characters::LOWER),
+        "punct" => contents(&characters::PUNCT),
+        "print" => contents(&characters::PRINT),
+        "graph" => format!("[{}--[{POSIX_SPACE}]]", contents(&characters::PRINT)),
+        _ => return None,
     })
 }
 

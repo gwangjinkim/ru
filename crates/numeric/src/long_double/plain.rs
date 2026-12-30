@@ -10,7 +10,10 @@ use std::ops::{Add, AddAssign, Div, Mul, Sub};
 pub struct LongDouble(f64);
 
 /// Whether the C compiler GNU R is built with fuses `a + b * c`.
-const FUSES: bool = cfg!(all(target_arch = "aarch64", target_vendor = "apple"));
+const FUSES: bool = cfg!(any(
+    fused_products,
+    all(target_arch = "aarch64", target_vendor = "apple")
+));
 
 impl LongDouble {
     pub const ZERO: LongDouble = LongDouble(0.0);

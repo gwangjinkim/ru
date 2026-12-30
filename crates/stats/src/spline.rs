@@ -65,6 +65,7 @@ const GOLDEN: f64 = 0.381966011250105151795413165634;
 /// `.Fortran(C_rbart, penalty, dofoff, x, y, w, ssw, n, knot, nk, coef, ty, lev, crit, iparms,
 /// spar, parms, scratch, ld4, ldnk, ier)`: fits the smoothing spline, choosing `spar` by the
 /// criterion in `iparms` unless it is given.
+#[contraction::contract(fortran)]
 pub unsafe fn rbart(call: &NativeCall<'_>) -> R<Sexp> {
     let arguments = c_arguments(call)?;
     let real = |index: usize| {
@@ -325,6 +326,7 @@ impl<'a> Smoother<'a> {
     }
 
     /// The `SSPLINE_COMP` macro: lambda from `spar`, then the fit and criterion for it.
+    #[contraction::contract(fortran)]
     fn evaluate(&mut self, spar: f64) {
         self.lambda = if self.spar_is_lambda {
             spar
@@ -336,6 +338,7 @@ impl<'a> Smoother<'a> {
 
     /// Brent's minimizer in the form `sbart` inlines, over `spar`. Returns the abscissa and the
     /// number of iterations.
+    #[contraction::contract(fortran)]
     pub(crate) fn minimize(&mut self, search: &SearchControl) -> (f64, i32) {
         let (mut a, mut b) = (search.lower, search.upper);
         let mut iterations = 0;
@@ -478,6 +481,7 @@ impl<'a> Smoother<'a> {
     }
 
     /// `sslvrg`: the spline for one lambda with its leverages and the selected criterion.
+    #[contraction::contract(fortran)]
     fn fit(&mut self, lambda: f64) {
         let count = self.count;
         for index in 0..count {
@@ -568,6 +572,7 @@ impl<'a> Smoother<'a> {
 }
 
 /// The position of Fortran element `(row, column)` of an array with `LD4` rows.
+#[contraction::contract(fortran)]
 fn at(row: usize, column: usize) -> usize {
     (column - 1) * LD4 + (row - 1)
 }
@@ -609,6 +614,7 @@ fn find_interval(xt: &[f64], x: f64) -> (usize, i32) {
 }
 
 /// `stxwx`: X'W²y and the four diagonals of X'W²X.
+#[contraction::contract(fortran)]
 fn normal_equations(
     x: &[f64],
     z: &[f64],
@@ -647,6 +653,7 @@ fn normal_equations(
 
 /// `sgram`: the upper four diagonals of the integrals of products of second derivatives of the
 /// B-splines, each derivative approximated as linear over a knot interval.
+#[contraction::contract(fortran)]
 fn roughness_matrix(knots: &[f64], count: usize) -> [Vec<f64>; 4] {
     let mut sigma: [Vec<f64>; 4] = std::array::from_fn(|_| vec![0.0; count]);
     for i in 1..=count {
@@ -673,6 +680,7 @@ fn roughness_matrix(knots: &[f64], count: usize) -> [Vec<f64>; 4] {
 
 /// `dpbfa`: the Cholesky factor of a symmetric positive definite band matrix with `BAND`
 /// super-diagonals, in place. Returns 0, or the 1-based column where it failed.
+#[contraction::contract(fortran)]
 fn dpbfa(abd: &mut [f64], count: usize) -> i32 {
     for j in 1..=count {
         let mut s = 0.0;
@@ -701,6 +709,7 @@ fn dpbfa(abd: &mut [f64], count: usize) -> i32 {
 }
 
 /// `dpbsl`: solves with the factor `dpbfa` left, overwriting `b` with the solution.
+#[contraction::contract(fortran)]
 fn dpbsl(abd: &[f64], count: usize, b: &mut [f64]) {
     for k in 1..=count {
         let lm = (k - 1).min(BAND);
@@ -726,6 +735,7 @@ fn dpbsl(abd: &[f64], count: usize, b: &mut [f64]) {
 
 /// `sinerp` with `flag = 0`: the inner products between columns of the inverse of the factor
 /// within the band.
+#[contraction::contract(fortran)]
 fn sinerp(abd: &[f64], count: usize, p1ip: &mut [f64]) {
     let (mut c1, mut c2, mut c3) = (0.0, 0.0, 0.0);
     let mut wjm3 = [0.0; 3];
@@ -779,6 +789,7 @@ struct BasisState {
 
 /// `bsplvb` (1-based `t`, `left`): the values of the `jhigh` B-splines of order `jhigh` that
 /// do not vanish at `x`; with `restart` false, continues from the order the state holds.
+#[contraction::contract(fortran)]
 fn bsplvb(
     t: &[f64],
     jhigh: usize,
@@ -816,6 +827,7 @@ fn bsplvb(
 
 /// `bsplvd` (1-based `left`): the values and derivatives, up to order `nderiv - 1`, of the `k`
 /// B-splines that do not vanish at `x`, as `k` by `nderiv` column-major.
+#[contraction::contract(fortran)]
 fn bsplvd(t: &[f64], k: usize, x: f64, left: usize, nderiv: usize) -> Vec<f64> {
     let mut dbiatx = vec![0.0; k * nderiv];
     let mut state = BasisState {
@@ -947,6 +959,7 @@ impl CubicPoint {
     }
 
     /// The spline's `jderiv`-th derivative (below 4) at the point, by de Boor's recurrence.
+    #[contraction::contract(fortran)]
     fn value(&self, bcoef: &[f64], jderiv: usize) -> f64 {
         const K: usize = 4;
         let Self { dm, dp, .. } = self;

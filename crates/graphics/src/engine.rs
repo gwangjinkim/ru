@@ -1014,6 +1014,7 @@ unsafe fn extent(dd: *mut GEDevDesc, vertical: bool) -> (f64, f64, f64) {
     }
 }
 
+#[contraction::contract]
 unsafe fn from_device_position(value: f64, to: Unit, dd: *mut GEDevDesc, vertical: bool) -> f64 {
     let (low, high, ipr) = extent(dd, vertical);
     let fraction = (value - low) / (high - low);
@@ -1025,6 +1026,7 @@ unsafe fn from_device_position(value: f64, to: Unit, dd: *mut GEDevDesc, vertica
     }
 }
 
+#[contraction::contract]
 unsafe fn to_device_position(value: f64, from: Unit, dd: *mut GEDevDesc, vertical: bool) -> f64 {
     let (low, high, ipr) = extent(dd, vertical);
     let ndc = match from {
@@ -1038,6 +1040,7 @@ unsafe fn to_device_position(value: f64, from: Unit, dd: *mut GEDevDesc, vertica
 
 /// Unlike its inverse, this keeps a size's sign on a device whose y axis runs down: GNU R
 /// scales by the inches per device unit alone, and grid relies on heights staying positive.
+#[contraction::contract]
 unsafe fn from_device_size(value: f64, to: Unit, dd: *mut GEDevDesc, vertical: bool) -> f64 {
     let (low, high, ipr) = extent(dd, vertical);
     match to {
@@ -1048,6 +1051,7 @@ unsafe fn from_device_size(value: f64, to: Unit, dd: *mut GEDevDesc, vertical: b
     }
 }
 
+#[contraction::contract]
 unsafe fn to_device_size(value: f64, from: Unit, dd: *mut GEDevDesc, vertical: bool) -> f64 {
     let (low, high, ipr) = extent(dd, vertical);
     let ndc = match from {
@@ -1262,6 +1266,7 @@ unsafe fn clip_rect(dd: *mut GEDevDesc) -> ClipRect {
 
 /// The device extent grown by four times its larger side: clipping at the real edge leaves
 /// artefacts, and a device that clips itself only needs coordinates kept within reason.
+#[contraction::contract]
 unsafe fn device_rect(dd: *mut GEDevDesc) -> ClipRect {
     let dev = &*(*dd).dev;
     let (xmin, xmax) = (dev.left.min(dev.right), dev.left.max(dev.right));
@@ -1335,6 +1340,7 @@ fn clip_code(x: f64, y: f64, rect: &ClipRect) -> u8 {
 
 /// Cohen-Sutherland clipping of one segment. Returns whether any of it is visible, and which
 /// ends were moved.
+#[contraction::contract]
 fn clip_segment(segment: &mut [f64; 4], rect: &ClipRect) -> Option<(bool, bool)> {
     let [x1, y1, x2, y2] = segment;
     let mut code1 = clip_code(*x1, *y1, rect);
@@ -1455,6 +1461,7 @@ fn inside(edge: Edge, x: f64, y: f64, rect: &ClipRect) -> bool {
     }
 }
 
+#[contraction::contract]
 fn intersect(edge: Edge, x1: f64, y1: f64, x2: f64, y2: f64, rect: &ClipRect) -> (f64, f64) {
     let slope = if x1 != x2 { (y1 - y2) / (x1 - x2) } else { 0.0 };
     match edge {
@@ -1696,6 +1703,7 @@ pub unsafe fn line(
 /// drawn as a polyline (open) or polygon (closed) when `draw` is set, and returned in device
 /// units. GNU R scales y by the device's aspect ratio while it samples, so the curve is drawn
 /// through the scaled points and returned unscaled.
+#[contraction::contract]
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn xspline(
     x: &[f64],
@@ -1845,6 +1853,7 @@ struct Window {
 }
 
 impl Window {
+    #[contraction::contract]
     fn point(&self, weights: [f64; 4]) -> [f64; 2] {
         let total = weights[0] + weights[1] + weights[2] + weights[3];
         let axis = |dimension: usize| {
@@ -1905,6 +1914,7 @@ fn shape_of(shapes: &[f64], index: usize) -> f64 {
 
 /// GNU R's `step_computing`: the parameter step for one segment, finer the farther apart its
 /// ends are (up to the device's diagonal) and the sharper the angle at its middle.
+#[contraction::contract]
 fn xspline_step(segment: usize, window: &Window, diagonal: f64) -> f64 {
     let (s1, s2) = (window.s1, window.s2);
     if s1 == 0.0 && s2 == 0.0 {
@@ -1979,6 +1989,7 @@ fn blend(
 }
 
 /// The quintic blending function of an approximating (non-negative) shape.
+#[contraction::contract]
 fn f_blend(numerator: f64, denominator: f64) -> f64 {
     let p = 2.0 * denominator * denominator;
     let u = numerator / denominator;
@@ -1987,11 +1998,13 @@ fn f_blend(numerator: f64, denominator: f64) -> f64 {
 }
 
 /// The interpolating blend of a segment's own end point, with tension `q`.
+#[contraction::contract]
 fn g_blend(u: f64, q: f64) -> f64 {
     u * (q + u * (2.0 * q + u * (8.0 - 12.0 * q + u * (14.0 * q - 11.0 + u * (4.0 - 5.0 * q)))))
 }
 
 /// The interpolating blend of the neighbour beyond the segment.
+#[contraction::contract]
 fn h_blend(u: f64, q: f64) -> f64 {
     let u2 = u * u;
     u * (q + u * (2.0 * q + u2 * (-2.0 * q - u * q)))
@@ -2037,6 +2050,7 @@ enum CircleClip {
     Crossing(usize),
 }
 
+#[contraction::contract]
 fn circle_clip(x: f64, y: f64, r: f64, rect: &ClipRect) -> CircleClip {
     if x - r > rect.xmin && x + r < rect.xmax && y - r > rect.ymin && y + r < rect.ymax {
         return CircleClip::Inside;
@@ -2063,6 +2077,7 @@ fn circle_clip(x: f64, y: f64, r: f64, rect: &ClipRect) -> CircleClip {
 }
 
 /// `GECircle`.
+#[contraction::contract]
 pub unsafe fn circle(x: f64, y: f64, radius: f64, gc: &mut GEContext, dd: *mut GEDevDesc) -> R<()> {
     if radius <= 0.0 {
         return Ok(());
@@ -2471,6 +2486,7 @@ unsafe fn line_height(gc: &GEContext, dd: *mut GEDevDesc) -> f64 {
 
 /// `GEStrHeight`: the height of `text` from the baseline of its last line to the top of its
 /// first, in device units.
+#[contraction::contract]
 pub unsafe fn str_height(text: &str, gc: &GEContext, dd: *mut GEDevDesc) -> R<f64> {
     let breaks = text.matches('\n').count() as f64;
     let mut ascent = metric_info(c_int::from(b'M'), gc, dd)?;
@@ -2482,6 +2498,7 @@ pub unsafe fn str_height(text: &str, gc: &GEContext, dd: *mut GEDevDesc) -> R<f6
 
 /// `GEStrMetric`: the ascent of the first line plus the lines below it, the descent of the
 /// last line, and the width.
+#[contraction::contract]
 pub unsafe fn str_metric(text: &str, gc: &GEContext, dd: *mut GEDevDesc) -> R<[f64; 3]> {
     if is_hershey(gc) {
         return Ok([0.0; 3]);
@@ -2508,6 +2525,7 @@ pub unsafe fn str_metric(text: &str, gc: &GEContext, dd: *mut GEDevDesc) -> R<[f
 
 /// `GEText`: draws `text` with `(x, y)` at `(xc, yc)` of its box, where 0 is the left or the
 /// baseline and 1 the right or the top. An `NA` `yc` centres each line on its ink.
+#[contraction::contract]
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn text(
     x: f64,
@@ -2616,6 +2634,7 @@ pub unsafe fn text(
     Ok(())
 }
 
+#[contraction::contract]
 #[allow(clippy::too_many_arguments)]
 unsafe fn clip_text(
     x: f64,
@@ -2705,6 +2724,7 @@ const TRC2: f64 = 0.777_560_150_778_107_1;
 
 /// `GESymbol`: plotting symbol `pch` centred at `(x, y)`. `size` is the symbol's height in
 /// device units, except for `"."`, where it is the character expansion.
+#[contraction::contract]
 pub unsafe fn symbol(
     x: f64,
     y: f64,
@@ -2932,6 +2952,7 @@ pub unsafe fn symbol(
 /// `GEPretty`: widens `[low, high]` to about `divisions` intervals of 1, 2 or 5 times a power
 /// of ten, never past the original bounds by more than rounding. `R_pretty`'s warnings about a
 /// range it had to clamp go to `warnings`.
+#[contraction::contract]
 pub fn pretty_axis(
     low: &mut f64,
     high: &mut f64,

@@ -196,6 +196,11 @@ The rest of the raw code, in order: connections, sorting, `utils.rs`, `arith.rs`
 - `crates/interp/src/latex.rs` 5 to 6: the parser's source references.
 - `crates/interp/src/print.rs` 25 to 26: `na.print` in list matrices.
 - `crates/interp/src/random.rs` 35 to 36: the seeds of two more generators.
+- `crates/numeric/src/blas.rs` 0 to 80: BLAS works on parts of matrices that lie between each other, which no two slices can name.
+- `crates/numeric/src/fortran_blas.rs` 0 to 17: the Fortran interface of those routines.
+- `crates/interp/src/linalg.rs` 109 to 113: ry's own BLAS routines in the place of the machine's.
+- `crates/interp/src/platform.rs` 48 to 50: on macOS the same inside GNU R's LAPACK.
+- `crates/interp/src/system.rs` 149 to 150: the locale's date formats, from `nl_langinfo`.
 - `crates/interp/src/system.rs` 147 to 149: `memory.profile` walks the live objects.
 - `crates/stats/src/models.rs` 28 to 29: the bodies that name model terms.
 - `crates/stats/src/multivariate.rs` 0 to 5: the routine behind `ar()` of several series.
@@ -317,3 +322,7 @@ Column types for `data.frame`, S3 dispatch in the checker, traits, and stubs gen
 - A home assembled by ry does not carry GNU R's own BLAS library, so packages that link `libRblas` need the system's.
 - Calls in one-line functions get no source references when `keep.source` is switched on inside a script.
 - `rbind()` and `cbind()` evaluate every argument before they look for a method, where GNU R stops at the first one with a method and calls it as `rbind(deparse.level, ...)`. It shows in the call of an error raised by a later argument.
+- `crates/interp/src/arith.rs` 179 to 185: `atanh`, `acosh` and `asinh` come from the C library, and on a Mac complex division from the system. They take and return numbers only.
+- `crates/interp/src/linalg.rs` 104 to 109: the vector operations of BLAS are GNU R's own on a Mac, through the pointers `numeric::linpack` takes.
+- `crates/stats/src/nlm.rs` 25 to 26: the norm is `numeric::linpack::dnrm2`, which takes a pointer.
+- `NaN + NA_integer_` and `log(NaN, NA_real_)` of single numbers depend in GNU R on whether the code was compiled. ry always gives one answer.

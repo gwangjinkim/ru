@@ -344,10 +344,13 @@ pub fn payload_from_right(
     left_length: usize,
     right_length: usize,
 ) -> bool {
-    matches!(op, Op::Add | Op::Multiply)
-        && !has_integer
-        && left_length != right_length
-        && right_length != 1
+    // Clang swaps the operands where `y` is the scalar, and nowhere else.
+    let swapped = if cfg!(target_arch = "aarch64") {
+        right_length == 1
+    } else {
+        right_length != 1
+    };
+    matches!(op, Op::Add | Op::Multiply) && !has_integer && left_length != right_length && swapped
 }
 
 /// `==` or `!=` on two character vectors with no attributes, of one length or one of them a
@@ -989,8 +992,8 @@ unsafe fn chunks<'a>(
             let node = match *node {
                 Node::Binary(operator @ (Arith::Add | Arith::Multiply), left, right)
                     if elements[index] == Element::Double
-                        && scalar[left]
-                        && !scalar[right]
+                        && scalar[left] != scalar[right]
+                        && scalar[right] == cfg!(target_arch = "aarch64")
                         && elements[left] != Element::Integer
                         && elements[right] != Element::Integer =>
                 {
@@ -1655,19 +1658,20 @@ fn math_part(function: Math, source: Option<Reals<'_>>, output: &mut [f64]) -> b
         }
         Math::Sqrt => math_lanes(source, output, f64::sqrt),
         Math::Exp => {
-            if let Some(produced_nan) = vector_lanes(vector_math::exp, source, output, f64::exp) {
+            let exp = |x| arith::math_value(Math::Exp, x);
+            if let Some(produced_nan) = vector_lanes(vector_math::exp, source, output, exp) {
                 return produced_nan;
             }
-            math_lanes(source, output, f64::exp)
+            math_lanes(source, output, exp)
         }
         _ => {
-            let unsigned_zero = r_at_least(4, 6);
+            let since_4_6 = r_at_least(4, 6);
             // One loop per function, so none of them dispatches on the function per element.
             macro_rules! each {
                 ($($variant:ident),* $(,)?) => {
                     match function {
                         $(Math::$variant => math_lanes(source, output, |x| {
-                            arith::math_value_at(Math::$variant, x, unsigned_zero)
+                            arith::math_value_at(Math::$variant, x, since_4_6)
                         }),)*
                     }
                 };

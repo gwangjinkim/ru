@@ -327,6 +327,7 @@ struct Layout {
 }
 
 impl Layout {
+    #[contraction::contract]
     fn grid(rows: usize, columns: usize, by_column: bool) -> Self {
         let cells = (0..rows * columns)
             .map(|cell| {
@@ -463,6 +464,7 @@ impl Device {
     }
 
     /// The device's width and height in inches.
+    #[contraction::contract]
     fn size(&self) -> [f64; 2] {
         let dev = self.dev();
         [
@@ -487,6 +489,7 @@ impl Device {
         self.char_inches()[1] * self.pars.margin_cex
     }
 
+    #[contraction::contract]
     fn outer_inches(&self) -> [f64; 4] {
         let [width, height] = self.size();
         match self.pars.outer {
@@ -515,6 +518,7 @@ impl Device {
         ]
     }
 
+    #[contraction::contract]
     fn inner_size(&self) -> [f64; 2] {
         let [x0, x1, y0, y1] = self.inner_region();
         [(x1 - x0) * self.size()[0], (y1 - y0) * self.size()[1]]
@@ -541,6 +545,7 @@ impl Device {
     }
 
     /// `par("fin")`.
+    #[contraction::contract]
     fn figure_size(&self) -> [f64; 2] {
         let [x0, x1, y0, y1] = self.figure_region();
         let inner = self.inner_size();
@@ -556,6 +561,7 @@ impl Device {
     }
 
     /// `par("plt")`: the plot region as a fraction of the figure region.
+    #[contraction::contract]
     fn plot_region(&self) -> [f64; 4] {
         let [width, height] = self.figure_size();
         let region = match self.pars.plot_region {
@@ -593,6 +599,7 @@ impl Device {
     }
 
     /// `par("pin")`.
+    #[contraction::contract]
     fn plot_size(&self) -> [f64; 2] {
         let [x0, x1, y0, y1] = self.plot_region();
         let figure = self.figure_size();
@@ -628,6 +635,7 @@ impl Device {
     }
 
     /// A point in inches from the device's bottom-left corner in device units.
+    #[contraction::contract]
     fn to_device(&self, [x, y]: [f64; 2]) -> [f64; 2] {
         let dev = self.dev();
         let x = dev.left + x / dev.ipr[0] * (dev.right - dev.left).signum();
@@ -639,6 +647,7 @@ impl Device {
 /// The region of the layout's current figure as a fraction of an inner region of `inner`
 /// inches. Centimetre widths and heights are absolute; the others share the rest in
 /// proportion, at the same scale in both directions when the layout respects them.
+#[contraction::contract]
 fn layout_region(layout: &Layout, inner: [f64; 2]) -> [f64; 4] {
     let absolute = |sizes: &[f64], cm: &[bool]| -> f64 {
         sizes
@@ -1310,6 +1319,7 @@ unsafe fn do_dev_capabilities(call: &NativeCall<'_>) -> R<Sexp> {
 
 /// `dev.capture(native)`: the device's image as a `nativeRaster`, or as a matrix of colour
 /// names; `NULL` when the device cannot capture.
+#[contraction::contract]
 unsafe fn do_dev_capture(call: &NativeCall<'_>) -> R<Sexp> {
     let native = values::as_logical_scalar(call.arg(0)) == 1;
     let dd = engine::current_device()?;
@@ -1869,6 +1879,7 @@ fn four(items: &[f64]) -> [f64; 4] {
 }
 
 /// Sets parameter `name`, which [`get_par`] knows and is not read-only.
+#[contraction::contract]
 unsafe fn set_par(
     device: &mut Device,
     name: &str,
@@ -2226,6 +2237,7 @@ unsafe fn inline_style(call: &NativeCall<'_>, name: &str, default: char) -> R<ch
 
 /// `plot.window(xlim, ylim, log, asp, ...)`: the user coordinates for the data limits, with
 /// the axis styles and tick counts the call or `par` gives.
+#[contraction::contract]
 unsafe fn do_plot_window(call: &NativeCall<'_>) -> R<Sexp> {
     let limits = |index: usize, name: &str| -> R<[f64; 2]> {
         let value = call.arg(index);
@@ -2336,6 +2348,7 @@ unsafe fn do_plot_window(call: &NativeCall<'_>) -> R<Sexp> {
 
 /// GNU R's `GScale`: the user limits of an axis over the data `limits` (in decades on a log
 /// axis) and its `par("xaxp")`. `axis` (1 for x, 2 for y) names the axis in warnings.
+#[contraction::contract]
 fn scale_axis(
     limits: [f64; 2],
     style: char,
@@ -2415,6 +2428,7 @@ fn scale_axis(
 /// GNU R's `GAxisPars`: `par("xaxp")` for an axis spanning `limits` (in decades on a log axis),
 /// in their direction. A range too small for pretty ticks gets one interval just inside it, with
 /// a warning unless `axis` is 0.
+#[contraction::contract]
 pub fn axis_parameters(
     limits: [f64; 2],
     intervals: i32,
@@ -2515,6 +2529,7 @@ fn log_pretty(low: &mut f64, high: &mut f64, count: &mut i32, warnings: &mut Vec
 
 /// `layout(rows, columns, matrix, figures, widths, heights, cm.widths, cm.heights, respect,
 /// respect.matrix)`.
+#[contraction::contract]
 unsafe fn do_layout(call: &NativeCall<'_>) -> R<Sexp> {
     let rows = values::as_integer_scalar(call.arg(0));
     let columns = values::as_integer_scalar(call.arg(1));
@@ -3300,6 +3315,7 @@ unsafe fn labels_of(labels: Sexp) -> R<Vec<Label>> {
 
 /// `strwidth` and `strheight`: `(s, units, cex, font, vfont, ...)`, with units 1 for user
 /// coordinates, 2 for the figure and 3 for inches.
+#[contraction::contract]
 unsafe fn string_metric(call: &NativeCall<'_>, height: bool) -> R<Sexp> {
     let labels = labels_of(call.arg(0))?;
     let units = values::as_integer_scalar(call.arg(1));
@@ -3418,6 +3434,7 @@ struct AxisFrames {
     char_inches: f64,
 }
 
+#[contraction::contract]
 fn axis_frames(device: &Device, vertical: bool) -> AxisFrames {
     let axis = usize::from(vertical);
     let pick = |region: [f64; 4]| [region[2 * axis], region[2 * axis + 1]];
@@ -3440,6 +3457,7 @@ fn axis_frames(device: &Device, vertical: bool) -> AxisFrames {
     }
 }
 
+#[contraction::contract]
 fn lerp(range: [f64; 2], fraction: f64) -> f64 {
     range[0] + fraction * (range[1] - range[0])
 }
@@ -3492,6 +3510,7 @@ fn from_ndc(device: &Device, ndc: f64, unit: i32, vertical: bool) -> f64 {
 
 type Matrix4 = [[f64; 4]; 4];
 
+#[contraction::contract]
 fn multiply(left: &Matrix4, right: &Matrix4) -> Matrix4 {
     let mut product = [[0.0; 4]; 4];
     for (row, product_row) in product.iter_mut().enumerate() {
@@ -3551,6 +3570,7 @@ fn rotation(degrees: f64, about_y: bool) -> Matrix4 {
 /// projected box at aspect ratio 1. The facets are drawn back to front, so nearer ones cover
 /// farther ones, between the box's hidden edges and its visible ones. Returns the viewing
 /// transformation.
+#[contraction::contract]
 unsafe fn do_persp(call: &NativeCall<'_>) -> R<Sexp> {
     let reals = |index: usize| -> R<Vec<f64>> {
         Ok(values::reals(coerce_vector(call.arg(index), SexpType::Real)?).to_vec())
@@ -3832,6 +3852,7 @@ unsafe fn do_persp(call: &NativeCall<'_>) -> R<Sexp> {
 }
 
 /// A row vector times a transformation.
+#[contraction::contract]
 fn transform_point(point: [f64; 4], transform: &Matrix4) -> [f64; 4] {
     let mut image = [0.0; 4];
     for (column, cell) in image.iter_mut().enumerate() {
@@ -3853,13 +3874,18 @@ fn z_rotation(degrees: f64) -> Matrix4 {
 
 /// How brightly the facet spanned by the diagonals `u` and `v` reflects the light from
 /// direction `light`, between 0 and 1, sharpened by the power `shade`.
+#[contraction::contract]
 fn facet_shade(u: [f64; 3], v: [f64; 3], light: [f64; 4], shade: f64) -> f64 {
     let mut normal = [
         u[1] * v[2] - u[2] * v[1],
         u[2] * v[0] - u[0] * v[2],
         u[0] * v[1] - u[1] * v[0],
     ];
-    let mut size = normal.iter().map(|value| value * value).sum::<f64>().sqrt();
+    let mut size = normal
+        .iter()
+        .map(|&value| value * value)
+        .sum::<f64>()
+        .sqrt();
     if size == 0.0 {
         size = 1.0;
     }
@@ -3906,6 +3932,7 @@ const BOX_EDGES: [[usize; 4]; 6] = [
 /// Draws the edges of the box's faces that face away from the eye, solid, or with `front`
 /// the remaining edges of the faces toward it, dotted. Drawing the far ones before the
 /// surface and the near ones after hides the edges behind it.
+#[contraction::contract]
 fn persp_box(
     device: &mut Device,
     clip: Rect,
@@ -4010,6 +4037,7 @@ unsafe fn draw_persp_axes(device: &mut Device, axes: &PerspAxes<'_>, labels: &[S
 /// Draws one axis of a perspective plot: candidate `axis` along dimension `dimension`, its
 /// label beside its middle, and either an arrow showing which way values grow or ticks with
 /// labels at pretty values.
+#[contraction::contract]
 unsafe fn draw_persp_axis(
     device: &mut Device,
     axes: &PerspAxes<'_>,
@@ -4136,6 +4164,7 @@ unsafe fn draw_persp_axis(
 /// `C_dendwindow(n, merge, height, hang, labels, ...)`: the plot window of a dendrogram of
 /// `n` merges, its leaves at 1 to `n + 1` and its heights from the lowest hanging leaf to the
 /// root, with room below for the longest leaf label, measured as GNU R measures it.
+#[contraction::contract]
 unsafe fn do_dend_window(call: &NativeCall<'_>) -> R<Sexp> {
     let tree = dendrogram_arguments(call, false)?;
     let merges = tree.heights.len();
@@ -4230,6 +4259,7 @@ struct DendrogramTree {
     labels: Sexp,
 }
 
+#[contraction::contract]
 unsafe fn dendrogram_arguments(call: &NativeCall<'_>, positioned: bool) -> R<DendrogramTree> {
     let invalid = || error("invalid dendrogram input");
     let merges = values::as_integer_scalar(call.arg(0));
@@ -4274,6 +4304,7 @@ unsafe fn dendrogram_arguments(call: &NativeCall<'_>, positioned: bool) -> R<Den
 
 /// `C_dend(n, merge, height, order, hang, labels, ...)`: draws a vertical dendrogram, each
 /// leaf's label hanging below it, as `plot.hclust` asks.
+#[contraction::contract]
 unsafe fn do_dend(call: &NativeCall<'_>) -> R<Sexp> {
     let mut tree = dendrogram_arguments(call, true)?;
     let merges = tree.heights.len();
@@ -4314,6 +4345,7 @@ struct DendrogramStyle {
 
 /// Draws the subtree under merge `node` (numbered from 1) and returns where its stem meets
 /// the merge above, in user coordinates.
+#[contraction::contract]
 unsafe fn draw_dendrogram(
     device: &mut Device,
     tree: &DendrogramTree,
@@ -4368,6 +4400,7 @@ unsafe fn draw_dendrogram(
 
 /// `xspline(x, y, shape, open, repEnds, draw, col, border, ...)`: draws the X-spline, or
 /// without drawing returns its points in user coordinates.
+#[contraction::contract]
 unsafe fn do_xspline(call: &NativeCall<'_>) -> R<Sexp> {
     let x = reals_of(call.arg(0))?;
     let y = reals_of(call.arg(1))?;
@@ -4566,6 +4599,7 @@ struct UserAxis {
 }
 
 impl UserAxis {
+    #[contraction::contract]
     fn inches(self, value: f64) -> f64 {
         let value = if self.log { value.log10() } else { value };
         self.origin + self.scale * value
@@ -4577,6 +4611,7 @@ impl UserAxis {
     }
 }
 
+#[contraction::contract]
 fn user_axes(device: &Device) -> [UserAxis; 2] {
     [false, true].map(|vertical| {
         let frames = axis_frames(device, vertical);
@@ -4600,6 +4635,7 @@ fn user_axes(device: &Device) -> [UserAxis; 2] {
 
 /// The coordinate in inches, across side `side`, of margin line `line`: lines count outwards
 /// from the plot region, or from the inner region in the outer margins.
+#[contraction::contract]
 fn margin_line(device: &Device, side: i32, line: f64, outer: bool) -> f64 {
     let region = region_rect(device, if outer { 7 } else { 17 });
     let step = device.pars.mex * device.line_inches();
@@ -5087,6 +5123,7 @@ unsafe fn xy_of(xy: Sexp) -> R<(Vec<f64>, Vec<f64>)> {
 /// Records plotting symbol `pch` centred at `centre`. `size` is half the character height
 /// in inches at the symbol's `cex`, from which every symbol is scaled: the circle's radius is
 /// 0.375 of it, and the square, triangle and diamond have the circle's area.
+#[contraction::contract]
 #[allow(clippy::too_many_arguments)]
 fn push_symbol(
     device: &mut Device,
@@ -5178,6 +5215,7 @@ fn symbol_size(device: &Device) -> f64 {
 }
 
 /// `plot.xy(xy, type, pch, lty, col, bg, cex, lwd, ...)`.
+#[contraction::contract]
 unsafe fn do_plot_xy(call: &NativeCall<'_>) -> R<Sexp> {
     let pch = call.arg(2);
     if pch.kind() == SexpType::Logical && values::ints(pch).iter().any(|flag| *flag != NA_INTEGER) {
@@ -5348,6 +5386,7 @@ unsafe fn axis_labels(labels: Sexp, at: &[f64]) -> R<Option<Vec<Label>>> {
 
 /// Draws `axis(side, at, labels, tick, line, pos, outer, font, lty, lwd, lwd.ticks, col,
 /// col.ticks, hadj, padj, gap.axis, ...)` for ticks `at` in user coordinates.
+#[contraction::contract]
 unsafe fn draw_axis(call: &NativeCall<'_>, side: i32, at: &[f64]) -> R<bool> {
     let labels = axis_labels(call.arg(2), at)?;
     let tick = values::as_logical_scalar(call.arg(3)) != 0;
@@ -5628,6 +5667,7 @@ unsafe fn annotation(value: Sexp) -> R<Option<Label>> {
 }
 
 /// `title(main, sub, xlab, ylab, line, outer, ...)`.
+#[contraction::contract]
 unsafe fn do_title(call: &NativeCall<'_>) -> R<Sexp> {
     let main = annotation(call.arg(0))?;
     let sub = annotation(call.arg(1))?;
@@ -5760,6 +5800,7 @@ unsafe fn do_title(call: &NativeCall<'_>) -> R<Sexp> {
 }
 
 /// `text(xy, labels, adj, pos, offset, vfont, cex, col, font, ...)`.
+#[contraction::contract]
 unsafe fn do_text(call: &NativeCall<'_>) -> R<Sexp> {
     let (x, y) = xy_of(call.arg(0))?;
     let labels = labels_of(call.arg(1))?;
@@ -5852,6 +5893,7 @@ unsafe fn do_text(call: &NativeCall<'_>) -> R<Sexp> {
 
 /// `mtext(text, side, line, outer, at, adj, padj, cex, col, font, ...)`, every argument
 /// recycled to the longest.
+#[contraction::contract]
 unsafe fn do_mtext(call: &NativeCall<'_>) -> R<Sexp> {
     let labels = labels_of(call.arg(0))?;
     let arguments: Vec<Sexp> = (1..10).map(|index| call.arg(index)).collect();
@@ -6079,6 +6121,7 @@ unsafe fn do_path(call: &NativeCall<'_>) -> R<Sexp> {
 /// `segments(x0, y0, x1, y1, col, lty, lwd, ...)` and `arrows(x0, y0, x1, y1, length, angle,
 /// code, col, lty, lwd, ...)`, whose heads are `length` inches long at `angle` degrees to the
 /// shaft, at the start (code 1), the end (2) or both (3).
+#[contraction::contract]
 unsafe fn draw_segments(call: &NativeCall<'_>, arrows: bool) -> R<Sexp> {
     let ends: Vec<Vec<f64>> = (0..4)
         .map(|index| reals_of(call.arg(index)))
@@ -6167,6 +6210,7 @@ unsafe fn do_arrows(call: &NativeCall<'_>) -> R<Sexp> {
 
 /// `abline(a, b, h, v, untf, col, lty, lwd, ...)`: lines across the plot region, styled in
 /// turn from the colours, line types and widths.
+#[contraction::contract]
 unsafe fn do_abline(call: &NativeCall<'_>) -> R<Sexp> {
     let a = reals_of(call.arg(0))?;
     let b = reals_of(call.arg(1))?;
@@ -6207,7 +6251,7 @@ unsafe fn do_abline(call: &NativeCall<'_>) -> R<Sexp> {
             let points: Vec<[f64; 2]> = if !untf || (!pars.xlog && !pars.ylog) {
                 [x0, x1]
                     .iter()
-                    .map(|x| [x_inches(*x), y_inches(intercept + slope * x)])
+                    .map(|&x| [x_inches(x), y_inches(intercept + slope * x)])
                     .collect()
             } else {
                 (0..=100)
@@ -6250,6 +6294,7 @@ unsafe fn do_abline(call: &NativeCall<'_>) -> R<Sexp> {
 
 /// `.filled.contour(x, y, z, levels, col)`: fills the band between each pair of adjacent
 /// levels in every grid cell with that band's colour, clipped to the plot region.
+#[contraction::contract]
 unsafe fn do_filled_contour(call: &NativeCall<'_>) -> R<Sexp> {
     let x = reals_of(call.arg(0))?;
     let y = reals_of(call.arg(1))?;
@@ -6334,6 +6379,7 @@ unsafe fn do_filled_contour(call: &NativeCall<'_>) -> R<Sexp> {
 /// `[a2, z2]` where `a` varies along the side and `b` is fixed: the side's start when it lies
 /// in the band and the points where the side crosses the band's edges. `swapped` sides run
 /// along y. Infinite values put the crossing at the far corner. GNU R's `FindCutPoints`.
+#[contraction::contract]
 fn band_cut_points(
     low: f64,
     high: f64,
@@ -6382,6 +6428,7 @@ fn band_cut_points(
 
 /// `image(x, y, zi, col)`: the cells between the `x` and `y` breaks filled with the colours
 /// `zi` indexes from 0; missing indices leave a cell empty.
+#[contraction::contract]
 unsafe fn do_image(call: &NativeCall<'_>) -> R<Sexp> {
     let x = reals_of(call.arg(0))?;
     let y = reals_of(call.arg(1))?;
@@ -6425,6 +6472,7 @@ unsafe fn do_image(call: &NativeCall<'_>) -> R<Sexp> {
 
 /// `rasterImage(image, xleft, ybottom, xright, ytop, angle, interpolate, ...)`: hands the
 /// image, its first row at the top, to the device for each rectangle.
+#[contraction::contract]
 unsafe fn do_raster(call: &NativeCall<'_>) -> R<Sexp> {
     let image = call.arg(0);
     let dim = values::get_attr(image, symbols().dim);
@@ -6509,6 +6557,7 @@ unsafe fn do_raster(call: &NativeCall<'_>) -> R<Sexp> {
 /// `contour(x, y, z, levels, labels, labcex, drawlabels, method, vfont, col, lty, lwd, ...)`:
 /// the contour lines of each level, each labelled where it is flattest over the label's width
 /// unless `drawlabels` is false.
+#[contraction::contract]
 unsafe fn do_contour(call: &NativeCall<'_>) -> R<Sexp> {
     let x = reals_of(call.arg(0))?;
     let y = reals_of(call.arg(1))?;
@@ -6754,6 +6803,7 @@ impl ContourLabelling<'_> {
     /// The label where the line's gradients vary least over the label's length (method
     /// "flattest"). GNU R accumulates the gradients into a running sum and squares that sum,
     /// not each gradient, and this keeps its choice.
+    #[contraction::contract]
     fn flattest(&self, placed: &[LabelBox]) -> Option<(usize, usize)> {
         let count = self.inches.len();
         let mut best: Option<(f64, usize, usize)> = None;
@@ -6798,6 +6848,7 @@ impl ContourLabelling<'_> {
 
     /// GNU R's `FindCorners`: the box along the chord from `from` to `to`, as wide on each
     /// side as the label's height scaled by the chord over the label's width.
+    #[contraction::contract]
     fn corners(&self, from: [f64; 2], to: [f64; 2]) -> LabelBox {
         let ratio = self.height / self.width;
         let offset_y = (to[0] - from[0]) * ratio;
@@ -6837,6 +6888,7 @@ impl ContourLabelling<'_> {
 /// GNU R's `TestLabelIntersection`: whether any edge of one label box meets an edge of the
 /// other. It solves each pair of edges as lines and checks both parameters, so a box wholly
 /// inside another does not count.
+#[contraction::contract]
 fn boxes_cross(first: &LabelBox, second: &LabelBox) -> bool {
     for i in 0..4 {
         let [ax_, ay_] = first[i];
@@ -6872,6 +6924,7 @@ fn boxes_cross(first: &LabelBox, second: &LabelBox) -> bool {
 
 /// `symbols(x, y, type, data, inches, bg, fg, ...)` for circles (type 1), squares (2) and
 /// rectangles (3), sized in user x units, or scaled so the largest is `inches` across.
+#[contraction::contract]
 unsafe fn do_symbols(call: &NativeCall<'_>) -> R<Sexp> {
     let x = reals_of(call.arg(0))?;
     let y = reals_of(call.arg(1))?;
@@ -7077,6 +7130,7 @@ fn colour_name(colour: Colour) -> String {
 }
 
 /// A colour given as hex digits or a name, without palette indices.
+#[contraction::contract]
 pub(crate) fn parse_colour_spec(text: &str) -> Result<Colour, String> {
     if let Some(digits) = text.strip_prefix('#') {
         // The short forms `#RGB` and `#RGBA` arrived in R 4.4.
@@ -7268,6 +7322,7 @@ unsafe fn do_hsv(call: &NativeCall<'_>) -> R<Sexp> {
     string_vector(&colours)
 }
 
+#[contraction::contract]
 fn hsv_to_rgb(hue: f64, saturation: f64, value: f64) -> [f64; 3] {
     if saturation == 0.0 {
         return [value; 3];
@@ -7344,6 +7399,7 @@ const WHITE_X: f64 = 95.047;
 const WHITE_Y: f64 = 100.000;
 const WHITE_Z: f64 = 108.883;
 
+#[contraction::contract]
 fn hcl_to_rgb(hue: f64, chroma: f64, luminance: f64) -> [f64; 3] {
     if luminance <= 0.0 && chroma == 0.0 {
         return [0.0; 3];
@@ -7415,6 +7471,7 @@ unsafe fn do_gray(call: &NativeCall<'_>) -> R<Sexp> {
 }
 
 /// `col2rgb(col, alpha)`: an integer matrix with a column per colour.
+#[contraction::contract]
 unsafe fn do_col2rgb(call: &NativeCall<'_>) -> R<Sexp> {
     // As in GNU R, anything but numbers and strings (a list, a logical) is read as strings.
     let colours = match call.arg(0).kind() {
@@ -7470,6 +7527,7 @@ unsafe fn colour_element(colours: Sexp, index: usize) -> R<Colour> {
 }
 
 /// `RGB2hsv(rgb)`: a 3-row matrix of intensities in `[0, 1]` to hue, saturation and value.
+#[contraction::contract]
 unsafe fn do_rgb2hsv(call: &NativeCall<'_>) -> R<Sexp> {
     let matrix = coerce_vector(call.arg(0), SexpType::Real)?;
     let count = length(matrix) / 3;
@@ -7602,6 +7660,7 @@ unsafe fn do_bitmap_versions(_: &NativeCall<'_>) -> R<Sexp> {
 
 /// `chull(x)`: the indices of the points of an n-by-2 matrix on its convex hull, without points
 /// that lie on an edge between two others and keeping the first of duplicated points.
+#[contraction::contract]
 unsafe fn do_chull(call: &NativeCall<'_>) -> R<Sexp> {
     let matrix = coerce_vector(call.arg(0), SexpType::Real)?;
     let count = length(matrix) / 2;
@@ -7701,6 +7760,7 @@ pub fn small_log_axis(axp: [f64; 3], log: bool) -> Option<String> {
     })
 }
 
+#[contraction::contract]
 pub fn at_vector(axp: [f64; 3], usr: [f64; 2], intervals: i32, log: bool) -> Vec<f64> {
     let [first, last, code] = axp;
     if !log || code < 0.0 {
@@ -7829,6 +7889,7 @@ struct Grid<'a> {
 }
 
 impl Grid<'_> {
+    #[contraction::contract]
     fn value(&self, column: usize, row: usize) -> f64 {
         self.z[column + row * self.x.len()]
     }
@@ -7859,6 +7920,7 @@ type Edge = (usize, usize, EdgeKind);
 /// a cell with more is skipped. A line starts at the first unused segment, by x and then by y, and
 /// follows neighbouring segments forwards and then backwards until it reaches the boundary or
 /// closes, in which case its first point is repeated at the end.
+#[contraction::contract]
 fn contour_level(grid: &Grid<'_>, level: f64) -> Vec<Vec<(f64, f64)>> {
     let columns = grid.x.len();
     let rows = grid.y.len();
@@ -8094,6 +8156,7 @@ unsafe fn do_stem_leaf(call: &NativeCall<'_>) -> R<Sexp> {
 
 /// The display of the sorted, finite, non-empty `x`. `rounded_width` takes the stem width from
 /// the rounded extremes, as R 4.5.0 and later do.
+#[contraction::contract]
 fn stem_leaf(x: &[f64], scale: f64, width: i32, atom: f64, rounded_width: bool) -> String {
     let n = x.len();
     let first = x[0];
