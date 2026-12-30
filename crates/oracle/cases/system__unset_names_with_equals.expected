@@ -1,9 +1,11 @@
 [stdout]
 | [1] "B=x"
 | [1] NA
+| [1] FALSE
+| [1] TRUE TRUE
 [messages]
 [warnings]
 [errors]
 [value]
-character
-| NA_character_
+logical
+| c(TRUE, TRUE)

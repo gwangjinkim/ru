@@ -1073,8 +1073,9 @@ pub(crate) unsafe fn do_sys_unsetenv(call: &Call<'_>) -> R<Sexp> {
     let count = length(names);
     let result = alloc(SexpType::Logical, count)?;
     // GNU R translates an `NA` element to the text "NA", and reports whether each variable is
-    // unset afterwards, which `unsetenv()` guarantees for every name it accepts. The entry
-    // `A=B=x` defines a variable `A=B` as well, whose name it does not accept.
+    // unset once all are done, which `unsetenv()` guarantees for every name it accepts. The entry
+    // `A=B=x` defines a variable `A=B` as well, whose name it does not accept, and which goes
+    // with `A`.
     let texts: SmallVec<[Cow<'_, str>; 4]> = (0..count)
         .map(|index| values::char_str(names.element(index)))
         .collect();
@@ -1082,12 +1083,21 @@ pub(crate) unsafe fn do_sys_unsetenv(call: &Call<'_>) -> R<Sexp> {
     let mut present: SmallVec<[bool; 4]> = smallvec::smallvec![false; count];
     scan_environment(&keys, |index, _| present[index] = true);
     for (index, name) in texts.iter().enumerate() {
-        let valid = valid_variable_name(name);
-        if present[index] && valid {
+        if present[index] && valid_variable_name(name) {
             // SAFETY: the interpreter is single-threaded.
             std::env::remove_var(name.as_ref());
         }
-        values::ints_mut(result)[index] = i32::from(valid || !present[index]);
+    }
+    let refused =
+        |(index, name): (usize, &Cow<'_, str>)| present[index] && !valid_variable_name(name);
+    if texts.iter().enumerate().any(refused) {
+        present.fill(false);
+        scan_environment(&keys, |index, _| present[index] = true);
+    } else {
+        present.fill(false);
+    }
+    for (slot, still_set) in values::ints_mut(result).iter_mut().zip(&present) {
+        *slot = i32::from(!still_set);
     }
     Ok(result)
 }

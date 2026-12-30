@@ -1099,8 +1099,8 @@ unsafe fn outcomes(body: &str, a: &str, b: &str) -> (String, Vec<String>) {
 /// `Sys.getenv`, `Sys.setenv` and `Sys.unsetenv` agree with the C library, compared by their
 /// deparsed results because the bare interpreter has no `identical()`: after a random
 /// sequence of changes made from R and from Rust, every name reads back what `getenv()` returns,
-/// a set reports which names `setenv()` accepts, and an unset reports `TRUE` for every name. The
-/// names overlap as prefixes of one another, repeat within a call, are empty, hold `=` or are not
+/// a set reports which names `setenv()` accepts, and an unset reports which names are then unset:
+/// all but a name such as `A=B` while `A` is `B=x`. The names overlap as prefixes of one another, repeat within a call, are empty, hold `=` or are not
 /// ASCII, and a value may itself look like the rest of an entry (`A` set to `B=x` is what a lookup
 /// of `A=B` finds).
 pub fn check_environment_agreement(entropy: &mut impl Entropy) {
@@ -1190,9 +1190,18 @@ pub fn check_environment_agreement(entropy: &mut impl Entropy) {
                 }
                 2 => {
                     let call = format!(".Internal(Sys.unsetenv({}))", vector(&names));
-                    let expected = format!("c({})", vec!["TRUE"; count].join(", "));
                     // SAFETY: the interpreter is installed.
-                    let (actual, expected) = unsafe { (run(&call), run(&expected)) };
+                    let (actual, expected) = unsafe {
+                        let actual = run(&call);
+                        let unset: Vec<&str> = names
+                            .iter()
+                            .map(|name| {
+                                let set = !name.is_empty() && std::env::var_os(name).is_some();
+                                if set { "FALSE" } else { "TRUE" }
+                            })
+                            .collect();
+                        (actual, run(&format!("c({})", unset.join(", "))))
+                    };
                     assert_eq!(actual, expected, "step {step}: {call}");
                     for name in names.iter().filter(|name| valid(name)) {
                         assert!(

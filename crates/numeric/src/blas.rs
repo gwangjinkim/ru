@@ -134,7 +134,7 @@ impl Part {
         }
     }
 
-    fn from_col(self, first: usize) -> Part {
+    fn after_column(self, first: usize) -> Part {
         match self {
             Part::All => Part::All,
             Part::Upper { shift } => Part::Upper {
@@ -247,7 +247,7 @@ impl Terms {
                 .second
                 .map(|(left, right)| (left, right.from(cols.start, 0))),
             result: self.result.from(0, cols.start),
-            part: self.part.from_col(cols.start),
+            part: self.part.after_column(cols.start),
             ..self
         }
     }
@@ -496,7 +496,7 @@ unsafe fn totals(
             let count = HELD.min(cols.end - first);
             let held = &mut held[..rows * count];
             held.fill(0.0);
-            let part = part.from_col(first);
+            let part = part.after_column(first);
             let totals = Terms {
                 rows,
                 cols: count,

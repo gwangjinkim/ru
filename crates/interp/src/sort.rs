@@ -4081,7 +4081,7 @@ impl<F> Shared<F> {
 
 /// Which of `parts` a key belongs to. Its slot in a table comes from other bits of the hash.
 fn part_of<K: TableKey>(key: K, parts: usize) -> usize {
-    ((key.table_hash() & 0xffff_ffff) * parts as u64 >> 32) as usize
+    (((key.table_hash() & 0xffff_ffff) * parts as u64) >> 32) as usize
 }
 
 /// How many keys are looked up together: their slots are fetched from memory at once.

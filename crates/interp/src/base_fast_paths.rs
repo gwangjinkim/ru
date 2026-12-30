@@ -5150,7 +5150,7 @@ fn do_data_frame_rows<'s>(context: &mut Cx<'s>, args: &Args<'_, 's>) -> R<Local<
     let Some(columns) = x.standard::<List>() else {
         return decline();
     };
-    if columns.len() == 0 || handles::is_s4(x) {
+    if columns.is_empty() || handles::is_s4(x) {
         return decline();
     }
     let row_names_symbol = handles::symbol(|symbols| symbols.row_names);
@@ -5489,7 +5489,7 @@ fn do_rbind_data_frame<'s>(context: &mut Cx<'s>, args: &Args<'_, 's>) -> R<Local
             continue;
         }
         match bound_frame(context, value, name)? {
-            Some(frame) if frame.height > 0 && frame.columns.len() > 0 => frames.push(frame),
+            Some(frame) if frame.height > 0 && !frame.columns.is_empty() => frames.push(frame),
             Some(_) => {}
             None => return decline(),
         }
@@ -5756,7 +5756,7 @@ fn bound_factor<'s>(context: &mut Cx<'s>, pieces: &[Local<'s>]) -> R<Option<Loca
         let (Some(own_levels), Some(own_class)) = (own_levels, own_class) else {
             return Ok(None);
         };
-        if own_levels.len() == 0
+        if own_levels.is_empty()
             || handles::has_attributes(own_levels.value())
             || own_class.len() != 1
             || own_class.get(0).bytes() != b"factor"
