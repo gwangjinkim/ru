@@ -1370,12 +1370,9 @@ pub fn complex_arithmetic(
                 i: arith::subtract(a.i, b.i),
             }
         ))),
-        Op::Multiply => complex_reader!(left, |x| complex_reader!(right, |y| map2(
-            x,
-            y,
-            output,
-            complex_multiply
-        ))),
+        Op::Multiply => {
+            complex_reader!(left, |x| complex_reader!(right, |y| products(x, y, output)))
+        }
         Op::Power if square_exponent(&right) => {
             let two = Constant(Rcomplex { r: 2.0, i: 0.0 });
             complex_reader!(left, |x| map2(x, two, output, |a, _| complex_square(a)))
@@ -1386,6 +1383,35 @@ pub fn complex_arithmetic(
         Op::Modulo | Op::IntegerDivide => return false,
     }
     true
+}
+
+/// [`complex_multiply`] of each pair of elements, a block at a time.
+fn products<L, R>(left: L, right: R, output: &mut [Rcomplex])
+where
+    L: Reader<Rcomplex, Item = Rcomplex>,
+    R: Reader<Rcomplex, Item = Rcomplex>,
+{
+    let count = output.len();
+    let fits = |length: Option<usize>| length.is_none_or(|length| length >= count);
+    if count < arith::COMPLEX_BLOCK || !fits(left.length()) || !fits(right.length()) {
+        map2(left, right, output, complex_multiply);
+        return;
+    }
+    let zero = Rcomplex { r: 0.0, i: 0.0 };
+    let (left, right) = (left.cut(count), right.cut(count));
+    let mut start = 0;
+    while start < count {
+        let width = arith::COMPLEX_BLOCK.min(count - start);
+        let (mut x, mut y) = ([zero; arith::COMPLEX_BLOCK], [zero; arith::COMPLEX_BLOCK]);
+        for index in 0..width {
+            let own = output[start + index];
+            x[index] = left.read(start + index, own);
+            y[index] = right.read(start + index, own);
+        }
+        let products = arith::complex_products(&x, &y);
+        output[start..start + width].copy_from_slice(&products[..width]);
+        start += width;
+    }
 }
 
 /// Whether the exponent is the single value 2 + 0i, as `Z^2` writes it.

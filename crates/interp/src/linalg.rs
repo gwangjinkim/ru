@@ -28,7 +28,10 @@ use {
         },
     },
     heap::object::{Rcomplex, Sexp, SexpType, gp},
-    numeric::{linpack as level_1, product as blocked},
+    numeric::{
+        contraction::{FUSES, blocks},
+        linpack as level_1, product as blocked,
+    },
     std::{
         cell::Cell,
         ffi::{CStr, c_char, c_int, c_void},
@@ -230,12 +233,12 @@ unsafe fn matrix_product(call: &Call<'_>, product: Product) -> R<Sexp> {
     let options = crate::interp().product_options;
     let internal = options.matprod == Matprod::Internal;
     let mut done = false;
+    let screen = match options.matprod {
+        Matprod::Blas => Screen::None,
+        Matprod::DefaultSimd => Screen::Sum,
+        Matprod::Default | Matprod::Internal => Screen::Pairs,
+    };
     if !internal && host_blas_requested(options.host_blas) {
-        let screen = match options.matprod {
-            Matprod::Blas => Screen::None,
-            Matprod::DefaultSimd => Screen::Sum,
-            Matprod::Default | Matprod::Internal => Screen::Pairs,
-        };
         done = if mode == SexpType::Complex {
             host_complex_product(
                 product,
@@ -271,6 +274,7 @@ unsafe fn matrix_product(call: &Call<'_>, product: Product) -> R<Sexp> {
             real_product(
                 product,
                 internal,
+                screen,
                 symmetric,
                 &shape,
                 reals(x_values),
@@ -318,6 +322,7 @@ impl Shape {
 fn real_product(
     product: Product,
     extended: bool,
+    screen: Screen,
     symmetric: bool,
     shape: &Shape,
     x: &[f64],
@@ -332,6 +337,13 @@ fn real_product(
     } = *shape;
     if x_rows == 0 || x_cols == 0 || y_rows == 0 || y_cols == 0 {
         z.fill(0.0);
+        return;
+    }
+    // Where compilers fuse, GNU R's own loops round differently from the BLAS.
+    let own_loops = extended && long_double::IS_DOUBLE
+        || !extended && (may_have_non_finite(screen, x) || may_have_non_finite(screen, y));
+    if FUSES && own_loops {
+        plain_double_product(product, shape, x, y, z);
         return;
     }
     if extended {
@@ -352,6 +364,33 @@ fn real_product(
         plain_product(product, symmetric, shape, x, y, z);
     }
     settle_nans(product, shape, x, y, z);
+}
+
+/// GNU R's `simple` loops, and its `internal` ones where `long double` is a plain double: every
+/// entry adds its terms in index order.
+#[contraction::contract]
+fn plain_double_product(product: Product, shape: &Shape, x: &[f64], y: &[f64], z: &mut [f64]) {
+    let (rows, _, terms) = shape.dimensions(product);
+    for (index, entry) in z.iter_mut().enumerate() {
+        let (row, col) = (index % rows, index / rows);
+        let (x_start, x_step, y_start, y_step) = match product {
+            Product::Matrix => (row, shape.x_rows, col * shape.y_rows, 1),
+            Product::Cross => (row * shape.x_rows, 1, col * shape.y_rows, 1),
+            Product::TransposedCross => (row, shape.x_rows, col, shape.y_rows),
+        };
+        let mut sum = 0.0;
+        // Clang has vector code for terms that lie side by side.
+        if x_step == 1 && y_step == 1 {
+            for (left, right) in blocks(x[x_start..][..terms].iter().zip(&y[y_start..][..terms])) {
+                sum += *left * *right;
+            }
+        } else {
+            for term in 0..terms {
+                sum += x[x_start + term * x_step] * y[y_start + term * y_step];
+            }
+        }
+        *entry = sum;
+    }
 }
 
 /// Computes each NaN of a product again. The first NaN among `sum + left * right` is the one
@@ -3819,12 +3858,15 @@ fn library_candidates(search: &LibrarySearch, r_home: &Path) -> Vec<String> {
             candidates.push(candidate);
         }
     };
-    library_files(search.name).into_iter().for_each(&mut add);
     if cfg!(target_os = "macos") {
-        // What GNU R there uses, so that the results are the same.
+        // What GNU R there uses, so that the results are the same. It comes before the plain
+        // names, which macOS resolves to Accelerate.
         for file in library_files(search.own) {
             add(format!("{home}/lib/{file}"));
         }
+    }
+    library_files(search.name).into_iter().for_each(&mut add);
+    if cfg!(target_os = "macos") {
         search
             .macos
             .iter()

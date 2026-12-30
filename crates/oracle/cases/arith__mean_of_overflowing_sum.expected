@@ -1,0 +1,13 @@
+[stdout]
+| 0x1.1ccf385ebc8ap+1020 0x1.f26aa2a5c9f18p+1021 -0x1.1ccf385ebc8ap+1020 0x1.937ae530e06e2p+1023 
+| 0x1.3712838326189p+1007 0x1.10303312c1556p+1009 -0x1.3712838326189p+1007 0x1.e42b023044222p+1023 
+| [1] Inf
+| [1] NA
+| [1] NaN
+| [1] NaN
+[messages]
+[warnings]
+[errors]
+[value]
+double
+| NaN

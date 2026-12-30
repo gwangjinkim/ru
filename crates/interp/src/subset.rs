@@ -1018,6 +1018,26 @@ fn gather_subscript<'s, T: Gather>(
     Ok(None)
 }
 
+/// The positions of the flags that are set, a missing one for an NA flag. Whether a flag is set
+/// moves the next place instead of taking a branch, see [`gather_numbers_flagged`].
+fn set_positions(flags: &[i32]) -> Positions {
+    let count = flags.iter().filter(|&&flag| flag != 0).count();
+    let mut positions: Positions = smallvec![0; count];
+    let mut place = 0;
+    for (position, &flag) in flags.iter().enumerate() {
+        let Some(slot) = positions.get_mut(place) else {
+            break;
+        };
+        *slot = if flag == NA_LOGICAL {
+            NA_POSITION
+        } else {
+            position
+        };
+        place += usize::from(flag != 0);
+    }
+    positions
+}
+
 /// Whether `object` has any attribute.
 #[inline(always)]
 fn has_attributes(context: &Cx<'_>, object: Local<'_>) -> bool {
@@ -1186,6 +1206,9 @@ pub(crate) fn resolve_subscript<'s>(
                 return Ok((Positions::new(), Vec::new()));
             }
             let total = extent.max(count);
+            if total == count {
+                return Ok((set_positions(flags), Vec::new()));
+            }
             let mut positions = Positions::new();
             for position in 0..total {
                 match flags[position % count] {
@@ -4378,6 +4401,16 @@ fn vector_positions<'s>(
     value_count: usize,
 ) -> R<(Positions, Vec<Local<'s, Chars>>)> {
     let count = handles::length(context, object);
+    if let Some(subscripts) = dense::<Real>(context, index)? {
+        let farthest = subscripts
+            .as_slice(context)
+            .iter()
+            .copied()
+            .fold(0.0, f64::max);
+        if let Some(message) = too_long_for(farthest, false) {
+            return Err(handles::error_in(call, message));
+        }
+    }
     let names = handles::names_of(context, object)?;
     let (positions, new_names) = resolve_subscript(context, index, count, names, true, Some(call))?;
     // A single value skips the NA positions, and a longer one cannot say which of its elements
@@ -5560,6 +5593,7 @@ fn assign_one<'s>(
             }
             Slot::Named => index,
             Slot::Absent => return Err(subscript2_out_of_bounds(context, object, None, index)),
+            Slot::Beyond(message) => return Err(error(message)),
         };
         if !value.r_type().is_atomic() {
             // A list or expression value turns the vector into one of its kind.
@@ -5577,8 +5611,9 @@ fn assign_one<'s>(
     let position = match slot {
         Slot::At(position) => position,
         Slot::Named => object_count,
-        Slot::Absent if value.r_type() == SexpType::Nil => return Ok(object),
+        Slot::Absent | Slot::Beyond(_) if value.r_type() == SexpType::Nil => return Ok(object),
         Slot::Absent => return Err(subscript2_out_of_bounds(context, object, None, index)),
+        Slot::Beyond(message) => return Err(error(message)),
     };
     if value.r_type() == SexpType::Nil {
         if position >= object_count {
@@ -5687,14 +5722,35 @@ fn replacement_error<'s>(
 }
 
 /// Where a single `[[<-` subscript points.
-#[derive(Clone, Copy)]
 enum Slot {
     /// An existing element, or one past the end that the assignment appends.
     At(usize),
     /// A name no element has, which the assignment appends under that name.
     Named,
-    /// A missing or infinite real subscript, which selects nothing.
+    /// A missing real subscript, or one past the integers of 64 bits, which selects nothing.
     Absent,
+    /// A subscript past the longest vector, with GNU R's message for stretching to it.
+    Beyond(String),
+}
+
+/// GNU R's message for an assignment to a `subscript` past the longest vector, 2^52 elements.
+/// It converts the number to 64 bits, which gives the most negative one for a larger number on
+/// x86-64, and the largest one on ARM.
+fn too_long_for(subscript: f64, one_element: bool) -> Option<String> {
+    if subscript.is_nan() || subscript <= 4_503_599_627_370_496.0 {
+        return None;
+    }
+    let largest = subscript >= -(i64::MIN as f64);
+    let negative = || "negative length vectors are not allowed".to_string();
+    match (largest, cfg!(target_arch = "aarch64"), one_element) {
+        (false, _, _) | (true, true, false) => Some(format!(
+            "cannot allocate vector of length {}",
+            // `[[<-` counts from the element, so it asks for one more.
+            subscript as i64 + i64::from(one_element)
+        )),
+        (true, true, true) | (true, false, false) => Some(negative()),
+        (true, false, true) => None,
+    }
 }
 
 /// The slot one `[[<-` subscript selects in an object of `extent` elements with `names`, with
@@ -5742,7 +5798,9 @@ fn one_index<'s>(
     }
     if let Some(index) = dense::<Real>(context, index)? {
         let value = index.as_slice(context)[0];
-        // Past the longest vector R allows (2^52), a position selects nothing.
+        if let Some(message) = too_long_for(value, true) {
+            return Ok(Slot::Beyond(message));
+        }
         if value.is_nan() || value > 4_503_599_627_370_496.0 {
             return Ok(Slot::Absent);
         }

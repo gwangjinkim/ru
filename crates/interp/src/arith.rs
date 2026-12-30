@@ -1842,23 +1842,64 @@ unsafe fn integer_arithmetic(call: Sexp, op: Op, left: Sexp, right: Sexp, count:
 /// C99 complex division as GCC compiles it for GNU R: libgcc's `__divdc3`, Smith's algorithm
 /// with scaling against overflow and underflow and the recovery of infinite and zero quotients.
 /// Rust's runtime links compiler-rt's `__divdc3` instead, which scales differently, so this is a
-/// port. GNU R on a Mac calls the system's, which is called here too.
+/// port. On a Mac GNU R is linked with compiler-rt's, see [`scaled_divide`].
 pub fn complex_divide(x: Rcomplex, y: Rcomplex) -> Rcomplex {
-    #[cfg(all(target_arch = "aarch64", target_vendor = "apple"))]
+    #[cfg(any(fused_products, all(target_arch = "aarch64", target_vendor = "apple")))]
     {
-        unsafe extern "C" {
-            fn __divdc3(a: f64, b: f64, c: f64, d: f64) -> Rcomplex;
-        }
-        // SAFETY: the function only calculates, and C returns a complex double in the two
-        // registers that a struct of two doubles comes back in.
-        unsafe { __divdc3(x.r, x.i, y.r, y.i) }
+        scaled_divide(x, y)
     }
-    #[cfg(not(all(target_arch = "aarch64", target_vendor = "apple")))]
+    #[cfg(not(any(fused_products, all(target_arch = "aarch64", target_vendor = "apple"))))]
     smith_divide(x, y)
 }
 
-#[cfg(not(all(target_arch = "aarch64", target_vendor = "apple")))]
-#[contraction::contract]
+/// compiler-rt's `__divdc3` as Clang compiles it into GNU R on a Mac: the textbook formula with
+/// the divisor scaled by a power of two. Rust links one that was compiled otherwise.
+#[cfg(any(fused_products, all(target_arch = "aarch64", target_vendor = "apple")))]
+fn scaled_divide(x: Rcomplex, y: Rcomplex) -> Rcomplex {
+    unsafe extern "C" {
+        safe fn logb(x: f64) -> f64;
+        safe fn scalbn(x: f64, exponent: i32) -> f64;
+    }
+    let (a, b, mut c, mut d) = (x.r, x.i, y.r, y.i);
+    let larger = if c.is_nan() || c.abs() < d.abs() {
+        d.abs()
+    } else {
+        c.abs()
+    };
+    let exponent = logb(larger);
+    let mut scale = 0;
+    if exponent.is_finite() {
+        scale = -(exponent as i32);
+        c = scalbn(c, scale);
+        d = scalbn(d, scale);
+    }
+    let sum = |a: f64, c: f64, b: f64, d: f64| a.mul_add(c, multiply(d, b));
+    let difference = |b: f64, c: f64, a: f64, d: f64| b.mul_add(c, -multiply(d, a));
+    let denominator = sum(c, c, d, d);
+    let real = scalbn(sum(a, c, b, d) / denominator, scale);
+    let imaginary = scalbn(difference(b, c, a, d) / denominator, scale);
+    let boxed = |value: f64| (if value.is_infinite() { 1.0f64 } else { 0.0 }).copysign(value);
+    let (r, i) = if !(real.is_nan() && imaginary.is_nan()) {
+        (real, imaginary)
+    } else if denominator == 0.0 && (!a.is_nan() || !b.is_nan()) {
+        let infinity = f64::INFINITY.copysign(c);
+        (infinity * a, infinity * b)
+    } else if (a.is_infinite() || b.is_infinite()) && c.is_finite() && d.is_finite() {
+        let (a, b) = (boxed(a), boxed(b));
+        (
+            f64::INFINITY * sum(a, c, b, d),
+            f64::INFINITY * difference(b, c, a, d),
+        )
+    } else if exponent == f64::INFINITY && a.is_finite() && b.is_finite() {
+        let (c, d) = (boxed(c), boxed(d));
+        (0.0 * sum(a, c, b, d), 0.0 * difference(b, c, a, d))
+    } else {
+        (real, imaginary)
+    };
+    Rcomplex { r, i }
+}
+
+#[cfg(not(any(fused_products, all(target_arch = "aarch64", target_vendor = "apple"))))]
 fn smith_divide(x: Rcomplex, y: Rcomplex) -> Rcomplex {
     const BIG: f64 = f64::MAX / 2.0;
     const SMALLEST: f64 = f64::MIN_POSITIVE;
@@ -1954,16 +1995,9 @@ fn smith_divide(x: Rcomplex, y: Rcomplex) -> Rcomplex {
 /// product without one and the ordered one is recomputed out of line.
 #[inline(always)]
 pub fn complex_multiply(x: Rcomplex, y: Rcomplex) -> Rcomplex {
-    let real;
-    let imaginary;
-    // Clang 19 and Apple's compiler fuse one product of each part, Clang 18 none.
-    if cfg!(all(target_arch = "aarch64", target_vendor = "apple")) {
-        real = x.r.mul_add(y.r, -(x.i * y.i));
-        imaginary = x.r.mul_add(y.i, x.i * y.r);
-    } else {
-        real = y.r * x.r - y.i * x.i;
-        imaginary = y.r * x.i + x.r * y.i;
-    }
+    // C never fuses these products, not even where it fuses those of one expression.
+    let real = y.r * x.r - y.i * x.i;
+    let imaginary = y.r * x.i + x.r * y.i;
     if real.is_nan() || imaginary.is_nan() {
         nan_product(x, y, real.is_nan() && imaginary.is_nan())
     } else {
@@ -1977,18 +2011,17 @@ pub fn complex_multiply(x: Rcomplex, y: Rcomplex) -> Rcomplex {
 /// [`complex_multiply`] for a product with a NaN part. Whether a part is NaN does not depend on
 /// the operand order, so a recovered infinity is decided first; a NaN part that remains is the
 /// hardware's default NaN unless an operand is NaN, and only then is the payload order computed.
-#[contraction::contract]
 #[cold]
 #[inline(never)]
 fn nan_product(x: Rcomplex, y: Rcomplex, both_nan: bool) -> Rcomplex {
-    if both_nan && let Some(product) = infinite_product(x.r, x.i, y.r, y.i) {
+    if both_nan && let (true, product) = infinite_product(x.r, x.i, y.r, y.i) {
         return product;
     }
     if x.r.is_nan() || x.i.is_nan() || y.r.is_nan() || y.i.is_nan() {
         if cfg!(target_arch = "aarch64") {
             return Rcomplex {
                 r: subtract(multiply(x.r, y.r), multiply(x.i, y.i)),
-                i: add(multiply(x.r, y.i), multiply(x.i, y.r)),
+                i: add(multiply(x.i, y.r), multiply(x.r, y.i)),
             };
         }
         Rcomplex {
@@ -2004,12 +2037,11 @@ fn nan_product(x: Rcomplex, y: Rcomplex, both_nan: bool) -> Rcomplex {
 }
 
 /// libgcc's `__muldc3` past its plain formula, for `(a + bi) * (c + di)` whose plain product is
-/// NaN in both parts: the infinite product it recovers, or `None` where it keeps the plain one.
-/// Rust's runtime links compiler-rt's `__muldc3` instead, whose recovery differs, so this is a
-/// port.
-#[contraction::contract]
+/// NaN in both parts: whether it recovers an infinite product, and that product. Rust's runtime
+/// links compiler-rt's `__muldc3` instead, whose recovery differs, so this is a port. It has no
+/// branches, so that [`complex_products`] can compute it for many elements at once.
 #[inline(always)]
-fn infinite_product(mut a: f64, mut b: f64, mut c: f64, mut d: f64) -> Option<Rcomplex> {
+fn infinite_product(a: f64, b: f64, c: f64, d: f64) -> (bool, Rcomplex) {
     let boxed = |value: f64| (if value.is_infinite() { 1.0f64 } else { 0.0 }).copysign(value);
     let zeroed = |value: f64| {
         if value.is_nan() {
@@ -2018,28 +2050,97 @@ fn infinite_product(mut a: f64, mut b: f64, mut c: f64, mut d: f64) -> Option<Rc
             value
         }
     };
-    let mut recalculate = false;
-    if a.is_infinite() || b.is_infinite() {
-        (a, b, c, d) = (boxed(a), boxed(b), zeroed(c), zeroed(d));
-        recalculate = true;
-    }
-    if c.is_infinite() || d.is_infinite() {
-        (a, b, c, d) = (zeroed(a), zeroed(b), boxed(c), boxed(d));
-        recalculate = true;
-    }
-    if !recalculate
-        && ((a * c).is_infinite()
-            || (b * d).is_infinite()
-            || (a * d).is_infinite()
-            || (b * c).is_infinite())
-    {
-        (a, b, c, d) = (zeroed(a), zeroed(b), zeroed(c), zeroed(d));
-        recalculate = true;
-    }
-    recalculate.then_some(Rcomplex {
+    let choose = |test: bool, yes: f64, no: f64| if test { yes } else { no };
+    let left = a.is_infinite() | b.is_infinite();
+    let right = c.is_infinite() | d.is_infinite();
+    let product = (a * c).is_infinite()
+        | (b * d).is_infinite()
+        | (a * d).is_infinite()
+        | (b * c).is_infinite();
+    // Each operand of an infinite one loses its NaN parts, and so do both where only a product
+    // overflowed.
+    let recovered = left | right | product;
+    let (a, b) = (
+        choose(left, boxed(a), choose(recovered, zeroed(a), a)),
+        choose(left, boxed(b), choose(recovered, zeroed(b), b)),
+    );
+    let (c, d) = (
+        choose(right, boxed(c), choose(recovered, zeroed(c), c)),
+        choose(right, boxed(d), choose(recovered, zeroed(d), d)),
+    );
+    let product = Rcomplex {
         r: f64::INFINITY * (a * c - b * d),
         i: f64::INFINITY * (a * d + b * c),
-    })
+    };
+    (recovered, product)
+}
+
+/// How many products [`complex_products`] computes at once.
+pub const COMPLEX_BLOCK: usize = 32;
+
+/// [`complex_multiply`] of each pair of a block. A sequence such as `z <- z * z + c` soon holds
+/// mostly infinite values, whose products all need the recovery, so a block that needs it once
+/// computes it for all of its elements and picks.
+#[inline(always)]
+pub fn complex_products(
+    x: &[Rcomplex; COMPLEX_BLOCK],
+    y: &[Rcomplex; COMPLEX_BLOCK],
+) -> [Rcomplex; COMPLEX_BLOCK] {
+    let mut real = [0.0; COMPLEX_BLOCK];
+    let mut imaginary = [0.0; COMPLEX_BLOCK];
+    let mut nan = false;
+    for index in 0..COMPLEX_BLOCK {
+        let (x, y) = (x[index], y[index]);
+        real[index] = y.r * x.r - y.i * x.i;
+        imaginary[index] = y.r * x.i + x.r * y.i;
+        nan |= real[index].is_nan() | imaginary[index].is_nan();
+    }
+    let mut result = [Rcomplex { r: 0.0, i: 0.0 }; COMPLEX_BLOCK];
+    for index in 0..COMPLEX_BLOCK {
+        result[index] = Rcomplex {
+            r: real[index],
+            i: imaginary[index],
+        };
+    }
+    if nan {
+        recover_products(x, y, &mut result);
+    }
+    result
+}
+
+/// Replaces the NaN parts of a block's plain products by what [`complex_multiply`] gives.
+#[inline(never)]
+fn recover_products(
+    x: &[Rcomplex; COMPLEX_BLOCK],
+    y: &[Rcomplex; COMPLEX_BLOCK],
+    result: &mut [Rcomplex; COMPLEX_BLOCK],
+) {
+    let mut real = [0.0; COMPLEX_BLOCK];
+    let mut imaginary = [0.0; COMPLEX_BLOCK];
+    // A bit for each product whose NaN comes from an operand.
+    let mut left_over = 0u64;
+    for index in 0..COMPLEX_BLOCK {
+        let (x, y, plain) = (x[index], y[index], result[index]);
+        let (infinite, product) = infinite_product(x.r, x.i, y.r, y.i);
+        let recovered = infinite & plain.r.is_nan() & plain.i.is_nan();
+        let nan = plain.r.is_nan() | plain.i.is_nan();
+        let operand = x.r.is_nan() | x.i.is_nan() | y.r.is_nan() | y.i.is_nan();
+        real[index] = if recovered { product.r } else { plain.r };
+        imaginary[index] = if recovered { product.i } else { plain.i };
+        left_over |= u64::from(nan & operand & !recovered) << index;
+    }
+    for index in 0..COMPLEX_BLOCK {
+        result[index] = Rcomplex {
+            r: real[index],
+            i: imaginary[index],
+        };
+    }
+    // An operand's NaN keeps its payload, which depends on the order of the operands.
+    while left_over != 0 {
+        let index = left_over.trailing_zeros() as usize;
+        result[index] = nan_product(x[index], y[index], false);
+        left_over &= left_over - 1;
+    }
 }
 
 /// `x ^ y` as GNU R's `mycpow`: a power of zero is real (or NaN for a complex exponent), an
@@ -3860,7 +3961,7 @@ unsafe fn summary(call: &Call<'_>, function: Summary) -> R<Sexp> {
         Summary::Product => {
             // Each argument's product accumulates in x87 long double, as GNU R's does, and the
             // arguments' products then multiply as doubles. The first NaN wins across them, so
-            // `prod(NaN, NA)` is NaN.
+            // `prod(NaN, NA)` is NaN, except on ARM, where Clang puts the later product first.
             let mut total: f64 = 1.0;
             for &item in &items {
                 let one = LongDouble::from(1.0);
@@ -3889,7 +3990,13 @@ unsafe fn summary(call: &Call<'_>, function: Summary) -> R<Sexp> {
                     }
                     nan.unwrap_or_else(|| product.to_f64())
                 };
-                if !total.is_nan() {
+                if cfg!(target_arch = "aarch64") {
+                    total = if total.is_nan() || item_product.is_nan() {
+                        long_double::hardware_nan(item_product, total)
+                    } else {
+                        total * item_product
+                    };
+                } else if !total.is_nan() {
                     total = if item_product.is_nan() {
                         item_product
                     } else {
@@ -4305,27 +4412,7 @@ unsafe fn do_mean(call: &Call<'_>) -> R<Sexp> {
             let data = values::reals(operand);
             let total = long_double::add_all_on_threads(LongDouble::ZERO, data, false)
                 .unwrap_or_else(|| long_double::add_all(LongDouble::ZERO, data));
-            if let Some(total) = total.finite() {
-                return scalar_real(long_double_mean_from_total(data, total).to_f64());
-            }
-            // A sum that is not finite is made again of smaller terms, which only helps where a
-            // long double is a double. Dividing makes every NaN a quiet one, so the first wins.
-            if long_double::IS_DOUBLE {
-                let count = data.len() as f64;
-                let mut total = 0.0;
-                for &value in data {
-                    total = add(total, value / count);
-                    if total.is_nan() {
-                        break;
-                    }
-                }
-                return scalar_real(total);
-            }
-            // GNU R sums in x87 long double, where NA's payload outranks a plain NaN's.
-            if data.iter().any(|&value| is_na_real(value)) {
-                return scalar_real(NA_REAL);
-            }
-            scalar_real(long_double_mean(data).to_f64())
+            scalar_real(mean_from_total(data, total))
         }
         SexpType::Complex => values::scalar_complex(complex_mean(values::complexes(operand))),
         _ => Err(call.error(format!(
@@ -4389,6 +4476,44 @@ fn complex_mean(values: &[Rcomplex]) -> Rcomplex {
         r: real.to_f64(),
         i: imaginary.to_f64(),
     }
+}
+
+/// GNU R's `mean()` of doubles from their long double `total`.
+pub fn mean_from_total(data: &[f64], total: LongDouble) -> f64 {
+    if total.to_f64().is_finite() {
+        return long_double_mean_from_total(data, total).to_f64();
+    }
+    if long_double::IS_DOUBLE {
+        // Dividing makes every NaN a quiet one, so the first wins.
+        let count = data.len() as f64;
+        let mut total = 0.0;
+        for &value in data {
+            total = add(total, value / count);
+            if total.is_nan() {
+                return total;
+            }
+        }
+    } else if let Some(&missing) = data.iter().find(|&&value| is_na_real(value)) {
+        // In an x87 long double sum NA's payload outranks a plain NaN's.
+        return add(missing, missing);
+    }
+    overflowing_mean(data).to_f64()
+}
+
+/// GNU R's mean of doubles whose sum is not a finite double: every term is divided by the count
+/// before it is added, and so is every deviation that refines the mean.
+fn overflowing_mean(data: &[f64]) -> LongDouble {
+    let count = data.len() as f64;
+    let mean = data.iter().fold(LongDouble::ZERO, |mean, &value| {
+        mean + LongDouble::from(value / count)
+    });
+    if !mean.to_f64().is_finite() {
+        return mean;
+    }
+    let correction = data.iter().fold(LongDouble::ZERO, |correction, &value| {
+        correction + (LongDouble::from(value) - mean) / data.len()
+    });
+    mean + correction
 }
 
 /// The mean of `data` from its long double `total`, which must be finite.

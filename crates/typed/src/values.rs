@@ -23,7 +23,7 @@ use {
     crate::ir::Item,
     heap::object::{NA_INTEGER, NA_LOGICAL, NA_REAL, NA_REAL_BITS, is_na_real},
     interp::{
-        arith::{Math, long_double_mean, long_double_mean_from_total, math_value, power},
+        arith::{Math, math_value, mean_from_total, power},
         format::format_real_alone,
         long_double::{
             LongDouble, add_all, modulus_loses_accuracy, real_integer_divide, real_modulo,
@@ -1696,13 +1696,7 @@ pub unsafe extern "C" fn ry_mean_dbl(a: *mut List) -> f64 {
         return (LongDouble::from_i64(total) / (*a).length as usize).to_f64();
     }
     let data = items::<f64>(a);
-    if let Some(total) = add_all(LongDouble::ZERO, data).finite() {
-        return long_double_mean_from_total(data, total).to_f64();
-    }
-    if data.iter().any(|&value| is_na_real(value)) {
-        return NA_REAL;
-    }
-    long_double_mean(data).to_f64()
+    mean_from_total(data, add_all(LongDouble::ZERO, data))
 }
 
 /// `any` of a logical list: `TRUE` if any item is, else `NA` if any is `NA`, else `FALSE`.

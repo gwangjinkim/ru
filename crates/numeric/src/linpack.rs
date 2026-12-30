@@ -1509,7 +1509,8 @@ pub unsafe extern "C" fn dsvdc_(
                 let emm1 = *e_at(m - 1) / scale;
                 let sl = *s_at(l) / scale;
                 let el = *e_at(l) / scale;
-                let b = ((smm1 + sm) * (smm1 - sm) + emm1 * emm1) / 2.0;
+                // In this order because GCC fuses the square with the sum.
+                let b = (emm1 * emm1 + (smm1 + sm) * (smm1 - sm)) / 2.0;
                 let c = (sm * emm1) * (sm * emm1);
                 let mut shift = 0.0;
                 if b != 0.0 || c != 0.0 {
@@ -1536,7 +1537,7 @@ pub unsafe extern "C" fn dsvdc_(
                     let (cs, sn) = drotg(&mut f, &mut g);
                     *s_at(k) = f;
                     f = cs * *e_at(k) + sn * *s_at(k + 1);
-                    *s_at(k + 1) = -sn * *e_at(k) + cs * *s_at(k + 1);
+                    *s_at(k + 1) = cs * *s_at(k + 1) - sn * *e_at(k);
                     g = sn * *e_at(k + 1);
                     *e_at(k + 1) *= cs;
                     if want_u && k < n {

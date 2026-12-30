@@ -175,7 +175,7 @@ export! {
     R_pow(x: f64, y: f64) => r_pow;
     cospi(x: f64) => cospi_;
     sinpi(x: f64) => sinpi_;
-    tanpi(x: f64) => tanpi_;
+    tanpi(x: f64) => system_tanpi;
     Rtanpi(x: f64) => tanpi_;
     Rlog1p(x: f64) => ln_1p;
 }

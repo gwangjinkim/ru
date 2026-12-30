@@ -14,6 +14,14 @@
 //! GNU R's Fortran goes through GCC, which also fuses a product with a sum in a later statement if
 //! nothing else uses the product. `#[contract(fortran)]` does that for `let t = a * b;`.
 //!
+//! Clang splits a loop that only adds up products, `s += a * b`, where it turns it into vector
+//! code: it rounds every product of the whole blocks of eight terms, and fuses the products of the
+//! terms that are left. Blocks of four, `fours(..)`, and sixteen, `sixteens(..)`, are rare, and
+//! `blocks_from(18, ..)` is for a loop that only runs as vector code from 18 terms on. Which loops
+//! these are depends on what else they do, so each is marked:
+//! `for i in blocks(0..n)` and `blocks(0..n).map(|..| a * b).sum()`. `blocks` changes nothing
+//! outside of `#[contract]`.
+//!
 //! `RUSTFLAGS="--cfg fused_products -C target-feature=+fma"` gives the same on x86-64, to compare
 //! with a GNU R that Clang built with `-mfma`.
 
@@ -21,8 +29,9 @@ use {
     proc_macro::TokenStream,
     quote::{ToTokens, format_ident, quote},
     syn::{
-        BinOp, Block, Expr, ExprBinary, ExprClosure, ExprLit, ExprMethodCall, Ident, ImplItemFn,
-        Item, Lit, Macro, Pat, PatIdent, Stmt, UnOp, parse_macro_input, parse_quote,
+        BinOp, Block, Expr, ExprBinary, ExprCall, ExprClosure, ExprForLoop, ExprLit,
+        ExprMethodCall, Ident, ImplItemFn, Item, Lit, Macro, Pat, PatIdent, Stmt, UnOp,
+        parse_macro_input, parse_quote,
         visit_mut::{self, VisitMut},
     },
 };
@@ -77,6 +86,12 @@ impl VisitMut for Fuse {
     }
 
     fn visit_expr_mut(&mut self, expression: &mut Expr) {
+        if let Expr::ForLoop(repeat) = expression
+            && in_blocks(&repeat.expr)
+        {
+            *expression = self.split(repeat.clone());
+            return;
+        }
         // The operands decide by their own form before they are rewritten.
         let replacement = match expression {
             Expr::Binary(binary) => fuse(binary),
@@ -102,6 +117,72 @@ impl VisitMut for Fuse {
         } else {
             visit_mut::visit_expr_mut(self, expression);
         }
+    }
+}
+
+impl Fuse {
+    /// A loop over `blocks(..)` with one body for the terms in whole blocks and one for the rest.
+    fn split(&mut self, mut repeat: ExprForLoop) -> Expr {
+        let mut whole = repeat.body.clone();
+        round_products(&mut whole);
+        self.visit_block_mut(&mut whole);
+        self.visit_block_mut(&mut repeat.body);
+        let (size, least) = block_size(&repeat.expr);
+        let (pattern, terms, rest) = (&repeat.pat, &repeat.expr, &repeat.body);
+        parse_quote!({
+            let (terms, whole_blocks) = ::numeric::contraction::whole_blocks(#terms, #size, #least);
+            for (position, #pattern) in terms.enumerate() {
+                if position < whole_blocks #whole else #rest
+            }
+        })
+    }
+}
+
+/// Rounds the products that the statements of a block, and of the plain loops in it, add up.
+fn round_products(block: &mut Block) {
+    for statement in &mut block.stmts {
+        match statement {
+            Stmt::Expr(Expr::Binary(sum), _)
+                if matches!(sum.op, BinOp::AddAssign(_) | BinOp::SubAssign(_)) =>
+            {
+                if let Some((a, b, false)) = product(&sum.right) {
+                    sum.right = parse_quote!(::numeric::contraction::rounded(#a * #b));
+                }
+            }
+            Stmt::Expr(Expr::ForLoop(inner), _) if !in_blocks(&inner.expr) => {
+                round_products(&mut inner.body);
+            }
+            _ => {}
+        }
+    }
+}
+
+/// The marker, `blocks`, `blocks_from`, `fours` or `sixteens`, that the terms come from.
+fn marker(terms: &Expr) -> Option<(String, &ExprCall)> {
+    let Expr::Call(call) = terms else {
+        return None;
+    };
+    let Expr::Path(path) = &*call.func else {
+        return None;
+    };
+    let name = path.path.segments.last()?.ident.to_string();
+    ["blocks", "blocks_from", "fours", "sixteens"]
+        .contains(&name.as_str())
+        .then_some((name, call))
+}
+
+fn in_blocks(terms: &Expr) -> bool {
+    marker(terms).is_some()
+}
+
+/// The size of the blocks that the marker names, and the smallest number of terms that is added
+/// up in blocks.
+fn block_size(terms: &Expr) -> (usize, Expr) {
+    match marker(terms) {
+        Some((name, call)) if name == "blocks_from" => (8, call.args[0].clone()),
+        Some((name, _)) if name == "fours" => (4, parse_quote!(4)),
+        Some((name, _)) if name == "sixteens" => (16, parse_quote!(16)),
+        _ => (8, parse_quote!(8)),
     }
 }
 
@@ -252,6 +333,12 @@ fn fold(sum: &ExprMethodCall) -> Option<Expr> {
         return None;
     };
     let (values, inputs, moves) = (&map.receiver, &closure.inputs, &closure.capture);
+    if in_blocks(values) {
+        let (size, least) = block_size(values);
+        return Some(parse_quote!(
+            ::numeric::contraction::add_in_blocks(#values, #size, #least, #moves |#inputs| (#a, #b))
+        ));
+    }
     Some(parse_quote!(
         #values.map(#moves |#inputs| (#a, #b))
             .fold(::numeric::contraction::Contract::ZERO, |sum, (a, b)| {

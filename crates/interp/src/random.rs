@@ -2300,8 +2300,8 @@ fn ahrens_dieter(uniform: &mut impl Uniform) -> f64 {
 #[contraction::contract]
 #[allow(clippy::excessive_precision)]
 fn kinderman_ramage(uniform: &mut impl Uniform, buggy: bool) -> f64 {
-    const A: f64 = 2.216035867166471;
-    let g = |x: f64| 0.398942280401433 * (-x * x / 2.0).exp() - 0.180025191068563 * (A - x);
+    const EDGE: f64 = 2.216035867166471;
+    let g = |x: f64| 0.398942280401433 * (-x * x / 2.0).exp() - 0.180025191068563 * (EDGE - x);
     let signed = |u2: f64, u3: f64, value: f64| if u2 < u3 { value } else { -value };
     let u1 = uniform.next();
     if u1 < 0.884070402298758 {
@@ -2311,14 +2311,14 @@ fn kinderman_ramage(uniform: &mut impl Uniform, buggy: bool) -> f64 {
         } else {
             1.131131635444180
         };
-        return A * (slope * u1 + u2 - 1.0);
+        return EDGE * (slope * u1 + u2 - 1.0);
     }
     if u1 >= 0.973310954173898 {
         loop {
             let u2 = uniform.next();
             let u3 = uniform.next();
-            let tail = A * A - 2.0 * u3.ln();
-            if u2 * u2 < (A * A) / tail {
+            let tail = EDGE * EDGE - 2.0 * u3.ln();
+            if u2 * u2 < (EDGE * EDGE) / tail {
                 return if u1 < 0.986655477086949 {
                     tail.sqrt()
                 } else {
@@ -2331,7 +2331,7 @@ fn kinderman_ramage(uniform: &mut impl Uniform, buggy: bool) -> f64 {
         loop {
             let u2 = uniform.next();
             let u3 = uniform.next();
-            let value = A - 0.630834801921960 * u2.min(u3);
+            let value = EDGE - 0.630834801921960 * u2.min(u3);
             if u2.max(u3) <= 0.755591531667601 || 0.034240503750111 * (u2 - u3).abs() <= g(value) {
                 return signed(u2, u3, value);
             }
@@ -2342,7 +2342,7 @@ fn kinderman_ramage(uniform: &mut impl Uniform, buggy: bool) -> f64 {
             let u2 = uniform.next();
             let u3 = uniform.next();
             let value = 0.479727404222441 + 1.105473661022070 * u2.min(u3);
-            if u2.max(u3) <= 0.872834976671790 || 0.049264496342790 * (u2 - u3).abs() <= g(value) {
+            if u2.max(u3) <= 0.872834976671790 || 0.049264496373128 * (u2 - u3).abs() <= g(value) {
                 return signed(u2, u3, value);
             }
         }

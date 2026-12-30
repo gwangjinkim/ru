@@ -142,7 +142,10 @@ mod noncentral;
 pub use noncentral::{dnbeta, dnchisq, pnbeta, pnchisq, pnt, qnbeta, qnchisq};
 use {
     crate::{
-        c_format::format_g, long_double::LongDouble, r_at_least, r_at_least_release, vector_math,
+        c_format::format_g,
+        contraction::{blocks, sixteens},
+        long_double::LongDouble,
+        r_at_least, r_at_least_release, vector_math,
     },
     rustc_hash::FxHashMap,
     std::{cell::RefCell, ffi::c_int, rc::Rc},
@@ -815,7 +818,22 @@ pub fn pow1p(x: f64, y: f64) -> f64 {
     }
 }
 
+// macOS has these functions under names of its own, and GNU R takes them there.
+#[cfg(target_vendor = "apple")]
+unsafe extern "C" {
+    safe fn __cospi(x: f64) -> f64;
+    safe fn __sinpi(x: f64) -> f64;
+    safe fn __tanpi(x: f64) -> f64;
+}
+
 /// `cos(pi * x)`, exact at multiples of one half.
+#[cfg(target_vendor = "apple")]
+pub fn cospi_(x: f64) -> f64 {
+    __cospi(x)
+}
+
+/// `cos(pi * x)`, exact at multiples of one half.
+#[cfg(not(target_vendor = "apple"))]
 pub fn cospi_(x: f64) -> f64 {
     if x.is_nan() {
         return x;
@@ -837,6 +855,13 @@ pub fn cospi_(x: f64) -> f64 {
 }
 
 /// `sin(pi * x)`, exact at multiples of one half.
+#[cfg(target_vendor = "apple")]
+pub fn sinpi_(x: f64) -> f64 {
+    __sinpi(x)
+}
+
+/// `sin(pi * x)`, exact at multiples of one half.
+#[cfg(not(target_vendor = "apple"))]
 #[contraction::contract]
 pub fn sinpi_(x: f64) -> f64 {
     if x.is_nan() {
@@ -863,7 +888,18 @@ pub fn sinpi_(x: f64) -> f64 {
     (M_PI * x).sin()
 }
 
-/// `tan(pi * x)`, exact at multiples of one quarter.
+/// `tan(pi * x)` as GNU R's own C code calls it (`tanpi`).
+pub fn system_tanpi(x: f64) -> f64 {
+    #[cfg(target_vendor = "apple")]
+    {
+        __tanpi(x)
+    }
+    #[cfg(not(target_vendor = "apple"))]
+    tanpi_(x)
+}
+
+/// `tan(pi * x)`, exact at multiples of one quarter: R's function `tanpi` (`Rtanpi` in C), which
+/// is GNU R's own on every system.
 #[contraction::contract]
 pub fn tanpi_(x: f64) -> f64 {
     if x.is_nan() {
@@ -4509,7 +4545,7 @@ pub fn qcauchy(p: f64, location: f64, scale: f64, lower: bool, log: bool) -> f64
     if p == 0.0 {
         return location + if lower { scale } else { -scale } * f64::NEG_INFINITY;
     }
-    location + if lower { -scale } else { scale } / tanpi_(p)
+    location + if lower { -scale } else { scale } / system_tanpi(p)
 }
 
 #[contraction::contract]
@@ -5769,7 +5805,7 @@ fn basym(a: f64, b: f64, lambda: f64, eps: f64, log: bool) -> f64 {
             b0[0] = r * a0[0];
             for m in 2..=i {
                 let mut bsum = 0.0;
-                for j in 1..m {
+                for j in blocks(1..m) {
                     let mmj = m - j;
                     bsum += (j as f64 * r - mmj as f64) * a0[j - 1] * b0[mmj - 1];
                 }
@@ -5777,7 +5813,7 @@ fn basym(a: f64, b: f64, lambda: f64, eps: f64, log: bool) -> f64 {
             }
             c[i - 1] = b0[i - 1] / (i as f64 + 1.0);
             let mut dsum = 0.0;
-            for j in 1..i {
+            for j in blocks(1..i) {
                 dsum += d[i - j - 1] * c[j - 1];
             }
             d[i - 1] = -(dsum + c[i - 1]);
@@ -7736,7 +7772,7 @@ pub fn qt(p: f64, ndf: f64, lower: bool, log: bool) -> f64 {
         if big_p == 1.0 {
             q = 0.0;
         } else if big_p > 0.0 {
-            q = 1.0 / tanpi_(big_p / 2.0);
+            q = 1.0 / system_tanpi(big_p / 2.0);
         } else if log {
             q = if is_neg_lower {
                 M_1_PI * (-p).exp()
@@ -7811,9 +7847,20 @@ pub fn qt(p: f64, ndf: f64, lower: bool, log: bool) -> f64 {
                 if !finite(x) || x.abs() <= 1e-14 * q.abs() {
                     break;
                 }
-                // q (q^2 + ndf)^-1 written as (q + ndf / q)^-1, because q^2 overflows when the
-                // tail probability is far below DBL_MIN's square root.
-                q += x * (1.0 + x * (ndf + 1.0) / (2.0 * (q + ndf / q)));
+                // The second form is for a `q` whose square overflows.
+                let curvature = if q.abs() < ((DBL_MAX / 2.0).sqrt() - ndf).abs() {
+                    q * (ndf + 1.0) / (2.0 * (q * q + ndf))
+                } else {
+                    (ndf + 1.0) / (2.0 * (q + ndf / q))
+                };
+                let step = x * (1.0 + x * curvature);
+                if finite(step) && finite(q + step) {
+                    q += step;
+                } else if finite(q + x) {
+                    q += x;
+                } else {
+                    break;
+                }
             }
         }
     }
@@ -8621,7 +8668,7 @@ fn cwilcox(k: usize, m: usize, n: usize) -> f64 {
                 1.0
             } else {
                 let mut sum = 0.0;
-                for i in 0..index {
+                for i in sixteens(0..index) {
                     sum += state.w[i] * state.sigma[index - i] as f64;
                 }
                 sum / index as f64

@@ -127,13 +127,16 @@ pub fn add_differences(total: LongDouble, values: &[f64], offset: LongDouble) ->
 }
 
 /// `total` plus every `(x[i] - x_offset) * (y[i] - y_offset)` in order, rounding after each
-/// operation, as GNU R's covariance loop does. The slices must have the same length.
+/// operation, as GNU R's covariance loop does. The slices must have the same length. Where
+/// compilers fuse products with sums, `in_blocks` rounds the products of the whole blocks of
+/// eight rows before they are added, see `contraction::blocks`.
 pub fn add_products(
     total: LongDouble,
     x: &[f64],
     y: &[f64],
     x_offset: LongDouble,
     y_offset: LongDouble,
+    in_blocks: bool,
 ) -> LongDouble {
     assert_eq!(x.len(), y.len(), "covariance columns differ in length");
     #[cfg(x87)]
@@ -142,13 +145,7 @@ pub fn add_products(
     {
         return from_x87(x87::add_products(start, x, y, x_offset, y_offset));
     }
-    // Clang rounds the products of a whole block on their own, because it computes them
-    // side by side, and fuses the rest.
-    let whole = if UNFUSED_BLOCK == 1 {
-        0
-    } else {
-        x.len() - x.len() % UNFUSED_BLOCK
-    };
+    let whole = if in_blocks { x.len() & !7 } else { 0 };
     let factors = |(&x, &y): (&f64, &f64)| {
         (
             LongDouble::from(x) - x_offset,
@@ -167,10 +164,6 @@ pub fn add_products(
         .fold(total, |total, (x, y)| total.plus_product(x, y))
 }
 
-/// How many products of a covariance Clang computes side by side: four registers of two on ARM.
-/// It fuses each one on x86-64.
-const UNFUSED_BLOCK: usize = if cfg!(target_arch = "aarch64") { 8 } else { 1 };
-
 /// Four covariance sums at once, sharing `x`: entry `j` is the sum of every
 /// `(x[i] - x_offset) * (y[j][i] - y_offsets[j])` in order, divided by `divisor` and rounded to
 /// double, with every operation before the final rounding in long double, as GNU R's
@@ -183,6 +176,7 @@ pub fn covariances_by_four(
     y: [&[f64]; 4],
     y_offsets: [f64; 4],
     divisor: i64,
+    #[cfg_attr(x87, expect(unused_variables))] in_blocks: bool,
 ) -> [f64; 4] {
     assert!(
         y.iter().all(|column| column.len() == x.len()),
@@ -198,13 +192,21 @@ pub fn covariances_by_four(
             y[j],
             LongDouble::from(x_offset),
             LongDouble::from(y_offsets[j]),
+            in_blocks,
         );
         (total / divisor as usize).to_f64()
     })
 }
 
 /// One covariance sum as `covariances_by_four` computes each of its four.
-pub fn covariance(x: &[f64], x_offset: f64, y: &[f64], y_offset: f64, divisor: i64) -> f64 {
+pub fn covariance(
+    x: &[f64],
+    x_offset: f64,
+    y: &[f64],
+    y_offset: f64,
+    divisor: i64,
+    #[cfg_attr(x87, expect(unused_variables))] in_blocks: bool,
+) -> f64 {
     assert_eq!(x.len(), y.len(), "covariance columns differ in length");
     #[cfg(x87)]
     return x87::covariance(x, x_offset, y, y_offset, divisor);
@@ -216,6 +218,7 @@ pub fn covariance(x: &[f64], x_offset: f64, y: &[f64], y_offset: f64, divisor: i
             y,
             LongDouble::from(x_offset),
             LongDouble::from(y_offset),
+            in_blocks,
         );
         (total / divisor as usize).to_f64()
     }
@@ -378,8 +381,11 @@ pub fn real_modulo(a: f64, b: f64) -> f64 {
     if let Some((remainder, _)) = whole_division(a, b) {
         return remainder as f64;
     }
-    if IS_DOUBLE && cfg!(target_arch = "aarch64") && (a.is_nan() || b.is_nan()) {
-        return hardware_nan(a, b);
+    if IS_DOUBLE && cfg!(target_arch = "aarch64") && (b.is_nan() || !a.is_finite()) {
+        // The fused step negates its first factor, and with it a NaN.
+        let step = |dividend: f64, of: f64| (-(dividend / b).floor()).mul_add(b, of);
+        let rough = step(a, a);
+        return step(rough, rough);
     }
     if IS_DOUBLE && (!a.is_finite() || b.is_nan()) {
         let rough = a - (a / b).floor() * b;
@@ -1660,12 +1666,12 @@ mod tests {
             let model = values.iter().zip(&reversed).fold(third, |total, (&x, &y)| {
                 total.plus_product(LongDouble::from(x) - third, LongDouble::from(y) - seven)
             });
-            let fast = add_products(third, values, &reversed, third, seven);
+            let fast = add_products(third, values, &reversed, third, seven, false);
             assert_eq!(format!("{fast:?}"), format!("{model:?}"), "{values:?}");
             let shifted: Vec<f64> = values.iter().map(|value| value * 0.3 - 1.0).collect();
             let columns = [values, &reversed, &shifted, values];
             let offsets = [0.7, -2.5, 1e-3, 0.0];
-            let fast = covariances_by_four(values, 1.0 / 3.0, columns, offsets, 7);
+            let fast = covariances_by_four(values, 1.0 / 3.0, columns, offsets, 7, false);
             for (j, column) in columns.iter().enumerate() {
                 let model = values
                     .iter()
@@ -1678,7 +1684,7 @@ mod tests {
                     });
                 let model = (model / 7).to_f64();
                 assert_eq!(fast[j].to_bits(), model.to_bits(), "{values:?}");
-                let single = covariance(values, 1.0 / 3.0, column, offsets[j], 7);
+                let single = covariance(values, 1.0 / 3.0, column, offsets[j], 7, false);
                 assert_eq!(single.to_bits(), model.to_bits(), "{values:?}");
             }
         }
