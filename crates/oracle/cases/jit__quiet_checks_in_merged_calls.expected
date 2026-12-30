@@ -1,0 +1,38 @@
+[stdout]
+|  [1] "integer FALSE TRUE TRUE FALSE FALSE FALSE"      
+|  [2] "double FALSE FALSE TRUE FALSE FALSE FALSE"      
+|  [3] "character FALSE FALSE TRUE FALSE FALSE FALSE"   
+|  [4] "NULL FALSE FALSE FALSE FALSE FALSE FALSE"       
+|  [5] "symbol FALSE FALSE FALSE FALSE FALSE FALSE"     
+|  [6] "language FALSE FALSE FALSE FALSE FALSE FALSE"   
+|  [7] "double TRUE FALSE FALSE FALSE FALSE FALSE"      
+|  [8] "S4 FALSE FALSE FALSE TRUE FALSE FALSE"          
+|  [9] "environment FALSE FALSE FALSE FALSE FALSE FALSE"
+| [10] "builtin FALSE FALSE FALSE FALSE FALSE FALSE"    
+| [11] "closure FALSE FALSE FALSE FALSE FALSE FALSE"    
+| [12] "integer FALSE FALSE TRUE FALSE FALSE FALSE"     
+| [13] "integer FALSE FALSE FALSE FALSE FALSE FALSE"    
+| [14] "list FALSE FALSE FALSE FALSE FALSE TRUE"        
+| [15] "list FALSE FALSE TRUE FALSE FALSE FALSE"        
+| [16] "expression FALSE FALSE TRUE FALSE FALSE FALSE"  
+| [17] "double FALSE FALSE FALSE FALSE TRUE FALSE"      
+| [1] TRUE TRUE
+| [1] "Error in inherits(x, w) : \n  'what' must be a character vector or an object with a nameOfClass() method\n"
+| attr(,"class")
+| [1] "try-error"
+| attr(,"condition")
+| <simpleError in inherits(x, w): 'what' must be a character vector or an object with a nameOfClass() method>
+| <simpleError in inherits(x, w): 'what' must be a character vector or an object with a nameOfClass() method>
+| <simpleError in is.vector(x, m): invalid 'mode' argument>
+| [1] "caught"
+| [1] "numeric"
+| [1] TRUE TRUE
+| [1] 15000
+| [1] 20000
+| [1] 4
+[messages]
+[warnings]
+[errors]
+[value]
+double
+| 4

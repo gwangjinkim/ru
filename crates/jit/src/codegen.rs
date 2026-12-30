@@ -1855,8 +1855,19 @@ impl<'p> Translator<'p> {
             Effect::PureUnlessObserved => {
                 let quiet = self.builder.ins().iconst(I32, i64::from(stepping::QUIET));
                 let mut any = None;
-                for &register in objects {
+                for (position, &register) in objects.iter().enumerate() {
                     let value = self.load_register(register);
+                    // `inherits` runs R code for an S4 subject and for a class given as an object.
+                    if op == Op::Internal {
+                        let mask = if position == 0 { S4_FLAG } else { OBJECT_FLAG };
+                        let bits = self.builder.ins().load(I32, flags(), value, FLAGS);
+                        let observed = self.builder.ins().band_imm_u(bits, mask);
+                        any = Some(match any {
+                            Some(any) => self.builder.ins().bor(any, observed),
+                            None => observed,
+                        });
+                        continue;
+                    }
                     let bits = self.builder.ins().uload8(I32, flags(), value, FLAGS);
                     let mut observed = self
                         .builder

@@ -1947,7 +1947,7 @@ impl Plan<'_> {
                 Action::Step {
                     effect: Effect::PureUnlessObserved,
                     ..
-                } if inst.op == Op::CallBuiltin => Work::default(),
+                } if matches!(inst.op, Op::CallBuiltin | Op::Internal) => Work::default(),
                 // A step that may run R code writes back every variable that may be dirty.
                 Action::Step {
                     effect: Effect::Opaque,
@@ -3674,12 +3674,23 @@ impl<'a> Builder<'a> {
             Op::SuperAssign => self.opaque_step(state, None, &[], Effect::Opaque),
             // An inlined internal may run R code, as `match` does through `mtfrm` on an object.
             Op::Internal => {
-                let objects = self.slice(operand(3)..operand(3) + operand(4));
+                let (objects, effect) = match quiet_internal(self.constant(operand(2))) {
+                    // The subject and the class asked for decide whether `inherits` runs R code.
+                    Some(QuietInternal::Inherits) => (
+                        self.slice(operand(3)..operand(3) + 2),
+                        Effect::PureUnlessObserved,
+                    ),
+                    Some(QuietInternal::Always) => (&[][..], Effect::PureUnlessObserved),
+                    None => (
+                        self.slice(operand(3)..operand(3) + operand(4)),
+                        Effect::Opaque,
+                    ),
+                };
                 self.opaque_step(
                     state,
                     Some((operand(0), self.feedback_at(inst.pc))),
                     objects,
-                    Effect::Opaque,
+                    effect,
                 )
             }
             Op::Replace => {
@@ -4947,7 +4958,11 @@ impl<'a> Builder<'a> {
         let insts = decode(self.arena, code).map_err(|Refusal(why)| why)?;
         let certain = certain_prefix(&insts, feedback);
         if insts.iter().any(|inst| {
-            inst.op == Op::Prologue || (needs_frame(inst.op) && has_run(feedback, certain, inst.pc))
+            inst.op == Op::Prologue
+                || (needs_frame(inst.op)
+                    && !(inst.op == Op::Internal
+                        && quiet_internal(constants.element(inst.operand(2))).is_some())
+                    && has_run(feedback, certain, inst.pc))
         }) {
             return Err("the callee runs an instruction only tier 0 has");
         }
@@ -5997,6 +6012,25 @@ fn certain_prefix(insts: &[Inst], feedback: &[i32]) -> usize {
         .iter()
         .find(|inst| ends_block(inst.op) && inst.op != Op::BranchUnlessBuiltin)
         .map_or(usize::MAX, |inst| inst.pc)
+}
+
+/// An internal that runs no R code, so a call that has no frame may run it.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum QuietInternal {
+    /// Whatever its arguments are.
+    Always,
+    /// `inherits`, which asks the methods package about an S4 object's classes and calls
+    /// `nameOfClass` on a class given as an object.
+    Inherits,
+}
+
+/// Which kind of quiet internal the builtin `function` is, if it is one.
+unsafe fn quiet_internal(function: Sexp) -> Option<QuietInternal> {
+    match unsafe { eval::builtin_def(function) }.ok()?.name {
+        "typeof" | "identical" | "is.vector" => Some(QuietInternal::Always),
+        "inherits" => Some(QuietInternal::Inherits),
+        _ => None,
+    }
 }
 
 /// Whether an instruction with `op` needs its frame whatever its operands are: the planner
