@@ -613,6 +613,115 @@ mod imp {
         }
     }
 
+    /// Points the calls a loaded library makes to `functions` at the given addresses, and returns
+    /// how many it found. dyld binds a call to the one library the linker found the function in,
+    /// so a function that is to serve the library in the place of that one has to be written into
+    /// the pointers the library calls through.
+    ///
+    /// # Safety
+    ///
+    /// `inside` is an address in a library that was opened as a file of its own, and each address
+    /// is that of a function with the interface of the one it replaces.
+    #[cfg(target_os = "macos")]
+    pub unsafe fn redirect_calls(
+        inside: *const c_void,
+        functions: &[(&CStr, *const c_void)],
+    ) -> usize {
+        const SEGMENT: u32 = 0x19;
+        const SYMBOLS: u32 = 0x2;
+        const DYNAMIC_SYMBOLS: u32 = 0xb;
+        /// An entry of the indirect symbol table that names no symbol.
+        const NO_SYMBOL: u32 = 0xc000_0000;
+        // SAFETY: dyld has mapped the image, whose load commands describe what is where, and it
+        // stays loaded. Only pointers the image calls through are written.
+        unsafe {
+            let mut info: libc::Dl_info = std::mem::zeroed();
+            if libc::dladdr(inside, &mut info) == 0 {
+                return 0;
+            }
+            let header = info.dli_fbase.cast::<u8>();
+            let word = |at: *const u8, offset: usize| at.add(offset).cast::<u32>().read_unaligned();
+            let long = |at: *const u8, offset: usize| at.add(offset).cast::<u64>().read_unaligned();
+            let name = |at: *const u8| {
+                let bytes = std::slice::from_raw_parts(at, 16);
+                bytes.split(|&byte| byte == 0).next().unwrap_or_default()
+            };
+            let mut commands = Vec::new();
+            let mut at = header.add(32).cast_const();
+            for _ in 0..word(header, 16) {
+                commands.push((word(at, 0), at));
+                at = at.add(word(at, 4) as usize);
+            }
+            let find = |kind: u32| {
+                let command = commands.iter().find(|&&(found, _)| found == kind);
+                command.map(|&(_, at)| at)
+            };
+            let segments = || {
+                let segments = commands.iter().filter(|&&(kind, _)| kind == SEGMENT);
+                segments.map(|&(_, at)| at)
+            };
+            let (Some(symbols), Some(dynamic)) = (find(SYMBOLS), find(DYNAMIC_SYMBOLS)) else {
+                return 0;
+            };
+            let place = |wanted: &[u8]| segments().find(|&at| name(at.add(8)) == wanted);
+            let (Some(text), Some(link_edit)) = (place(b"__TEXT"), place(b"__LINKEDIT")) else {
+                return 0;
+            };
+            let slide = (header as u64).wrapping_sub(long(text, 24));
+            // Where the file's offsets into the last segment are in memory.
+            let file = slide
+                .wrapping_add(long(link_edit, 24))
+                .wrapping_sub(long(link_edit, 40));
+            let mapped = |offset: u32| file.wrapping_add(u64::from(offset)) as *const u8;
+            let (entries, names) = (mapped(word(symbols, 8)), mapped(word(symbols, 16)));
+            let indirect = mapped(word(dynamic, 56));
+            let mut found = 0;
+            for segment in segments() {
+                let constant = name(segment.add(8)) == b"__DATA_CONST";
+                let start = slide.wrapping_add(long(segment, 24)) as *mut c_void;
+                let size = long(segment, 32) as usize;
+                let mut slots = Vec::new();
+                for section in 0..word(segment, 64) as usize {
+                    let section = segment.add(72 + 80 * section);
+                    // Pointers that dyld fills when it loads the image, or at the first call.
+                    if !matches!(word(section, 64) & 0xff, 6 | 7) {
+                        continue;
+                    }
+                    let first = slide.wrapping_add(long(section, 32)) as *mut *const c_void;
+                    for index in 0..long(section, 40) as usize / 8 {
+                        let symbol = word(indirect, 4 * (word(section, 68) as usize + index));
+                        if symbol & NO_SYMBOL != 0 {
+                            continue;
+                        }
+                        let text = names.add(word(entries, 16 * symbol as usize) as usize);
+                        let text = CStr::from_ptr(text.cast()).to_bytes();
+                        let Some(text) = text.strip_prefix(b"_") else {
+                            continue;
+                        };
+                        let function = functions.iter().find(|(name, _)| name.to_bytes() == text);
+                        if let Some(&(_, function)) = function {
+                            slots.push((first.add(index), function));
+                        }
+                    }
+                }
+                if slots.is_empty()
+                    || constant
+                        && libc::mprotect(start, size, libc::PROT_READ | libc::PROT_WRITE) != 0
+                {
+                    continue;
+                }
+                found += slots.len();
+                for (slot, function) in slots {
+                    slot.write(function);
+                }
+                if constant {
+                    libc::mprotect(start, size, libc::PROT_READ);
+                }
+            }
+            found
+        }
+    }
+
     /// The loader's message for the last failed `dlopen`.
     pub fn last_library_error() -> String {
         // SAFETY: dlerror returns null or a string the loader owns until the next call.

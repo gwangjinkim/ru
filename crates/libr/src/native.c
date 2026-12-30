@@ -54,6 +54,7 @@ typedef jmp_buf RyJumpBuffer;
 #else
 #define RY_EXPORT __attribute__((visibility("default")))
 #define RY_EXPORT_DATA __attribute__((visibility("default")))
+#define RY_EXPORT_APPLE __attribute__((visibility("default")))
 #define RY_SETJMP(buffer) setjmp(buffer)
 #define RY_LONGJMP(buffer) longjmp(buffer, 1)
 typedef jmp_buf RyJumpBuffer;
@@ -885,14 +886,15 @@ __declspec(dllexport) char *libintl_dngettext(const char *domain, const char *si
 {
     return (char *) (n == 1 ? singular : plural);
 }
+#endif
 
-/* R's own Rblas.dll and Rlapack.dll leave the reference error handler to R.dll and fail to load
- * without it. Linux and macOS use the system BLAS and LAPACK, which carry their own, and an export
- * from libR would interpose on it. When the interpreter calls a routine from Rust, jumping would
- * cross Rust frames, so the handler returns and the routine reports the negative `info` to its
- * caller, which raises the error instead. */
+/* The error handler of BLAS and LAPACK. GNU R's own libraries leave it to libR and fail to load
+ * without it, and a system's use this one before their own, which would only print a message.
+ * When the interpreter calls a routine from Rust, jumping would cross Rust frames, so the handler
+ * returns and the routine reports the negative `info` to its caller, which raises the error
+ * instead. */
 int ry_direct_fortran_active(void);
-__declspec(dllexport) void xerbla_(const char *routine, int *info, size_t routine_length)
+RY_EXPORT void xerbla_(const char *routine, int *info, size_t routine_length)
 {
     if (ry_direct_fortran_active())
         return;
@@ -902,7 +904,59 @@ __declspec(dllexport) void xerbla_(const char *routine, int *info, size_t routin
     name[length] = '\0';
     Rf_error("BLAS/LAPACK routine '%6s' gave error code %d", name, -*info);
 }
+
+#ifdef __APPLE__
+/* macOS has no gettext of its own. A GNU R built with Homebrew's or its own libintl hands the
+ * `libintl_` functions on to packages, whose libraries look them up in libR. Messages are not
+ * translated, as on Windows above. build.rs exports these on macOS only. */
+RY_EXPORT_APPLE char *libintl_gettext(const char *msgid)
+{
+    return (char *) msgid;
+}
+RY_EXPORT_APPLE char *libintl_dgettext(const char *domain, const char *msgid)
+{
+    (void) domain;
+    return (char *) msgid;
+}
+RY_EXPORT_APPLE char *libintl_dcgettext(const char *domain, const char *msgid, int category)
+{
+    (void) domain;
+    (void) category;
+    return (char *) msgid;
+}
+RY_EXPORT_APPLE char *libintl_ngettext(const char *singular, const char *plural, unsigned long n)
+{
+    return (char *) (n == 1 ? singular : plural);
+}
+RY_EXPORT_APPLE char *libintl_dngettext(const char *domain, const char *singular,
+                                        const char *plural, unsigned long n)
+{
+    (void) domain;
+    return (char *) (n == 1 ? singular : plural);
+}
+RY_EXPORT_APPLE char *libintl_dcngettext(const char *domain, const char *singular,
+                                         const char *plural, unsigned long n, int category)
+{
+    (void) domain;
+    (void) category;
+    return (char *) (n == 1 ? singular : plural);
+}
+RY_EXPORT_APPLE char *libintl_textdomain(const char *domain)
+{
+    return (char *) (domain ? domain : "messages");
+}
+RY_EXPORT_APPLE char *libintl_bindtextdomain(const char *domain, const char *directory)
+{
+    (void) domain;
+    return (char *) directory;
+}
+RY_EXPORT_APPLE char *libintl_bind_textdomain_codeset(const char *domain, const char *codeset)
+{
+    (void) domain;
+    return (char *) codeset;
+}
 #endif
+
 RY_EXPORT_DATA int R_num_math_threads = 1;
 RY_EXPORT_DATA int R_max_num_math_threads = 1;
 

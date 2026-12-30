@@ -326,7 +326,7 @@ fn fresh_copy(path: &str, generation: usize) -> ApiResult<(std::path::PathBuf, S
 /// path that cannot be read here (a bare name dyld searches for, or a library only in dyld's shared
 /// cache) is left to `dlopen`, which reports its own error.
 #[cfg(target_os = "macos")]
-fn rebound_copy(path: &str) -> ApiResult<Option<String>> {
+pub(crate) fn rebound_copy(path: &str) -> ApiResult<Option<String>> {
     use std::{hash::Hasher, os::unix::fs::MetadataExt, path::Path};
     let failed = |failure: String| {
         error(format!(

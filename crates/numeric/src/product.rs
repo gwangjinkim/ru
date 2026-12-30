@@ -7,8 +7,8 @@
 use {crate::threads, std::sync::Mutex};
 
 /// Rows and columns of the result computed at once: 12 sums fill the registers of AVX2.
-const ROWS: usize = 12;
-const COLS: usize = 4;
+pub(crate) const ROWS: usize = 12;
+pub(crate) const COLS: usize = 4;
 /// Terms per pass, so that a packed panel stays in the first-level cache.
 const TERMS: usize = 256;
 /// Rows of packed panels per pass, for the second-level cache.
@@ -120,8 +120,12 @@ fn columns(
     }
 }
 
-fn add_terms(panel: &[[f64; ROWS]], scales: &[[f64; COLS]], sums: &mut [[f64; ROWS]; COLS]) {
-    #[cfg(target_arch = "x86_64")]
+pub(crate) fn add_terms(
+    panel: &[[f64; ROWS]],
+    scales: &[[f64; COLS]],
+    sums: &mut [[f64; ROWS]; COLS],
+) {
+    #[cfg(all(target_arch = "x86_64", not(fused_products)))]
     if std::arch::is_x86_feature_detected!("avx2") {
         // SAFETY: the processor has AVX2.
         return unsafe { add_terms_avx2(panel, scales, sums) };
@@ -137,6 +141,7 @@ fn add_terms_avx2(panel: &[[f64; ROWS]], scales: &[[f64; COLS]], sums: &mut [[f6
     add_terms_plainly(panel, scales, sums);
 }
 
+#[contraction::contract]
 #[inline(always)]
 fn add_terms_plainly(
     panel: &[[f64; ROWS]],
@@ -145,8 +150,8 @@ fn add_terms_plainly(
 ) {
     let mut held = *sums;
     for (values, scales) in panel.iter().zip(scales) {
-        for (sums, scale) in held.iter_mut().zip(scales) {
-            for (sum, value) in sums.iter_mut().zip(values) {
+        for (sums, &scale) in held.iter_mut().zip(scales) {
+            for (sum, &value) in sums.iter_mut().zip(values) {
                 *sum += value * scale;
             }
         }

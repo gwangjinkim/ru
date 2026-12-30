@@ -111,6 +111,8 @@ pub mod altrep;
 pub mod applic;
 pub mod arith;
 pub mod attributes;
+#[cfg(not(windows))]
+pub mod blas;
 pub mod boundary;
 pub mod classes;
 pub mod connections;
@@ -259,6 +261,10 @@ unsafe fn start_runtime(slot: &'static mut Option<Runtime>) -> &'static mut Runt
     globals::publish(runtime);
     eval::install_interpreter(runtime);
     embed::start_frontend();
+    #[cfg(target_os = "macos")]
+    interp::linalg::set_rebind(|path| dynload::rebound_copy(path).ok().flatten());
+    #[cfg(not(windows))]
+    blas::report_errors();
     runtime
 }
 

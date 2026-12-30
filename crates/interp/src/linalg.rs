@@ -28,7 +28,7 @@ use {
         },
     },
     heap::object::{Rcomplex, Sexp, SexpType, gp},
-    numeric::product as blocked,
+    numeric::{linpack as level_1, product as blocked},
     std::{
         cell::Cell,
         ffi::{CStr, c_char, c_int, c_void},
@@ -374,6 +374,11 @@ fn settle_nans(product: Product, shape: &Shape, x: &[f64], y: &[f64], z: &mut [f
         let mut sum = 0.0;
         for term in 0..terms {
             let (left, right) = (x[x_start + term * x_step], y[y_start + term * y_step]);
+            if cfg!(target_arch = "aarch64") {
+                // The processor's own rule for a fused step is the one GNU R gets.
+                sum = left.mul_add(right, sum);
+                continue;
+            }
             let added = if left.is_nan() {
                 quiet(left)
             } else if right.is_nan() {
@@ -391,6 +396,7 @@ fn settle_nans(product: Product, shape: &Shape, x: &[f64], y: &[f64], z: &mut [f
 }
 
 /// The small products of [`real_product`], in the loops of reference BLAS.
+#[contraction::contract]
 fn plain_product(
     product: Product,
     symmetric: bool,
@@ -547,6 +553,7 @@ fn blocked_product(
 /// GNU R's `internal` loops: every entry is a long double total of the double (or C99 complex)
 /// products of its terms, in index order, rounded once to double. Each product is rounded to
 /// double first, as the SSE multiplication GNU R compiles to does.
+#[contraction::contract]
 #[allow(clippy::too_many_arguments)]
 fn long_double_product<T: Copy, S>(
     product: Product,
@@ -800,6 +807,7 @@ fn host_complex_product(
 /// Fortran's plain formula, which overflows to NaN where C99's product, the one GNU R's fallback
 /// loop uses, recovers an infinity. `zgemm`'s scaling by `alpha = 1` cannot change a bit,
 /// because the sums start at positive zero and so never hold a negative zero.
+#[contraction::contract]
 fn complex_product(
     product: Product,
     extended: bool,
@@ -886,6 +894,7 @@ fn complex_product(
 }
 
 /// The product gfortran compiles for `COMPLEX*16` under Fortran's rules, with no NaN recovery.
+#[contraction::contract]
 fn fortran_multiply(left: Rcomplex, right: Rcomplex) -> Rcomplex {
     Rcomplex {
         r: left.r * right.r - left.i * right.i,
@@ -1978,6 +1987,7 @@ unsafe fn la_library(_: &Call<'_>) -> R<Sexp> {
 
 /// `dqrdc2(x, ldx, n, p, tol, rank, qraux, pivot, work)`: the QR decomposition `qr()` computes
 /// by default.
+#[contraction::contract]
 pub unsafe fn dqrdc2(args: &[Sexp]) -> R<()> {
     let blas = blas()?;
     let ldx = integer_arg(args, 1)?;
@@ -3573,39 +3583,126 @@ fortran_library!(Lapack, LAPACK_SEARCH, {
 /// The level 1 routines LINPACK is written in, over whole slices.
 impl Blas {
     fn nrm2(&self, x: &[f64]) -> f64 {
+        if OWN_LEVEL_1 {
+            // SAFETY: the routine reads `x.len()` doubles from `x`.
+            return unsafe { level_1::dnrm2(x.len() as isize, x.as_ptr()) };
+        }
         // SAFETY: the routine reads `x.len()` doubles from `x`.
         unsafe { (self.dnrm2)(&(x.len() as i32), x.as_ptr(), &1) }
     }
 
     fn dot(&self, x: &[f64], y: &[f64]) -> f64 {
+        if OWN_LEVEL_1 {
+            // SAFETY: the routine reads as many doubles as both slices have.
+            return unsafe { level_1::ddot(x.len().min(y.len()) as isize, x.as_ptr(), y.as_ptr()) };
+        }
         let count = x.len().min(y.len()) as i32;
         // SAFETY: the routine reads `count` doubles from each slice.
         unsafe { (self.ddot)(&count, x.as_ptr(), &1, y.as_ptr(), &1) }
     }
 
     fn asum(&self, x: &[f64]) -> f64 {
+        if OWN_LEVEL_1 {
+            // SAFETY: the routine reads `x.len()` doubles from `x`.
+            return unsafe { level_1::dasum(x.len() as isize, x.as_ptr()) };
+        }
         // SAFETY: the routine reads `x.len()` doubles from `x`.
         unsafe { (self.dasum)(&(x.len() as i32), x.as_ptr(), &1) }
     }
 
     fn axpy(&self, alpha: f64, x: &[f64], y: &mut [f64]) {
+        if OWN_LEVEL_1 {
+            // SAFETY: the routine reaches as many doubles as both slices have.
+            return unsafe {
+                level_1::daxpy(
+                    x.len().min(y.len()) as isize,
+                    alpha,
+                    x.as_ptr(),
+                    y.as_mut_ptr(),
+                )
+            };
+        }
         let count = x.len().min(y.len()) as i32;
         // SAFETY: the routine reads `count` doubles from `x` and updates `count` in `y`.
         unsafe { (self.daxpy)(&count, &alpha, x.as_ptr(), &1, y.as_mut_ptr(), &1) }
     }
 
     fn scal(&self, alpha: f64, x: &mut [f64]) {
+        if OWN_LEVEL_1 {
+            // SAFETY: the routine scales `x.len()` doubles in place.
+            return unsafe { level_1::dscal(x.len() as isize, alpha, x.as_mut_ptr()) };
+        }
         // SAFETY: the routine scales `x.len()` doubles in place.
         unsafe { (self.dscal)(&(x.len() as i32), &alpha, x.as_mut_ptr(), &1) }
     }
 }
 
+/// Whether the LINPACK routines run on [`level_1`] instead of the machine's BLAS. On macOS that
+/// is Accelerate, whose sums round differently, while GNU R uses its own reference BLAS there.
+const OWN_LEVEL_1: bool = cfg!(any(target_os = "macos", fused_products));
+
 static BLAS: OnceLock<Result<Blas, String>> = OnceLock::new();
 static LAPACK: OnceLock<Result<Lapack, String>> = OnceLock::new();
 
+/// The machine's BLAS, with ry's own versions of the routines that take the time. They give the
+/// reference's bits, whatever the machine's BLAS gives.
+unsafe fn open_blas() -> Result<Blas, String> {
+    use numeric::fortran_blas;
+    // SAFETY: opening a library and reading its symbols has no preconditions, and the routines
+    // take the Fortran interface's arguments but for the lengths of the texts, which they ignore.
+    unsafe {
+        let machine = Blas::open()?;
+        Ok(Blas {
+            dgemm: std::mem::transmute(fortran_blas::dgemm as *const c_void),
+            dgemv: std::mem::transmute(fortran_blas::dgemv as *const c_void),
+            dsyrk: std::mem::transmute(fortran_blas::dsyrk as *const c_void),
+            dtrsm: std::mem::transmute(fortran_blas::dtrsm as *const c_void),
+            ..machine
+        })
+    }
+}
+
+/// Gives the LAPACK of the R installation ry's own versions of the BLAS routines that take the
+/// time. On Linux it finds them by itself among libR's exports. Accelerate's LAPACK, which
+/// serves where there is no other, is part of the system and stays as it is.
+#[cfg(target_os = "macos")]
+unsafe fn serve_lapack(lapack: &Lapack) {
+    use numeric::fortran_blas;
+    let inside = lapack.dgesv as *const c_void;
+    if !platform::library_path(inside).is_some_and(|path| path.contains(LAPACK_SEARCH.own)) {
+        return;
+    }
+    // SAFETY: the routines have the interface of those they stand in for, but for the lengths of
+    // the texts, which they ignore.
+    unsafe {
+        platform::redirect_calls(
+            inside,
+            &[
+                (c"dgemm_", fortran_blas::dgemm as *const c_void),
+                (c"dgemv_", fortran_blas::dgemv as *const c_void),
+                (c"dsymv_", fortran_blas::dsymv as *const c_void),
+                (c"dsyr2k_", fortran_blas::dsyr2k as *const c_void),
+                (c"dsyrk_", fortran_blas::dsyrk as *const c_void),
+                (c"dtrmm_", fortran_blas::dtrmm as *const c_void),
+                (c"dtrsm_", fortran_blas::dtrsm as *const c_void),
+            ],
+        );
+    }
+}
+
+/// Finds the copy of a library to load in its place, which refers to ry's libR where the
+/// original refers to GNU R's.
+pub type Rebind = fn(&str) -> Option<String>;
+static REBIND: OnceLock<Rebind> = OnceLock::new();
+
+/// Names the function that rebinds a library to ry's libR, once.
+pub fn set_rebind(rebind: Rebind) {
+    REBIND.get_or_init(|| rebind);
+}
+
 fn blas() -> R<DirectFortran<Blas>> {
     // SAFETY: opening a library and reading its symbols has no preconditions.
-    let library = BLAS.get_or_init(|| unsafe { Blas::open() });
+    let library = BLAS.get_or_init(|| unsafe { open_blas() });
     library
         .as_ref()
         .map(DirectFortran::new)
@@ -3619,8 +3716,11 @@ fn lapack() -> R<DirectFortran<Lapack>> {
         // loaded under its soname, also where its search path holds none (a LAPACK in a directory
         // of its own beside its BLAS). A BLAS that does not load leaves LAPACK to bring its own;
         // the operations that need BLAS report the failure.
-        BLAS.get_or_init(|| Blas::open());
-        Lapack::open()
+        BLAS.get_or_init(|| open_blas());
+        let lapack = Lapack::open()?;
+        #[cfg(target_os = "macos")]
+        serve_lapack(&lapack);
+        Ok(lapack)
     });
     library
         .as_ref()
@@ -3633,7 +3733,7 @@ fn lapack() -> R<DirectFortran<Lapack>> {
 /// why.
 pub fn blas_library_path() -> Option<String> {
     // SAFETY: as for `blas`.
-    let library = BLAS.get_or_init(|| unsafe { Blas::open() }).as_ref().ok()?;
+    let library = BLAS.get_or_init(|| unsafe { open_blas() }).as_ref().ok()?;
     platform::library_path(library.ddot as *const c_void)
 }
 
@@ -3698,17 +3798,16 @@ fn library_files(name: &str) -> Vec<String> {
 /// - the library by soname, which the loader looks up on its own search path, so
 ///   `LD_LIBRARY_PATH` stays the user's override and a distribution's R, which links `-lblas`,
 ///   gets the very library it links;
-/// - Accelerate on macOS;
+/// - on macOS the library GNU R builds from its own sources, then Accelerate;
 /// - each library the GNU R installation at `r_home` links, as its `etc/Makeconf` records it:
 ///   in that line's `-L` directories, which is where an R without a global library path finds
 ///   it (nixpkgs records `-L/nix/store/...-blas-3/lib -lblas`), then by soname;
 /// - the library GNU R builds from its own sources, `R_HOME/lib/libRblas.so` (`.dylib`).
 ///
-/// The installation's libraries come after the system's because the soname on the search path
-/// is what a distribution's R links (`-lblas`), and R's own
-/// `libRblas` and `libRlapack` are a last resort: they leave the routines' error handler
-/// `xerbla_` to GNU R's `libR`, which ry exports only on Windows. On Windows the only candidate is
-/// the installation's `Rblas.dll` or `Rlapack.dll` under `bin/x64`.
+/// Elsewhere than on macOS the installation's libraries come after the system's because the
+/// soname on the search path is what a distribution's R links (`-lblas`), and R's own are a last
+/// resort. On Windows the only candidate is the installation's `Rblas.dll` or `Rlapack.dll` under
+/// `bin/x64`.
 fn library_candidates(search: &LibrarySearch, r_home: &Path) -> Vec<String> {
     let home = platform::path_text(r_home);
     if cfg!(windows) {
@@ -3722,6 +3821,10 @@ fn library_candidates(search: &LibrarySearch, r_home: &Path) -> Vec<String> {
     };
     library_files(search.name).into_iter().for_each(&mut add);
     if cfg!(target_os = "macos") {
+        // What GNU R there uses, so that the results are the same.
+        for file in library_files(search.own) {
+            add(format!("{home}/lib/{file}"));
+        }
         search
             .macos
             .iter()
@@ -3825,7 +3928,12 @@ unsafe fn open_library<T>(
         if absolute && !path.exists() {
             continue;
         }
-        match platform::open_library(candidate, true) {
+        let rebound = if cfg!(target_os = "macos") && absolute {
+            REBIND.get().and_then(|rebind| rebind(candidate))
+        } else {
+            None
+        };
+        match platform::open_library(rebound.as_deref().unwrap_or(candidate), true) {
             Ok(handle) => match bind(handle) {
                 Ok(library) => return Ok(library),
                 Err(message) => failures.push(format!("{candidate}: {message}")),
