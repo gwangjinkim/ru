@@ -623,6 +623,9 @@ impl Writer<'_, '_> {
                 || !matches!(kind, SexpType::Char | SexpType::Promise)
                     && object.attrib() != self.known.nil;
             let mut levels = object.gp();
+            if kind == SexpType::Language {
+                levels &= !gp::BYTE_CODE_CALL;
+            }
             if kind == SexpType::Char {
                 levels &= !CHARSXP_SESSION_BITS;
                 // `NA_STRING` is not an ASCII string in GNU R, whatever its bytes.

@@ -3800,7 +3800,7 @@ pub extern "C" fn jit_power(base: f64, exponent: f64) -> f64 {
 }
 
 pub extern "C" fn jit_exp(value: f64) -> f64 {
-    value.exp()
+    arith::exp_in_running_code(value)
 }
 
 pub extern "C" fn jit_log(value: f64) -> f64 {

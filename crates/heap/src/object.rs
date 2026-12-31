@@ -269,6 +269,8 @@ pub mod gp {
     pub const TYPED_DEFINITION: u16 = 1 << 12;
     pub const CHECKED_PROMISE: u16 = 1 << 12;
     pub const ARGUMENT_REFERENCE: u16 = 1 << 13;
+    /// A call of a math function in code that GNU R would run as byte code.
+    pub const BYTE_CODE_CALL: u16 = 1 << 10;
     pub const BINDING_CODE: u16 = 1 << 0;
     pub const CLOSURE_DEBUG: u16 = 1 << 15;
     pub const CLOSURE_STEP: u16 = 1 << 14;

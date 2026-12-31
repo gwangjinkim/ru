@@ -22,7 +22,7 @@
 use {
     crate::{
         annotations::Entry,
-        arith::Op,
+        arith::{Math, Op, math_value},
         arrays,
         builtins::{Arg, BuiltinDef, BuiltinFn, Call, builtin},
         conditions, eval,
@@ -376,10 +376,10 @@ library_builtins! {
         let exponent = number(call, "exponent", exponent)?.as_double();
         defined(call, base.powf(exponent))
     });
-    "Num.sin" => num_fn!(call => real_function(call, f64::sin));
-    "Num.cos" => num_fn!(call => real_function(call, f64::cos));
-    "Num.tan" => num_fn!(call => real_function(call, f64::tan));
-    "Num.atan" => num_fn!(call => real_function(call, f64::atan));
+    "Num.sin" => num_fn!(call => real_function(call, |x| math_value(Math::Sin, x)));
+    "Num.cos" => num_fn!(call => real_function(call, |x| math_value(Math::Cos, x)));
+    "Num.tan" => num_fn!(call => real_function(call, |x| math_value(Math::Tan, x)));
+    "Num.atan" => num_fn!(call => real_function(call, |x| math_value(Math::Atan, x)));
     "Num.add_saturated" => num_fn!(
         call => numbers::overflowing(call, Op::Add, Overflow::Saturate);
         saturated(call, |left, right| left + right, |left, right| left + right)
@@ -427,7 +427,7 @@ library_builtins! {
     "Num.pow_int" => num_fn!(call => num_pow_int(call));
     "Num.sqrt" => num_sqrt::<false>;
     "Num.log" => num_log::<false>;
-    "Num.exp" => num_fn!(call => real_function(call, f64::exp));
+    "Num.exp" => num_fn!(call => real_function(call, |x| math_value(Math::Exp, x)));
     "Num.asin" => num_fn!(call => inverse_trigonometric(call, f64::asin));
     "Num.acos" => num_fn!(call => inverse_trigonometric(call, f64::acos));
     "Num.is_nan" => num_fn!(call => num_is_nan(call));

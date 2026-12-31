@@ -338,3 +338,5 @@ Column types for `data.frame`, S3 dispatch in the checker, traits, and stubs gen
 - The Hershey vector fonts (`vfont`, `family = "HersheySans"`) are missing: such text is drawn in the device's own font.
 - Text in a CID-keyed family (`Japan1`, `Korea1`, ...) has GNU R's width but is not written to the file.
 - Two of the 26 instruction budgets of `test_api_boundary` are exceeded in a release build on this fork (x86-64, valgrind): `bench_protect_with_index` 51 of 38 and `bench_duplicate_call` 2,156 of 2,150. The code of `R_Reprotect` has not changed since the fork; the budgets are unverified there.
+- `crates/interp/src/arith.rs` 184 to 186: a math function of one number near zero asks whether GNU R runs its call as byte code, which reads the call and the running frame.
+- `crates/interp/src/bytecode.rs` 426 to 428: the same question, and whether the innermost call runs its own body.

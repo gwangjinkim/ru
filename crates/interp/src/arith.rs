@@ -2701,6 +2701,32 @@ pub fn math_value(function: Math, x: f64) -> f64 {
     math_value_at(function, x, x.abs() < NEAR_ZERO && r_at_least(4, 6))
 }
 
+/// The functions with their own answers near zero ([`near_zero`]) or at a negative zero, sorted.
+/// GNU R's byte code calls the C library's function for a single number, without those answers.
+pub const BYTE_CODE_MATH: [&str; 13] = [
+    "acos", "asin", "asinh", "atan", "atanh", "cos", "exp", "expm1", "log1p", "sin", "sinh", "tan",
+    "tanh",
+];
+
+/// [`math_value`] of the single number that `call` gives the function. Only an argument near zero
+/// needs to know how GNU R runs the call.
+pub unsafe fn math_value_of_call(function: Math, x: f64, call: Sexp) -> f64 {
+    let near = x.abs() < NEAR_ZERO && r_at_least(4, 6);
+    math_value_at(
+        function,
+        x,
+        near && !crate::bytecode::math_call_is_byte_code(call),
+    )
+}
+
+/// `exp` of a single number in compiled code, as [`math_value_of_call`] computes it.
+pub fn exp_in_running_code(x: f64) -> f64 {
+    let near = x.abs() < NEAR_ZERO && r_at_least(4, 6);
+    // SAFETY: reads the frame and the closure that are running.
+    let library = !near || unsafe { crate::bytecode::runs_byte_code() };
+    math_value_at(Math::Exp, x, !library)
+}
+
 /// The C library's `atanh`, which GNU R calls and whose rounding `f64::atanh` does not give.
 pub fn atanh(x: f64) -> f64 {
     unsafe extern "C" {

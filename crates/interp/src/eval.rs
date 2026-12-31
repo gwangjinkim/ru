@@ -2641,12 +2641,7 @@ unsafe fn eval_call(call: Sexp, env: Sexp) -> R<Sexp> {
 /// runs, and its AST evaluator the closure around it.
 unsafe fn apply_failure(call: Sexp) -> Unwind {
     let message = "attempt to apply non-function";
-    let compiled = !crate::bytecode::runs_promise()
-        && interp()
-            .frames
-            .last()
-            .is_some_and(|frame| crate::bytecode::compiled_in_gnu_r(frame.function.raw()));
-    if compiled {
+    if crate::bytecode::runs_byte_code() {
         error_in(call, message)
     } else {
         error(message)

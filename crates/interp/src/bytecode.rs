@@ -1147,6 +1147,29 @@ pub unsafe fn compiled_in_gnu_r(function: Sexp) -> bool {
         || enclosure == crate::heap().known().global_env && jit_score(body) >= MIN_JIT_SCORE
 }
 
+/// Whether GNU R runs `call`, a call of a math function that is being computed, as byte code. The
+/// compiler marks the calls it meets. Code read from a package's file carries no marks, but it
+/// belongs to a package's function, which GNU R has compiled too.
+pub unsafe fn math_call_is_byte_code(call: Sexp) -> bool {
+    if call.kind() != SexpType::Language || call.car().kind() != SexpType::Symbol {
+        return false;
+    }
+    call.has_gp(gp::BYTE_CODE_CALL)
+        || arith::BYTE_CODE_MATH
+            .binary_search(&&*symbol_name(call.car()))
+            .is_ok()
+            && runs_byte_code()
+}
+
+/// Whether the innermost function call runs its own body, and GNU R would run that as byte code.
+pub unsafe fn runs_byte_code() -> bool {
+    !runs_promise()
+        && interp()
+            .frames
+            .last()
+            .is_some_and(|frame| compiled_in_gnu_r(frame.function.raw()))
+}
+
 /// Why a closure body runs on the AST evaluator rather than as compiled code. It is a property
 /// of the body, not a failure: the compiler takes every call, sending a construct it does not
 /// compile (such as a `break` outside a loop) to the AST evaluator from inside the code, so a
@@ -4704,6 +4727,11 @@ impl Compiler {
             return self.fallback(call, dst);
         }
         let name = symbol_name(head).into_owned();
+        if (self.binding.is_some() || self.deferred_binding != nil())
+            && arith::BYTE_CODE_MATH.binary_search(&name.as_str()).is_ok()
+        {
+            call.set_gp_bits(gp::BYTE_CODE_CALL, true);
+        }
         if let Some(primitive) = self.base_primitive(head, &name)? {
             let args = values::pairlist_items(call.cdr());
             // Ahead of the dispatch-or-eval path `$` would otherwise take, so a record field

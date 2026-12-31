@@ -298,7 +298,7 @@ pub unsafe fn unary(
         let result = if is_na_real(value) && function != Math::Abs {
             value
         } else {
-            arith::math_value(function, value)
+            arith::math_value_of_call(function, value, call)
         };
         if result.is_nan() && !value.is_nan() {
             arith::warn_of_nan(function, call)?;
