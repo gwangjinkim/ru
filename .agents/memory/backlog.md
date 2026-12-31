@@ -337,3 +337,4 @@ Column types for `data.frame`, S3 dispatch in the checker, traits, and stubs gen
 - Text on the svg and bitmap devices is measured in Helvetica. GNU R measures it with the fonts Cairo, or Quartz on a Mac, finds on the computer.
 - The Hershey vector fonts (`vfont`, `family = "HersheySans"`) are missing: such text is drawn in the device's own font.
 - Text in a CID-keyed family (`Japan1`, `Korea1`, ...) has GNU R's width but is not written to the file.
+- Two of the 26 instruction budgets of `test_api_boundary` are exceeded in a release build on this fork (x86-64, valgrind): `bench_protect_with_index` 51 of 38 and `bench_duplicate_call` 2,156 of 2,150. The code of `R_Reprotect` has not changed since the fork; the budgets are unverified there.
