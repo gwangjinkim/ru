@@ -1385,7 +1385,7 @@ pub fn complex_arithmetic(
     true
 }
 
-/// [`complex_multiply`] of each pair of elements, a block at a time.
+/// [`complex_multiply`] of each pair of elements, a block at a time where that is faster.
 fn products<L, R>(left: L, right: R, output: &mut [Rcomplex])
 where
     L: Reader<Rcomplex, Item = Rcomplex>,
@@ -1393,7 +1393,13 @@ where
 {
     let count = output.len();
     let fits = |length: Option<usize>| length.is_none_or(|length| length >= count);
-    if count < arith::COMPLEX_BLOCK || !fits(left.length()) || !fits(right.length()) {
+    // On ARM one product at a time is the faster way: 0.6 ns against 1.5 on an Apple M3 for finite
+    // numbers, 2.0 against 6.1 for infinite ones.
+    if cfg!(target_arch = "aarch64")
+        || count < arith::COMPLEX_BLOCK
+        || !fits(left.length())
+        || !fits(right.length())
+    {
         map2(left, right, output, complex_multiply);
         return;
     }
