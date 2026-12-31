@@ -16,7 +16,11 @@ use {
         BooleanChunked, DataType, Float64Chunked, Int32Chunked, Int64Chunked, IntoSeries,
         NewChunkedArray, PlSmallStr, Series, StringChunked, TimeUnit, TimeZone,
     },
-    polars_arrow::{array::PrimitiveArray, bitmap::Bitmap, datatypes::ArrowDataType},
+    polars_arrow::{
+        array::{PrimitiveArray, Utf8ViewArray, View},
+        bitmap::{Bitmap, MutableBitmap},
+        datatypes::ArrowDataType,
+    },
     polars_buffer::{Buffer, SharedStorage},
     std::sync::Arc,
 };
@@ -141,6 +145,88 @@ pub fn to_series(name: PlSmallStr, vector: RVector) -> Result<Series> {
             factor::from_codes(name, Arc::new(table), codes, valid)
         }
     })
+}
+
+/// Builds a text column, whose strings of up to 12 bytes lie in their views. It appends without
+/// the running totals that Polars' own builder keeps for every string.
+pub struct TextColumn {
+    views: Vec<View>,
+    /// The bytes of the longer strings: the full buffers, and the one being filled.
+    full: Vec<Buffer<u8>>,
+    long: Vec<u8>,
+    /// Which rows hold a string, once one does not.
+    valid: Option<MutableBitmap>,
+}
+
+impl TextColumn {
+    /// A column that will have `height` rows.
+    pub fn new(height: usize) -> TextColumn {
+        TextColumn {
+            views: Vec::with_capacity(height),
+            full: Vec::new(),
+            long: Vec::new(),
+            valid: None,
+        }
+    }
+
+    /// Appends a string, or `NA`.
+    pub fn push(&mut self, text: Option<&str>) {
+        let Some(text) = text else {
+            let rows = self.views.len();
+            self.valid
+                .get_or_insert_with(|| MutableBitmap::from_len_set(rows))
+                .push(false);
+            self.views.push(View::default());
+            return;
+        };
+        let bytes = text.as_bytes();
+        let view = if bytes.len() <= View::MAX_INLINE_SIZE as usize {
+            View::new_inline(bytes)
+        } else {
+            // A view reaches the first 4 GB of its buffer.
+            if self.long.len() + bytes.len() > u32::MAX as usize {
+                self.full.push(std::mem::take(&mut self.long).into());
+            }
+            let offset = self.long.len() as u32;
+            self.long.extend_from_slice(bytes);
+            View::new_from_bytes(bytes, self.full.len() as u32, offset)
+        };
+        self.push_view(view);
+    }
+
+    /// Appends the string whose `length` bytes, at most 12, are the lowest ones of `bytes`; the
+    /// other bytes are zero.
+    #[inline(always)]
+    pub fn push_short(&mut self, bytes: u128, length: u32) {
+        debug_assert!(length <= View::MAX_INLINE_SIZE);
+        self.push_view(View::from(bytes << 32 | u128::from(length)));
+    }
+
+    #[inline(always)]
+    fn push_view(&mut self, view: View) {
+        self.views.push(view);
+        if let Some(valid) = &mut self.valid {
+            valid.push(true);
+        }
+    }
+
+    pub fn finish(mut self, name: PlSmallStr) -> Series {
+        if !self.long.is_empty() {
+            self.full.push(self.long.into());
+        }
+        // SAFETY: each view holds its string or points at it in the buffer it names, and the
+        // strings are valid UTF-8.
+        let array = unsafe {
+            Utf8ViewArray::new_unchecked_unknown_md(
+                ArrowDataType::Utf8View,
+                self.views.into(),
+                self.full.into(),
+                self.valid.map(Into::into),
+                None,
+            )
+        };
+        StringChunked::with_chunk(name, array).into_series()
+    }
 }
 
 /// Builds an integer column over memory the caller owns, such as an R vector's data, without

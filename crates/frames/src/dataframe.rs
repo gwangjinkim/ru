@@ -297,6 +297,7 @@ unsafe fn wrap(object: Object) -> R<Sexp> {
         Object::Group { lazy: false, .. } => "GroupBy",
         Object::Group { lazy: true, .. } => "LazyGroupBy",
     };
+    frame::release_dead();
     let address = Box::into_raw(Box::new(object)).cast::<c_void>();
     let heap = interp::heap();
     let value = match heap.alloc_external_ptr(address, object_tag()?, nil()) {
@@ -317,6 +318,15 @@ unsafe extern "C" fn finalize(value: Sexp) {
     if !address.is_null() {
         value.set_external_address(std::ptr::null_mut());
         drop(Box::from_raw(address.cast::<Object>()));
+    }
+}
+
+/// Drops what a dead value of the API owns.
+pub unsafe fn release(value: Sexp) {
+    if is_frame(value) {
+        frame::finalize(value);
+    } else {
+        finalize(value);
     }
 }
 

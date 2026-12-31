@@ -14,6 +14,7 @@ path = "src/frames.rs"
 heap = { path = "../heap" }
 interp = { path = "../interp" }
 table = { path = "../table" }
+typed = { path = "../typed" }
 libmimalloc-sys = { version = "0.1.49", features = ["extended"] }
 rustc-hash.workspace = true
 serde_json.workspace = true

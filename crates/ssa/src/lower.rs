@@ -972,6 +972,10 @@ impl Lowering<'_, '_> {
                 let (left, right) = (self.value(left)?, self.value(right)?);
                 self.builder.ins().fcmp(float_cc(condition), left, right)
             }
+            Op::MulAdd(x, y, z) => {
+                let (x, y, z) = (self.value(x)?, self.value(y)?, self.value(z)?);
+                self.builder.ins().fma(x, y, z)
+            }
             Op::Select(condition, then, otherwise) => {
                 let (condition, then, otherwise) = (
                     self.value(condition)?,

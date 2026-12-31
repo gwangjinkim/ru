@@ -1,7 +1,7 @@
 # `unsafe` keywords per file outside heap, libr, jit, typed and ssa, which may only shrink.
 # Lower: python3 tools/unsafe.py baseline. A raise is a hand edit with a backlog line.
-54 crates/frames/src/dataframe.rs
-91 crates/frames/src/frame.rs
+55 crates/frames/src/dataframe.rs
+92 crates/frames/src/frame.rs
 1 crates/frames/src/frames.rs
 11 crates/frames/src/viewer.rs
 147 crates/graphics/src/engine.rs
@@ -121,7 +121,7 @@
 65 crates/stats/src/routines.rs
 2 crates/stats/src/spline.rs
 1 crates/stats/src/stats.rs
-4 crates/table/src/convert.rs
+5 crates/table/src/convert.rs
 4 crates/table/src/factor.rs
 6 crates/table/src/ffi.rs
 6 crates/table/src/group.rs

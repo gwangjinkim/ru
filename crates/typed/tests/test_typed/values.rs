@@ -1095,6 +1095,48 @@ fn coercion_follows_r() {
 }
 
 #[test]
+fn numbers_and_joined_strings_have_every_length() {
+    let before = live();
+    unsafe {
+        let mut numbers = vec![0, 7, 9, 10, 99, 100, 101, i64::MAX, i64::MIN];
+        let mut power = 1i64;
+        while let Some(next) = power.checked_mul(10) {
+            numbers.extend([next - 1, next, next + 1, 1 - next, -next, -next - 1]);
+            power = next;
+        }
+        for number in numbers {
+            let written = ry_format_i64(number);
+            assert_eq!(text_of(written), number.to_string());
+            ry_str_drop(written.lo, written.hi);
+        }
+        let text = "abcdefghijklmnopqrstuvwxyz";
+        for first in 0..=20 {
+            for second in 0..=20 {
+                for between in ["", ";", "é, "] {
+                    let parts = [str_of(&text[..first]), str_of(&text[..second]), str_of("")];
+                    let separator = str_of(between);
+                    let joined = ry_str_concat(parts.as_ptr(), 3, separator.lo, separator.hi);
+                    let expected = [&text[..first], &text[..second], ""].join(between);
+                    assert_eq!(text_of(joined), expected);
+                    assert_eq!(joined.len(), expected.len());
+                    for string in [parts[0], parts[1], joined] {
+                        ry_str_drop(string.lo, string.hi);
+                    }
+                }
+            }
+            for count in 0..=17 {
+                let part = str_of(&text[..first]);
+                let repeated = ry_str_repeat(part.lo, part.hi, count);
+                assert_eq!(text_of(repeated), text[..first].repeat(count as usize));
+                ry_str_drop(part.lo, part.hi);
+                ry_str_drop(repeated.lo, repeated.hi);
+            }
+        }
+    }
+    assert_eq!(live(), before);
+}
+
+#[test]
 fn string_functions_follow_r_and_the_standard_library() {
     let before = live();
     unsafe {

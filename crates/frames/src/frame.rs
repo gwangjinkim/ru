@@ -36,10 +36,9 @@ use {
     std::{borrow::Cow, cell::Cell, ffi::c_void},
     table::{
         ColumnType, Table,
-        convert::{self, RVector, is_na_real},
+        convert::{self, RVector, TextColumn, is_na_real},
         polars::prelude::{
-            Column, DataFrame, DataType, IntoColumn, IntoLazy, NewChunkedArray, ParquetWriter,
-            PlSmallStr, StringChunked, col,
+            Column, DataFrame, DataType, IntoColumn, IntoLazy, ParquetWriter, PlSmallStr, col,
         },
         query::{
             self, Aggregate, BinaryOp, Comparison, Expr, Join, Mult, On, Output, Query, Roll, Rows,
@@ -161,8 +160,27 @@ pub unsafe fn is_frame(object: Sexp) -> bool {
         && !object.external_address().is_null()
 }
 
+/// Drops the tables and queries of the values that died. Other finalizers wait until a native
+/// call returns, because they may run R code, and a loop over tables may make no such call. A
+/// value's own finalizer only drops what it owns, so it can run wherever a new value is made.
+pub unsafe fn release_dead() {
+    let heap = heap();
+    if !heap.finalizers_ready() {
+        return;
+    }
+    let dead = heap.take_ready_releases(|weak| crate::dataframe::is_table_value(weak.weak_key()));
+    for weak in dead {
+        crate::dataframe::release(weak.weak_key());
+        heap.clear_weak_ref(weak);
+    }
+}
+
 /// Wraps `table` in a new frame object, which owns it until the collector finalizes it.
 pub unsafe fn wrap(table: Table) -> R<Sexp> {
+    release_dead();
+    // A view of 16 bytes or a number of 8 for each cell. A large table gives its memory back
+    // itself, and is often one of many that share their columns.
+    let bytes = (!is_large(&table)).then(|| table.frame().height() * table.frame().width() * 16);
     let address = Box::into_raw(Box::new(table)).cast::<c_void>();
     let heap = heap();
     let object = match heap.alloc_external_ptr(address, frame_tag()?, nil()) {
@@ -175,8 +193,9 @@ pub unsafe fn wrap(table: Table) -> R<Sexp> {
     heap.root(object);
     heap.alloc_weak_ref(object, nil(), nil(), finalize as *const () as usize, false)?;
     set_attr(object, symbols().class, scalar_string("DataFrame")?)?;
-    if is_large(&*address.cast::<Table>()) {
-        release_worker_memory();
+    match bytes {
+        Some(bytes) => heap.note_external(bytes),
+        None => release_worker_memory(),
     }
     Ok(object)
 }
@@ -204,7 +223,7 @@ fn is_large(table: &Table) -> bool {
     frame.height().saturating_mul(frame.width()) >= RELEASE_CELLS
 }
 
-unsafe extern "C" fn finalize(object: Sexp) {
+pub unsafe extern "C" fn finalize(object: Sexp) {
     let address = object.external_address();
     if !address.is_null() {
         object.set_external_address(std::ptr::null_mut());
@@ -399,15 +418,29 @@ unsafe fn column_contents(value: Sexp) -> R<Option<RVector>> {
 
 /// `value` as a column of `height` rows, recycling a single value.
 pub(crate) unsafe fn to_column(name: &str, value: Sexp, height: usize, call: Sexp) -> R<Column> {
+    if let Some(strings) = typed::native_strings(value)
+        && strings.len() == height
+    {
+        let mut column = TextColumn::new(height);
+        for string in strings {
+            if string.is_inline() && string.len() <= 12 {
+                let bytes = u128::from(string.hi & 0xFFFF_FFFF) << 64 | u128::from(string.lo);
+                column.push_short(bytes, string.len() as u32);
+            } else {
+                column.push(Some(string.as_str()));
+            }
+        }
+        return Ok(column.finish(PlSmallStr::from(name)).into_column());
+    }
     let value = values::materialize(value)?;
     // Borrowing each element's text skips the owned copy `column_contents` would make, which
     // dominates building a frame from a long character vector.
     if value.kind() == SexpType::String && length(value) == height {
-        let strings = StringChunked::from_iter_options(
-            PlSmallStr::from(name),
-            (0..height).map(|index| values::string_at(value, index)),
-        );
-        return Ok(strings.into_column());
+        let mut column = TextColumn::new(height);
+        for index in 0..height {
+            column.push(values::string_at(value, index).as_deref());
+        }
+        return Ok(column.finish(PlSmallStr::from(name)).into_column());
     }
     let Some(contents) = column_contents(value)? else {
         return Err(error_in(

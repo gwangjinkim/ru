@@ -340,3 +340,6 @@ Column types for `data.frame`, S3 dispatch in the checker, traits, and stubs gen
 - Two of the 26 instruction budgets of `test_api_boundary` are exceeded in a release build on this fork (x86-64, valgrind): `bench_protect_with_index` 51 of 38 and `bench_duplicate_call` 2,156 of 2,150. The code of `R_Reprotect` has not changed since the fork; the budgets are unverified there.
 - `crates/interp/src/arith.rs` 184 to 186: a math function of one number near zero asks whether GNU R runs its call as byte code, which reads the call and the running frame.
 - `crates/interp/src/bytecode.rs` 426 to 428: the same question, and whether the innermost call runs its own body.
+- `crates/frames/src/dataframe.rs` 54 to 55: `release` drops what a dead table value owns, given as its `Sexp`.
+- `crates/frames/src/frame.rs` 91 to 92: `release_dead` takes the dead table values from the collector.
+- `crates/table/src/convert.rs` 4 to 5: a text column is made from views that were just written, without checking them again.

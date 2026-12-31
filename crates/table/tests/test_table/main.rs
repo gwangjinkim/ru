@@ -8,7 +8,7 @@ use {
     syntax::testing::{SplitMix64, for_each_seed},
     table::{
         ColumnType, Schema, Table,
-        convert::{NA_INTEGER, NA_REAL, RVector, is_na_real, to_r, to_series},
+        convert::{NA_INTEGER, NA_REAL, RVector, TextColumn, is_na_real, to_r, to_series},
         factor, ffi, io, ops,
         polars::prelude::{IntoColumn, PlSmallStr},
         query::{
@@ -4618,6 +4618,50 @@ fn setorder_sorts_na_first_and_keeps_ties_in_order() {
     assert_eq!(Read(get(&mut x, "a")), doubles(&[NA_REAL, 1.0, 1.0, 2.0]));
     assert_eq!(get(&mut x, "b"), strings(&["z", "y", "a", "x"]));
     assert!(x.key().is_empty());
+}
+
+/// Text columns of the lengths around those at which a string leaves its view and a column's
+/// ranks come from a sort or a hash map, read back and sorted.
+#[test]
+fn text_columns_keep_and_sort_their_strings() {
+    let mut rng = SplitMix64(7);
+    for height in [0, 1, 2, 60, 511, 512, 513, 1500] {
+        let texts: Vec<Option<String>> = (0..height)
+            .map(|_| {
+                let length = (rng.next_u64() % 20) as usize;
+                let last = (b'a' + (rng.next_u64() % 3) as u8) as char;
+                (rng.next_u64() % 9 != 0)
+                    .then(|| "é".repeat(length / 5) + &"k".repeat(length % 14) + &last.to_string())
+            })
+            .collect();
+        let mut column = TextColumn::new(height);
+        for text in &texts {
+            column.push(text.as_deref());
+        }
+        let series = column.finish(PlSmallStr::from("text"));
+        let Ok(RVector::Character(read)) = to_r(&series) else {
+            panic!("a text column is not a character vector");
+        };
+        assert_eq!(read, texts);
+        for descending in [false, true] {
+            let rows: Vec<i32> = (0..height as i32).collect();
+            let mut x = frame(vec![
+                ("text", RVector::Character(texts.clone())),
+                ("row", RVector::Integer(rows.clone())),
+            ]);
+            ops::set_order(&mut x, &[("text", descending)])
+                .unwrap_or_else(|error| panic!("{error}"));
+            let mut expected = rows;
+            expected.sort_by(|left, right| {
+                let (left, right) = (&texts[*left as usize], &texts[*right as usize]);
+                match (left, right) {
+                    (Some(left), Some(right)) if descending => right.cmp(left),
+                    _ => left.cmp(right),
+                }
+            });
+            assert_eq!(get(&mut x, "row"), RVector::Integer(expected));
+        }
+    }
 }
 
 #[test]

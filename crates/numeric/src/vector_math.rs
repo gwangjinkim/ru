@@ -41,6 +41,29 @@ pub fn available() -> bool {
     }
 }
 
+/// What compiled code needs to run the steps of `__exp_fma` itself, as [`exp`]'s lanes do.
+pub struct ExpSteps {
+    /// The magnitudes from the first up to the second take these steps, and any other argument
+    /// goes to the caller's scalar function.
+    pub range: (f64, f64),
+    pub inverse_ln2: f64,
+    pub shift: f64,
+    pub negative_ln2: [f64; 2],
+    /// The polynomial's coefficients, from the square's on.
+    pub coefficients: [f64; 4],
+    /// For each of 128 subintervals, the tail and the scale's bits.
+    pub table: &'static [u64; 256],
+}
+
+/// The steps of `exp` for compiled code, or `None` where they do not give glibc's result.
+pub fn exp_steps() -> Option<ExpSteps> {
+    #[cfg(all(target_arch = "x86_64", target_os = "linux", target_env = "gnu"))]
+    if available() {
+        return Some(avx2::exp_steps());
+    }
+    None
+}
+
 #[derive(Clone, Copy, Debug)]
 enum Function {
     Exp,
@@ -273,6 +296,17 @@ mod avx2 {
         let even = _mm256_insertf128_pd::<1>(_mm256_castpd128_pd256(at(0)), at(2));
         let odd = _mm256_insertf128_pd::<1>(_mm256_castpd128_pd256(at(1)), at(3));
         (_mm256_unpacklo_pd(even, odd), _mm256_unpackhi_pd(even, odd))
+    }
+
+    pub fn exp_steps() -> super::ExpSteps {
+        super::ExpSteps {
+            range: (f64::from_bits(EXP_SMALLEST), 512.0),
+            inverse_ln2: f64::from_bits(EXP_INV_LN2_N),
+            shift: f64::from_bits(EXP_SHIFT),
+            negative_ln2: [EXP_NEG_LN2_HI_N, EXP_NEG_LN2_LO_N].map(f64::from_bits),
+            coefficients: [EXP_C2, EXP_C3, EXP_C4, EXP_C5].map(f64::from_bits),
+            table: &EXP_TABLE,
+        }
     }
 
     /// `__exp_fma`'s main path on the lanes with `2^-54 <= |x| < 512`, and which lanes those are.

@@ -1880,15 +1880,21 @@ pub unsafe extern "C" fn ry_str_concat(
         lo: separator_lo,
         hi: separator_hi,
     };
-    let separator = separator.bytes();
     let total = parts.iter().map(|part| part.len()).sum::<usize>()
         + separator.len() * parts.len().saturating_sub(1);
+    // No part of a short result is long.
+    if total <= INLINE_CAPACITY {
+        let first = parts.iter().take(1).copied();
+        let others = parts.iter().skip(1).flat_map(|part| [separator, *part]);
+        return join_inline(total, first.chain(others));
+    }
+    let separator = separator.bytes();
     str_build(total, |cursor| {
         for (at, part) in parts.iter().enumerate() {
             if at > 0 {
                 cursor.push(separator);
             }
-            cursor.push(part.bytes());
+            cursor.push_string(*part);
         }
     })
 }
@@ -4012,6 +4018,23 @@ unsafe fn str_build(length: usize, fill: impl FnOnce(&mut Cursor)) -> Str {
     }
 }
 
+/// The inline string of `length` bytes that `parts`, inline strings themselves, make end to end.
+fn join_inline(length: usize, parts: impl Iterator<Item = Str>) -> Str {
+    let mut words = 0u128;
+    let mut at = 0;
+    for part in parts {
+        // The bytes after a part's end are zero, so parts combine as integers.
+        let bytes = u128::from(part.hi << 8 >> 8) << 64 | u128::from(part.lo);
+        words |= bytes << (8 * at);
+        at += part.len();
+    }
+    debug_assert_eq!(at, length);
+    Str {
+        lo: words as u64,
+        hi: (words >> 64) as u64 | (0x80 | length as u64) << 56,
+    }
+}
+
 unsafe fn str_dup(string: Str) {
     if !string.is_inline() {
         count_add(&mut (*(string.lo as *mut StrBuffer)).count, 1);
@@ -4087,11 +4110,26 @@ pub unsafe extern "C" fn ry_str_to_i64(lo: u64, hi: u64, out: *mut i64) -> u32 {
 
 /// An `I64` in decimal, as `Num.to_str` and an interpolation spell it.
 pub unsafe extern "C" fn ry_format_i64(value: i64) -> Str {
-    let mut text = StackText::new();
-    if write!(text, "{value}").is_ok() {
-        return str_from_bytes(text.as_bytes());
+    // The digits from the last one back, two at a time, and the sign before them.
+    let mut text = [0u8; 20];
+    let mut at = text.len();
+    let mut rest = value.unsigned_abs();
+    while rest >= 10 {
+        let pair = (rest % 100) as u8;
+        rest /= 100;
+        at -= 2;
+        text[at] = b'0' + pair / 10;
+        text[at + 1] = b'0' + pair % 10;
     }
-    str_from_bytes(value.to_string().as_bytes())
+    if rest > 0 || value == 0 {
+        at -= 1;
+        text[at] = b'0' + rest as u8;
+    }
+    if value < 0 {
+        at -= 1;
+        text[at] = b'-';
+    }
+    str_from_bytes(&text[at..])
 }
 
 /// `Str.repeat(string, count)` for a count the caller checked is not negative. The string is
@@ -4109,6 +4147,9 @@ pub unsafe extern "C" fn ry_str_repeat(lo: u64, hi: u64, count: i64) -> Str {
     else {
         return Str { lo: 0, hi: 0 };
     };
+    if total <= INLINE_CAPACITY && string.is_inline() {
+        return join_inline(total, std::iter::repeat_n(string, count));
+    }
     str_build(total, |cursor| {
         for _ in 0..count {
             cursor.push(bytes);
@@ -4354,6 +4395,20 @@ impl Cursor<'_> {
         }
     }
 
+    /// Appends a live string. A short one is written as its two whole words where they fit, whose
+    /// zeros the next part overwrites, because a copy of a few bytes is a call.
+    unsafe fn push_string(&mut self, string: Str) {
+        let words = (string.lo.to_ne_bytes(), (string.hi << 8 >> 8).to_ne_bytes());
+        match self.target.get_mut(self.at..self.at + 16) {
+            Some(target) if string.is_inline() => {
+                target[..8].copy_from_slice(&words.0);
+                target[8..].copy_from_slice(&words.1);
+                self.at += string.len();
+            }
+            _ => self.push(string.bytes()),
+        }
+    }
+
     fn fill(&mut self, byte: u8, count: usize) {
         let end = self.at + count;
         if let Some(target) = self.target.get_mut(self.at..end) {
@@ -4531,8 +4586,21 @@ unsafe fn dict_unshare(dict: *mut Dict, owned: bool) -> *mut Dict {
     copy
 }
 
+/// Up to this many short string keys are compared one by one.
+const SCANNED_KEYS: usize = 8;
+
 /// The column position of a live entry for the key given as words.
 unsafe fn dict_find(dict: *const Dict, key0: u64, key1: u64) -> Option<usize> {
+    // Equal short strings are equal words, so among a few keys comparing them all takes less
+    // time than hashing one.
+    let entries = (*dict).entries;
+    let short = Str { lo: key0, hi: key1 }.is_inline();
+    if (*dict).key_kind == STR && entries <= SCANNED_KEYS && (*dict).removed == 0 && short {
+        let keys = slice::from_raw_parts((*dict).keys as *const Str, entries);
+        return keys
+            .iter()
+            .position(|held| held.lo == key0 && held.hi == key1);
+    }
     let key = [key0, key1];
     let key = key.as_ptr() as *const u8;
     match probe(dict, key, key_hash(dict, key)) {

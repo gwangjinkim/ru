@@ -189,7 +189,8 @@ pub(crate) fn number(columns: &[KeyColumn], height: usize) -> (Vec<u32>, Index<'
     // Each row's number within its partition. A row belongs to one partition, so one task writes it.
     let within: Vec<AtomicU32> = fill_rows(height, |_| AtomicU32::new(0));
     let partitions: Vec<HashTable<Entry>> = tasks(height, count, |partition| {
-        let mut table = HashTable::new();
+        // Room for a small table's keys, so that finding them moves no entries.
+        let mut table = HashTable::with_capacity(height.min(FEW_KEYS as usize) / 2);
         for (row, hash) in hashes.iter().enumerate() {
             if partition_of(*hash, count) == partition {
                 within[row].store(insert(&mut table, columns, row, *hash), Relaxed);

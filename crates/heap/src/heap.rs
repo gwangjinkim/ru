@@ -226,6 +226,8 @@ pub struct Heap {
     /// Bytes of large vectors allocated since the last collection, kept apart from
     /// `young_bytes` because they have their own budget.
     young_large_bytes: usize,
+    /// Bytes outside the heap that external pointers made since the last collection own.
+    external_bytes: usize,
     /// Bytes allocated before the last collection, so that with the young bytes they count
     /// every byte the session allocated: the clock [`Heap::allocated_ever`] reads.
     retired_bytes: u64,
@@ -762,6 +764,10 @@ impl Default for RepeatTable {
 
 const REPEAT_TABLE_SLOTS: usize = 64;
 
+/// How many bytes new external pointers may own outside the heap before a collection: about what
+/// a processor's cache holds, and enough that a loop over small tables collects rarely.
+const EXTERNAL_YOUNG_BYTES: usize = 8 << 20;
+
 /// How many escalations in a row go straight to a major collection on the prediction alone
 /// before an intermediate one measures the younger old generation again.
 const RETRY_INTERMEDIATE_AFTER: u32 = 4;
@@ -1058,6 +1064,7 @@ impl Heap {
             young_bytes: 0,
             small_trigger: 0,
             young_large_bytes: 0,
+            external_bytes: 0,
             retired_bytes: 0,
             old_small_bytes: 0,
             old_large_bytes: 0,
@@ -1288,6 +1295,18 @@ impl Heap {
             GcStress::EveryAllocation | GcStress::Young | GcStress::Seeded { .. } => 0,
             GcStress::Off => self.small_budget(),
         };
+    }
+
+    /// Counts `bytes` that a new external pointer owns outside the heap. An external pointer is a
+    /// few words to the collector whatever it owns, so without this a loop that makes small tables
+    /// holds thousands of dead ones until the nursery is full, each on memory the kernel had to
+    /// provide. Past [`EXTERNAL_YOUNG_BYTES`] the next allocation collects, and the finalizers
+    /// give the memory back while it is still in the processor's cache.
+    pub fn note_external(&mut self, bytes: usize) {
+        self.external_bytes = self.external_bytes.saturating_add(bytes);
+        if self.external_bytes > EXTERNAL_YOUNG_BYTES {
+            self.small_trigger = 0;
+        }
     }
 
     fn small_budget(&self) -> usize {
@@ -3718,6 +3737,23 @@ impl Heap {
         Some((weak.weak_registration(), weak))
     }
 
+    /// Takes the waiting weak references of which `releases` says that their finalizer only gives
+    /// memory back. It takes none while a finalizer written in R waits, which may still read what
+    /// another one's object owns, so then all of them run in their order.
+    pub unsafe fn take_ready_releases(&mut self, releases: impl Fn(Sexp) -> bool) -> Vec<Sexp> {
+        let nil = self.known.nil;
+        if self
+            .ready_to_finalize
+            .iter()
+            .any(|weak| weak.weak_finalizer() != nil)
+        {
+            return Vec::new();
+        }
+        self.ready_to_finalize
+            .extract_if(.., |weak| releases(*weak))
+            .collect()
+    }
+
     /// Makes the finalizers registered to run at exit ready.
     pub unsafe fn finalize_at_exit(&mut self) {
         let nil = self.known.nil;
@@ -4669,6 +4705,7 @@ impl Heap {
         self.retired_bytes += (self.young_bytes + self.young_large_bytes) as u64;
         self.young_bytes = 0;
         self.young_large_bytes = 0;
+        self.external_bytes = 0;
         self.refresh_small_trigger();
         let stats = &mut self.stats;
         stats.max_live_objects = stats.max_live_objects.max(stats.live_objects);
@@ -5508,6 +5545,7 @@ impl Heap {
         self.retired_bytes += (self.young_bytes + self.young_large_bytes) as u64;
         self.young_bytes = 0;
         self.young_large_bytes = 0;
+        self.external_bytes = 0;
         self.refresh_small_trigger();
         self.tenured_vector_cells = cells;
         self.stats.live_vector_cells = cells;

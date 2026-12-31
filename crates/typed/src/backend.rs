@@ -24,7 +24,7 @@ use {
         shapes, values,
     },
     heap::object::NA_REAL_BITS,
-    interp::{arith, standard_library::UnicodeEncoding},
+    interp::{arith, standard_library::UnicodeEncoding, vector_math},
     rustc_hash::FxHashMap,
     smallvec::SmallVec,
     ssa::{
@@ -2775,7 +2775,7 @@ impl Emitter<'_> {
             Math::Ceiling => return Ok(self.builder.ins().ceil(x)),
             Math::Trunc => return Ok(self.builder.ins().trunc(x)),
             Math::Sqrt => None,
-            Math::Exp => Some(Helper::RealExp),
+            Math::Exp => return Ok(self.real_exp(x)),
             Math::Log => Some(Helper::RealLog),
             Math::Log2 => Some(Helper::RealLog2),
             Math::Log10 => Some(Helper::RealLog10),
@@ -2793,7 +2793,7 @@ impl Emitter<'_> {
             None => self.builder.ins().sqrt(x),
             Some(helper) => self.call(helper, &[F64], &[F64], &[x])[0],
         };
-        if matches!(op, Math::Exp | Math::Round | Math::Sign | Math::RoundAway) {
+        if matches!(op, Math::Round | Math::Sign | Math::RoundAway) {
             return Ok(value);
         }
         let produced = self.builder.ins().fcmp(FloatCC::Unordered, value, value);
@@ -2801,6 +2801,80 @@ impl Emitter<'_> {
         let warns = self.builder.ins().band(produced, number);
         self.fail_if(warns, &inst.fail_drops)?;
         Ok(value)
+    }
+
+    /// `exp` of a double: the steps of the C library's routine where they give its result, else
+    /// a call. Code for a file may run on another processor, so it always calls.
+    fn real_exp(&mut self, x: Value) -> Value {
+        let steps = match self.table {
+            None => vector_math::exp_steps(),
+            Some(_) => None,
+        };
+        let Some(steps) = steps else {
+            return self.call(Helper::RealExp, &[F64], &[F64], &[x])[0];
+        };
+        let (high, fast) = (self.builder.create_block(), self.builder.create_block());
+        let (call, done) = (self.builder.create_block(), self.builder.create_block());
+        self.builder.set_cold_block(call);
+        self.builder.append_block_param(done, F64);
+        let magnitude = self.builder.ins().fabs(x);
+        let smallest = self.builder.ins().f64const(steps.range.0);
+        let above = self
+            .builder
+            .ins()
+            .fcmp(FloatCC::GreaterThanOrEqual, magnitude, smallest);
+        self.builder.ins().brif(above, high, &[], call, &[]);
+        self.builder.switch_to_block(high);
+        let limit = self.builder.ins().f64const(steps.range.1);
+        let below = self.builder.ins().fcmp(FloatCC::LessThan, magnitude, limit);
+        self.builder.ins().brif(below, fast, &[], call, &[]);
+
+        self.builder.switch_to_block(call);
+        let called = self.call(Helper::RealExp, &[F64], &[F64], &[x])[0];
+        self.builder.ins().jump(done, &[called]);
+
+        self.builder.switch_to_block(fast);
+        let [square, cube, fourth, fifth] = steps
+            .coefficients
+            .map(|value| self.builder.ins().f64const(value));
+        let [ln2_high, ln2_low] = steps
+            .negative_ln2
+            .map(|value| self.builder.ins().f64const(value));
+        let inverse = self.builder.ins().f64const(steps.inverse_ln2);
+        let shift = self.builder.ins().f64const(steps.shift);
+        // x = k ln2/128 + r, with the integer k in the low bits of `shifted`.
+        let shifted = self.builder.ins().fma(x, inverse, shift);
+        let k = self
+            .builder
+            .ins()
+            .bitcast(I64, MemFlagsData::new(), shifted);
+        let whole = self.builder.ins().fsub(shifted, shift);
+        let r = self.builder.ins().fma(whole, ln2_high, x);
+        let r = self.builder.ins().fma(whole, ln2_low, r);
+        // 2^(k/128) = scale * (1 + tail), scale's exponent carrying k / 128.
+        let slot = self.builder.ins().band_imm_u(k, 127);
+        let offset = self.builder.ins().imul_imm_s(slot, 16);
+        let table = self.iconst(steps.table.as_ptr() as i64);
+        let entry = self.builder.ins().iadd(table, offset);
+        let flags = MemFlagsData::trusted();
+        let tail = self.builder.ins().load(F64, flags, entry, 0);
+        let scale = self.builder.ins().load(I64, flags, entry, 8);
+        let places = self.iconst(45);
+        let exponent = self.builder.ins().ishl(k, places);
+        let scale = self.builder.ins().iadd(scale, exponent);
+        let scale = self.builder.ins().bitcast(F64, MemFlagsData::new(), scale);
+        let low = self.builder.ins().fma(r, cube, square);
+        let sum = self.builder.ins().fadd(r, tail);
+        let r2 = self.builder.ins().fmul(r, r);
+        let high_part = self.builder.ins().fma(r, fifth, fourth);
+        let partial = self.builder.ins().fma(low, r2, sum);
+        let r4 = self.builder.ins().fmul(r2, r2);
+        let rest = self.builder.ins().fma(r4, high_part, partial);
+        let value = self.builder.ins().fma(scale, rest, scale);
+        self.builder.ins().jump(done, &[value]);
+
+        self.builder.switch_to_block(done);
+        self.builder.block_params(done)[0]
     }
 
     fn reduce(

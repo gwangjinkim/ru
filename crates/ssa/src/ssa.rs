@@ -367,6 +367,8 @@ enum Op {
     IcmpImm(IntCC, bool, Value, i64),
     Fcmp(FloatCC, Value, Value),
     Select(Value, Value, Value),
+    /// The first times the second plus the third, rounded once.
+    MulAdd(Value, Value, Value),
     Load(Load, Type, MemFlagsData, Value, i32),
     /// A store of the value's low 16 bits when the flag is set.
     Store(bool, MemFlagsData, Value, Value, i32),
@@ -1347,6 +1349,11 @@ impl Ins<'_> {
     pub fn select(self, condition: Value, then: Value, otherwise: Value) -> Value {
         let ty = self.builder.value_type(then);
         self.single(Op::Select(condition, then, otherwise), ty)
+    }
+
+    /// `x * y + z` with one rounding.
+    pub fn fma(self, x: Value, y: Value, z: Value) -> Value {
+        self.single(Op::MulAdd(x, y, z), Type::F64)
     }
 
     pub fn store(self, flags: MemFlagsData, value: Value, address: Value, offset: i32) -> Inst {

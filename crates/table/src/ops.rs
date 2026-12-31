@@ -25,7 +25,7 @@ use {
         UniqueKeepStrategy,
     },
     polars_arrow::{
-        array::{Array, View},
+        array::{Array, Utf8ViewArray, View},
         bitmap::{Bitmap, MutableBitmap},
     },
     polars_buffer::Buffer,
@@ -60,6 +60,8 @@ const MSD_BITS: u32 = 16;
 /// A string ranking run looks each short string up in a direct-mapped cache of 2^CACHE_BITS
 /// entries before its hash map, which pays off while the column has few distinct strings.
 const CACHE_BITS: u32 = 12;
+/// Up to this many strings are ranked by sorting them.
+const RANKED_BY_SORT: usize = 1 << 9;
 /// Past this many distinct strings in a run the cache mostly misses, so the run stops using it.
 const CACHED_DISTINCT: usize = 1 << (CACHE_BITS - 2);
 /// Below this many keys one comparison sort is faster than the passes of a radix sort, whose
@@ -1461,6 +1463,9 @@ fn string_ranks(column: &Column) -> Result<(Vec<u64>, u64)> {
         return Ok((Vec::new(), 0));
     };
     let length = array.len();
+    if length <= RANKED_BY_SORT {
+        return Ok(ranks_by_sort(array));
+    }
     // Every run may meet every distinct string, so the sort and the translation below grow with
     // the number of runs: one per thread keeps them small.
     let runs = if length < PARALLEL_ROWS {
@@ -1543,6 +1548,32 @@ fn string_ranks(column: &Column) -> Result<(Vec<u64>, u64)> {
         }
     });
     Ok((ranks, sorted.len() as u64))
+}
+
+/// [`string_ranks`] of a few strings, which sorting ranks sooner than a hash map numbers them.
+fn ranks_by_sort(array: &Utf8ViewArray) -> (Vec<u64>, u64) {
+    let mut strings: Vec<(u128, &str, usize)> = (0..array.len())
+        .filter(|row| array.is_valid(*row))
+        .map(|row| {
+            let value = array.value(row);
+            (prefix_key(value), value, row)
+        })
+        .collect();
+    if !strings.is_sorted_by(|left, right| (left.0, left.1) <= (right.0, right.1)) {
+        strings
+            .sort_unstable_by(|left, right| left.0.cmp(&right.0).then_with(|| left.1.cmp(right.1)));
+    }
+    let mut ranks = vec![0u64; array.len()];
+    let mut distinct = 0;
+    let mut previous = None;
+    for (key, value, row) in strings {
+        if previous != Some((key, value)) {
+            distinct += 1;
+            previous = Some((key, value));
+        }
+        ranks[row] = distinct;
+    }
+    (ranks, distinct)
 }
 
 /// The string's first 16 bytes as a big-endian integer, zero-padded, so that integer order is

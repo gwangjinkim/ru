@@ -2147,6 +2147,17 @@ unsafe fn string_list_of(value: Sexp) -> Option<*mut List> {
     (STRING_LISTS.get()?.list)(value)
 }
 
+/// The strings a character vector shares with typed code, which R then need not make first, or
+/// `None` for any other value. They live as long as the vector and stay as they are, because a
+/// list with more than one owner is copied before it is written.
+pub unsafe fn native_strings<'a>(value: Sexp) -> Option<&'a [values::Str]> {
+    let list = string_list_of(value)?;
+    Some(std::slice::from_raw_parts(
+        (*list).data as *const values::Str,
+        (*list).length as usize,
+    ))
+}
+
 /// The complete vector inside a string list native code has written to, which converts as a
 /// character vector R built.
 unsafe fn written_string_list(value: Sexp) -> Option<Sexp> {
