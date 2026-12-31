@@ -350,17 +350,65 @@ fn build_icu_collation(
     })
 }
 
+/// The values of ICU's `@collation=` keyword.
+const KNOWN_COLLATIONS: &[&str] = &[
+    "big5han",
+    "compat",
+    "dictionary",
+    "ducet",
+    "emoji",
+    "eor",
+    "gb2312han",
+    "phonebook",
+    "phonetic",
+    "pinyin",
+    "reformed",
+    "search",
+    "searchjl",
+    "standard",
+    "stroke",
+    "traditional",
+    "unihan",
+    "zhuyin",
+];
+
+/// `locale` without a variant (`sv_SE_FOO`, `da__POSIX`), which ICU has collation rules for only
+/// in `en_US_POSIX`.
+fn without_variant(locale: &str) -> &str {
+    if locale == "en_US_POSIX" {
+        return locale;
+    }
+    let mut parts = locale.match_indices('_').map(|(index, _)| index);
+    let (Some(first), Some(second)) = (parts.next(), parts.next()) else {
+        return locale;
+    };
+    // The second part is a script, which has four letters, a region, or empty.
+    match second - first - 1 {
+        0 => &locale[..first],
+        4 => parts.next().map_or(locale, |third| &locale[..third]),
+        _ => &locale[..second],
+    }
+}
+
 /// A BCP 47 tag for a POSIX locale name, without its codeset (`.UTF-8`) and with ICU's
 /// `@collation=` keyword as the `-u-co-` extension, and the name that decides what
 /// `icuGetCollate()` reports.
 fn icu_locale_tag(name: &str) -> (String, String) {
+    match name {
+        "de__PHONEBOOK" => return ("de-u-co-phonebk".to_owned(), name.to_owned()),
+        "es__TRADITIONAL" => return ("es-u-co-trad".to_owned(), name.to_owned()),
+        _ => {}
+    }
     let (locale, keywords) = name.split_once('@').unwrap_or((name, ""));
+    let locale = without_variant(locale);
     let base = locale.split_once('.').map_or(locale, |(base, _)| base);
     let mut tag = base.replace('_', "-");
     let mut label = locale.to_owned();
+    // ICU ignores a collation it does not know.
     let collation = keywords
         .split(';')
-        .find_map(|keyword| keyword.strip_prefix("collation="));
+        .find_map(|keyword| keyword.strip_prefix("collation="))
+        .filter(|collation| KNOWN_COLLATIONS.contains(collation));
     if let Some(collation) = collation {
         let short = match collation {
             "phonebook" => "phonebk",
@@ -678,8 +726,10 @@ fn actual_locale(name: &str) -> String {
         th tk to tr ug uk ur uz vi wo yi yo zh ";
     let language = name.split('_').next().unwrap_or_default();
     match (name, language) {
+        ("de__PHONEBOOK", _) => "de@collation=phonebook",
+        ("es__TRADITIONAL", _) => "es@collation=traditional",
         _ if name.contains('@') => name,
-        ("fr_CA", _) => name,
+        ("en_US_POSIX" | "fr_CA", _) => name,
         ("sr_Latn", _) | (_, "sh") => "sr_Latn",
         ("yue_CN", _) => "zh",
         ("zh_Hant" | "zh_HK" | "zh_MO" | "zh_TW", _) | (_, "yue") => "zh@collation=stroke",
@@ -710,6 +760,8 @@ fn valid_locale(name: &str) -> String {
         yo zu ";
     let language = name.split('_').next().unwrap_or_default();
     match (name, language) {
+        ("es@collation=traditional", _) => "es__TRADITIONAL",
+        ("de__PHONEBOOK" | "es__TRADITIONAL" | "en_US_POSIX", _) => name,
         _ if name.contains('@') => name,
         ("ar_SA" | "de_AT" | "en_US" | "fr_CA" | "he_IL" | "id_ID" | "nb_NO", _) => name,
         ("pa_IN", _) => "pa_Guru_IN",
@@ -720,9 +772,12 @@ fn valid_locale(name: &str) -> String {
         ("zh_SG", _) => "zh_Hans_SG",
         ("zh_HK", _) => "zh_Hant_HK",
         ("zh_TW", _) => "zh_Hant_TW",
+        ("zh_MO", _) => "zh_Hant_MO",
+        ("zh", _) => "zh",
         ("zh_Hant", _) => "zh_Hant",
         ("zh_Hans" | "yue_CN", _) => "zh_Hans",
         (_, "yue") => "zh_Hant",
+        (_, "zh") => "zh_Hans",
         (_, "in") => "id",
         (_, "iw") => "he",
         (_, "mo") => "ro",
@@ -5228,5 +5283,12 @@ mod tests {
                 "de@collation=phonebook".to_owned()
             )
         );
+        assert_eq!(icu_locale_tag("de__PHONEBOOK").0, "de-u-co-phonebk");
+        assert_eq!(icu_locale_tag("sv_SE_FOO").0, "sv-SE");
+        assert_eq!(icu_locale_tag("da__POSIX").0, "da");
+        assert_eq!(icu_locale_tag("zh_Hant_TW_STROKE").0, "zh-Hant-TW");
+        assert_eq!(icu_locale_tag("en_US_POSIX").0, "en-US-POSIX");
+        assert_eq!(icu_locale_tag("en_US_POSIX.UTF-8").0, "en-US");
+        assert_eq!(icu_locale_tag("sv@collation=unknown").0, "sv");
     }
 }

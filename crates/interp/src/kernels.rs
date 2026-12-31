@@ -1397,20 +1397,26 @@ where
         map2(left, right, output, complex_multiply);
         return;
     }
-    let zero = Rcomplex { r: 0.0, i: 0.0 };
     let (left, right) = (left.cut(count), right.cut(count));
-    let mut start = 0;
-    while start < count {
-        let width = arith::COMPLEX_BLOCK.min(count - start);
-        let (mut x, mut y) = ([zero; arith::COMPLEX_BLOCK], [zero; arith::COMPLEX_BLOCK]);
-        for index in 0..width {
-            let own = output[start + index];
-            x[index] = left.read(start + index, own);
-            y[index] = right.read(start + index, own);
-        }
-        let products = arith::complex_products(&x, &y);
-        output[start..start + width].copy_from_slice(&products[..width]);
-        start += width;
+    let whole = count - count % arith::COMPLEX_BLOCK;
+    let (blocks, rest) = output.split_at_mut(whole);
+    for (block, own) in blocks.as_chunks_mut().0.iter_mut().enumerate() {
+        let start = block * arith::COMPLEX_BLOCK;
+        // The operands are read again where a product needs the recovery, which is before the
+        // block overwrites them.
+        *own = arith::complex_products(|index| {
+            let value = own[index];
+            (
+                left.read(start + index, value),
+                right.read(start + index, value),
+            )
+        });
+    }
+    for (index, own) in rest.iter_mut().enumerate() {
+        *own = complex_multiply(
+            left.read(whole + index, *own),
+            right.read(whole + index, *own),
+        );
     }
 }
 

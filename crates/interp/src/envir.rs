@@ -2016,7 +2016,13 @@ pub(crate) unsafe fn option_sets_quietly(name: &str, value: Sexp) -> bool {
     // These warn about some values, or change output formatting as they are validated.
     if matches!(
         name,
-        "max.print" | "nwarnings" | "OutDec" | "scipen" | "PCRE_study" | "stringsAsFactors"
+        "max.print"
+            | "nwarnings"
+            | "OutDec"
+            | "scipen"
+            | "PCRE_study"
+            | "stringsAsFactors"
+            | "matprod"
     ) {
         return false;
     }
@@ -2223,6 +2229,10 @@ fn validate_option<'s>(context: &mut Cx<'s>, name: &str, value: Local<'s>) -> R<
             let mode = handles::first_string(context, value).unwrap_or_default();
             if !matches!(&*mode, "default" | "internal" | "blas" | "default.simd") {
                 return Err(invalid());
+            }
+            // R is built without OpenMP on a Mac, whose compiler does not have it.
+            if cfg!(target_vendor = "apple") && mode == "default.simd" {
+                conditions::warn(context, "OpenMP SIMD is not supported in this build of R")?;
             }
             Ok(value)
         }

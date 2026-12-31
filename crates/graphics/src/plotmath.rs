@@ -1858,26 +1858,28 @@ impl Layout {
     #[contraction::contract]
     unsafe fn tex(&self, parameter: Parameter) -> R<f64> {
         let rule = 0.015;
+        // GNU R's compiler multiplies two constants before it can join the product with a sum.
+        let (wide_gap, narrow_gap) = (3.51 * rule, 1.51 * rule);
         Ok(match parameter {
             Parameter::XHeight => self.x_height()?,
             Parameter::Num1 => {
                 self.axis_height()?
-                    + 3.51 * rule
+                    + wide_gap
                     + 0.15 * self.cap_height()?
                     + SUBS * self.glyph_metric(b'g')?[1]
             }
             Parameter::Num2 => {
-                self.axis_height()? + 1.51 * rule + 0.083_333_33 * self.cap_height()?
+                self.axis_height()? + narrow_gap + 0.083_333_33 * self.cap_height()?
             }
             Parameter::Denom1 => {
                 -self.axis_height()?
-                    + 3.51 * rule
+                    + wide_gap
                     + SUBS * self.glyph_metric(b'0')?[0]
                     + 0.344_444 * self.cap_height()?
             }
             Parameter::Denom2 => {
                 -self.axis_height()?
-                    + 1.51 * rule
+                    + narrow_gap
                     + SUBS * self.glyph_metric(b'0')?[0]
                     + 0.083_333_33 * self.cap_height()?
             }

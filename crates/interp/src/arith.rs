@@ -2083,17 +2083,17 @@ pub const COMPLEX_BLOCK: usize = 32;
 /// computes it for all of its elements and picks.
 #[inline(always)]
 pub fn complex_products(
-    x: &[Rcomplex; COMPLEX_BLOCK],
-    y: &[Rcomplex; COMPLEX_BLOCK],
+    operands: impl Fn(usize) -> (Rcomplex, Rcomplex),
 ) -> [Rcomplex; COMPLEX_BLOCK] {
     let mut real = [0.0; COMPLEX_BLOCK];
     let mut imaginary = [0.0; COMPLEX_BLOCK];
-    let mut nan = false;
+    // As wide as the products, so that the test vectorizes with them.
+    let mut nan = 0u64;
     for index in 0..COMPLEX_BLOCK {
-        let (x, y) = (x[index], y[index]);
+        let (x, y) = operands(index);
         real[index] = y.r * x.r - y.i * x.i;
         imaginary[index] = y.r * x.i + x.r * y.i;
-        nan |= real[index].is_nan() | imaginary[index].is_nan();
+        nan |= u64::from(real[index].is_nan()) | u64::from(imaginary[index].is_nan());
     }
     let mut result = [Rcomplex { r: 0.0, i: 0.0 }; COMPLEX_BLOCK];
     for index in 0..COMPLEX_BLOCK {
@@ -2102,8 +2102,10 @@ pub fn complex_products(
             i: imaginary[index],
         };
     }
-    if nan {
-        recover_products(x, y, &mut result);
+    if nan != 0 {
+        let x = std::array::from_fn(|index| operands(index).0);
+        let y = std::array::from_fn(|index| operands(index).1);
+        recover_products(&x, &y, &mut result);
     }
     result
 }
@@ -2791,6 +2793,9 @@ pub fn math_value_at(function: Math, x: f64, since_4_6: bool) -> f64 {
         Math::Cos => x.cos(),
         Math::Sin => x.sin(),
         Math::Tan => x.tan(),
+        // macOS has these two functions, and GNU R takes them there.
+        Math::Cospi if cfg!(target_vendor = "apple") => numeric::rmath::cospi_(x),
+        Math::Sinpi if cfg!(target_vendor = "apple") => numeric::rmath::sinpi_(x),
         Math::Cospi => {
             let reduced = periodic_remainder(x.abs(), 2.0);
             if reduced == 0.5 || reduced == 1.5 {
@@ -3992,7 +3997,13 @@ unsafe fn summary(call: &Call<'_>, function: Summary) -> R<Sexp> {
                 };
                 if cfg!(target_arch = "aarch64") {
                     total = if total.is_nan() || item_product.is_nan() {
-                        long_double::hardware_nan(item_product, total)
+                        // The Mac's compilers keep the source's order, `total *= item_product`.
+                        // GCC swaps the two.
+                        if cfg!(target_vendor = "apple") {
+                            long_double::hardware_nan(total, item_product)
+                        } else {
+                            long_double::hardware_nan(item_product, total)
+                        }
                     } else {
                         total * item_product
                     };

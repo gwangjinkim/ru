@@ -23,7 +23,7 @@ use {
     },
     smallvec::SmallVec,
     std::{
-        cell::RefCell,
+        cell::{Cell, RefCell},
         ptr::{self, NonNull},
     },
 };
@@ -42,6 +42,8 @@ pub(crate) struct PerlRegex {
     tables: Option<NonNull<u8>>,
     /// The text last searched by such a pattern, as bytes.
     subject: RefCell<ByteSubject>,
+    /// The address and the length of the text last tested for ASCII, and the answer.
+    ascii: Cell<((usize, usize), bool)>,
 }
 
 /// A text whose bytes past ASCII are stand-ins (see [`values::escape_high_bytes`]), as the bytes
@@ -202,6 +204,7 @@ impl PerlRegex {
                 names: Vec::new(),
                 tables,
                 subject: RefCell::default(),
+                ascii: Cell::default(),
             };
             regex.groups = regex.info(PCRE2_INFO_CAPTURECOUNT) + 1;
             regex.names = regex.read_names();
@@ -225,7 +228,7 @@ impl PerlRegex {
         subject: &str,
         from: usize,
     ) -> Result<Option<(usize, usize)>, String> {
-        if self.tables.is_some() && !subject.is_ascii() {
+        if self.tables.is_some() && !self.is_ascii(subject, from) {
             let groups = self.search_bytes(subject, from)?;
             return Ok(groups.and_then(|groups| groups.first().copied().flatten()));
         }
@@ -241,12 +244,26 @@ impl PerlRegex {
         subject: &str,
         from: usize,
     ) -> Result<Option<SmallVec<[Option<(usize, usize)>; 4]>>, String> {
-        if self.tables.is_some() && !subject.is_ascii() {
+        if self.tables.is_some() && !self.is_ascii(subject, from) {
             return self.search_bytes(subject, from);
         }
         Ok(self
             .search(subject.as_bytes(), from)?
             .map(|groups| groups.collect()))
+    }
+
+    /// Whether `text` is ASCII, whose bytes stand for themselves. A search that starts inside a
+    /// text uses the answer of the one from its beginning, because `gsub` starts one at every
+    /// match.
+    fn is_ascii(&self, text: &str, from: usize) -> bool {
+        let key = (text.as_ptr() as usize, text.len());
+        let (known, ascii) = self.ascii.get();
+        if from != 0 && known == key {
+            return ascii;
+        }
+        let ascii = text.is_ascii();
+        self.ascii.set((key, ascii));
+        ascii
     }
 
     /// Searches the bytes that `text` stands for. A search that starts inside a text follows one

@@ -1,0 +1,34 @@
+[stdout]
+| de__PHONEBOOK de@collation=phonebook de__PHONEBOOK _x a A ad ae ä Äb af B ch cz llama lz o Ö z 
+| de_DE_PHONEBOOK root de _x a A ä Äb ad ae af B ch cz llama lz o Ö z 
+| de_AT_PHONEBOOK root de_AT _x a A ä Äb ad ae af B ch cz llama lz o Ö z 
+| es__TRADITIONAL es@collation=traditional es__TRADITIONAL _x a A ä Äb ad ae af B cz ch lz llama o Ö z 
+| es_ES_TRADITIONAL es es _x a A ä Äb ad ae af B ch cz llama lz o Ö z 
+| zh__PINYIN zh zh _x a A ä Äb ad ae af B ch cz llama lz o Ö z 
+| zh__STROKE zh zh _x a A ä Äb ad ae af B ch cz llama lz o Ö z 
+| zh_TW_STROKE zh@collation=stroke zh_Hant_TW _x a A ä Äb ad ae af B ch cz llama lz o Ö z 
+| hi__DIRECT hi hi _x a A ä Äb ad ae af B ch cz llama lz o Ö z 
+| en_US_POSIX en_US_POSIX en_US_POSIX A Äb B Ö _x a ä ad ae af ch cz llama lz o z 
+| en_POSIX root en _x a A ä Äb ad ae af B ch cz llama lz o Ö z 
+| de_DE_POSIX root de _x a A ä Äb ad ae af B ch cz llama lz o Ö z 
+| fr__POSIX root fr _x a A ä Äb ad ae af B ch cz llama lz o Ö z 
+| en_US_POSIX.UTF-8 root en_US _x a A ä Äb ad ae af B ch cz llama lz o Ö z 
+| de_AT@collation=phonebook de_AT@collation=phonebook de_AT@collation=phonebook _x a A ad ae af ä Äb B ch cz llama lz o Ö z 
+| de_AT root de_AT _x a A ä Äb ad ae af B ch cz llama lz o Ö z 
+| de_CH root de _x a A ä Äb ad ae af B ch cz llama lz o Ö z 
+| es@collation=traditional es@collation=traditional es__TRADITIONAL _x a A ä Äb ad ae af B cz ch lz llama o Ö z 
+| sv@collation=trad sv sv _x a A ad ae af B ch cz llama lz o z ä Äb Ö 
+| de@collation=foo root de _x a A ä Äb ad ae af B ch cz llama lz o Ö z 
+| en_US_FOO root en_US _x a A ä Äb ad ae af B ch cz llama lz o Ö z 
+| sv_SE_FOO sv sv _x a A ad ae af B ch cz llama lz o z ä Äb Ö 
+| de_DE@euro root de _x a A ä Äb ad ae af B ch cz llama lz o Ö z 
+| sv_SE@euro sv sv _x a A ad ae af B ch cz llama lz o z ä Äb Ö 
+| de_DE_EURO root de _x a A ä Äb ad ae af B ch cz llama lz o Ö z 
+| C root root _x a A ä Äb ad ae af B ch cz llama lz o Ö z 
+| da__POSIX da da _x A a ad ae af B ch cz llama lz o z ä Äb Ö 
+[messages]
+[warnings]
+[errors]
+[value]
+NULL
+| NULL
