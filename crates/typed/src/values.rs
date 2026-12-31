@@ -4594,6 +4594,10 @@ unsafe fn dict_find(dict: *const Dict, key0: u64, key1: u64) -> Option<usize> {
     // Equal short strings are equal words, so among a few keys comparing them all takes less
     // time than hashing one.
     let entries = (*dict).entries;
+    if entries == 0 {
+        // An empty dict may have no key column to look at.
+        return None;
+    }
     let short = Str { lo: key0, hi: key1 }.is_inline();
     if (*dict).key_kind == STR && entries <= SCANNED_KEYS && (*dict).removed == 0 && short {
         let keys = slice::from_raw_parts((*dict).keys as *const Str, entries);

@@ -1704,7 +1704,8 @@ pub unsafe fn as_integer_scalar(object: Sexp) -> i32 {
         SexpType::Complex => crate::coerce::real_to_int(complexes(object)[0].r).0,
         SexpType::String => match string_at(object, 0) {
             Some(text) => {
-                crate::coerce::real_to_int(crate::coerce::parse_real(&text).unwrap_or(NA_REAL)).0
+                crate::coerce::real_to_int(crate::long_double::parse_real(&text).unwrap_or(NA_REAL))
+                    .0
             }
             None => NA_INTEGER,
         },
@@ -1783,7 +1784,7 @@ pub unsafe fn as_real_scalar(object: Sexp) -> f64 {
         SexpType::Real => reals(object)[0],
         SexpType::Complex => complexes(object)[0].r,
         SexpType::String => match string_at(object, 0) {
-            Some(text) => crate::coerce::parse_real(&text).unwrap_or(NA_REAL),
+            Some(text) => crate::long_double::parse_real(&text).unwrap_or(NA_REAL),
             None => NA_REAL,
         },
         SexpType::Raw => raws(object)[0] as f64,

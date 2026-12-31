@@ -343,3 +343,4 @@ Column types for `data.frame`, S3 dispatch in the checker, traits, and stubs gen
 - `crates/frames/src/dataframe.rs` 54 to 55: `release` drops what a dead table value owns, given as its `Sexp`.
 - `crates/frames/src/frame.rs` 91 to 92: `release_dead` takes the dead table values from the collector.
 - `crates/table/src/convert.rs` 4 to 5: a text column is made from views that were just written, without checking them again.
+- `stats__nlminb_port_paths` can differ for one bounded case: GNU R's PORT reads the unset `NRED`, so GNU R 4.6.2 itself answers "X-convergence (3)" or "both X-convergence and relative convergence (5)" from run to run on Linux. Ru always gives the second.

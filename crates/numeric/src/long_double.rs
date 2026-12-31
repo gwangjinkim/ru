@@ -552,6 +552,30 @@ pub fn modulus_loses_accuracy(a: f64, b: f64) -> bool {
     quotient.is_finite() && quotient.abs() > EXTENDED_PRECISION_LIMIT
 }
 
+/// The number a whole text spells, as GNU R's `RealFromString` reads it, for a caller that
+/// reports no coercion warning: `None` for blank text and for text that is no number.
+pub fn parse_real(text: &str) -> Option<f64> {
+    let number = strtod(text.as_bytes(), b'.', false, Exactness::Allow);
+    let blank = |text: &str| text.chars().all(is_wide_space);
+    (number.length > 0 && blank(&text[number.length..])).then_some(number.value)
+}
+
+/// `iswspace` in glibc's UTF-8 locales.
+pub fn is_wide_space(character: char) -> bool {
+    matches!(
+        character,
+        '\t'..='\r'
+            | ' '
+            | '\u{1680}'
+            | '\u{2000}'..='\u{2006}'
+            | '\u{2008}'..='\u{200a}'
+            | '\u{2028}'
+            | '\u{2029}'
+            | '\u{205f}'
+            | '\u{3000}'
+    )
+}
+
 /// What `strtod` does with a number whose digits exceed the 53 bits a double holds exactly.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Exactness {

@@ -310,7 +310,7 @@ impl Reader<'_> {
             _ => word
                 .parse()
                 .ok()
-                .or_else(|| crate::coerce::parse_real(&word))
+                .or_else(|| crate::long_double::parse_real(&word))
                 .ok_or_else(|| error("read error"))?,
         })
     }

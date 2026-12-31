@@ -17,7 +17,7 @@ use {
         object::{NA_INTEGER, NA_LOGICAL, NA_REAL, Rcomplex, Sexp, SexpType, gp, is_na_real},
         strings::Encoding,
     },
-    numeric::long_double::{Exactness, strtod},
+    numeric::long_double::{Exactness, is_wide_space, strtod},
 };
 
 /// Warnings a coercion raises, collected so each is reported once per call.
@@ -166,14 +166,6 @@ pub fn complex_from_string(chars: Gc<'_, Chars>, warnings: &mut CoercionWarnings
     Ok(missing)
 }
 
-/// The number a whole text spells, by the rule of `real_from_string`, for a caller that
-/// reports no coercion warning: `None` for blank text and for text that is no number.
-pub fn parse_real(text: &str) -> Option<f64> {
-    let number = strtod(text.as_bytes(), b'.', false, Exactness::Allow);
-    let blank = |text: &str| text.chars().all(is_wide_space);
-    (number.length > 0 && blank(&text[number.length..])).then_some(number.value)
-}
-
 /// C's `isspace` in a UTF-8 locale, for one byte.
 pub(crate) fn is_c_space(byte: u8) -> bool {
     matches!(byte, b' ' | b'\t' | b'\n' | 11 | 12 | b'\r')
@@ -209,22 +201,6 @@ pub(crate) fn is_blank(text: &[u8]) -> R<bool> {
         }
     }
     Ok(true)
-}
-
-/// `iswspace` in glibc's UTF-8 locales.
-fn is_wide_space(character: char) -> bool {
-    matches!(
-        character,
-        '\t'..='\r'
-            | ' '
-            | '\u{1680}'
-            | '\u{2000}'..='\u{2006}'
-            | '\u{2008}'..='\u{200a}'
-            | '\u{2028}'
-            | '\u{2029}'
-            | '\u{205f}'
-            | '\u{3000}'
-    )
 }
 
 pub fn string_to_logical(text: &str) -> i32 {

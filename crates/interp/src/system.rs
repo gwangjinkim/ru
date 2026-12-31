@@ -5,13 +5,13 @@ pub use numeric::{NEWEST_EMULATED_R, r_at_least, r_at_least_release};
 use {
     crate::{
         builtins::{BuiltinDef, Call, builtin, internal},
-        coerce::parse_real,
         handles::{
             self, Args, Chars, Cx, Gc, Integer, List, Local, Logical, Owned, Real, Str, Vector,
             safe,
         },
         http::FetchError,
         interp,
+        long_double::parse_real,
         platform::{Iconv, IconvStop, convert_all},
         strings::NamePattern,
         unwind::{R, error},
