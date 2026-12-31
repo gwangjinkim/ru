@@ -33,6 +33,8 @@ pub enum FetchError {
 pub struct Status {
     pub code: u16,
     pub reason: Option<&'static str>,
+    /// The length the response reports for its body, which is not read.
+    pub content_length: Option<u64>,
 }
 
 impl Status {

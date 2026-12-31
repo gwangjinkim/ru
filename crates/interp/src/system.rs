@@ -4949,6 +4949,16 @@ unsafe fn do_curl_download(call: &Call<'_>) -> R<Sexp> {
                 // GNU R deletes a destination that received nothing from a failed transfer,
                 // and the transfer's own failure is what it reports, not a failed deletion.
                 drop(std::fs::remove_file(&path));
+                // The Mac's libcurl still knows the length of a body it refused to read.
+                if cfg!(target_os = "macos")
+                    && count == 1
+                    && let FetchError::Status(status) = &failure
+                    && let Some(length) = status.content_length.filter(|&length| length != 0)
+                {
+                    crate::conditions::warning(format!(
+                        "downloaded length 0 != reported length {length}"
+                    ))?;
+                }
                 let message = match failure {
                     FetchError::Status(status) => format!(
                         "cannot open URL '{url}': HTTP status was '{}'",

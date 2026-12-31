@@ -125,21 +125,25 @@ unsafe fn na_result(text: Sexp, count: usize, value: bool) -> R<Sexp> {
 /// A pattern as TRE compiles it for `agrep`, `adist` and `aregexec`: literal when `fixed`, as
 /// `REG_LITERAL` makes it, or with its approximate scopes. The error is TRE's reason.
 fn compile(pattern: &str, fixed: bool, ignore_case: bool) -> Result<ApproximateRegex, String> {
-    let (expression, scopes) = if fixed {
-        (regex_syntax::escape(pattern), Vec::new())
+    let (expression, scopes, groups) = if fixed {
+        (regex_syntax::escape(pattern), Vec::new(), Vec::new())
     } else {
         let translated = translate(pattern);
         if let Some(problem) = translated.problem {
             return Err(problem.to_owned());
         }
-        (translated.pattern, translated.scopes)
+        (
+            translated.pattern,
+            translated.scopes,
+            translated.group_fates,
+        )
     };
     let expression = if ignore_case {
         tre::fold_case(&expression).into_owned()
     } else {
         expression
     };
-    let mut regex = ApproximateRegex::compile(&expression, &scopes, ignore_case)?;
+    let mut regex = ApproximateRegex::compile(&expression, &scopes, &groups, ignore_case)?;
     if fixed {
         let literal = regex_syntax::escape(pattern);
         regex.tagged = tre::compile(&literal, ignore_case, regex.group_count);
@@ -688,17 +692,35 @@ enum Role {
 /// The name prefix of the groups that mark approximate scopes in a translated pattern.
 pub(crate) const SCOPE_GROUP: &str = "tre_approximate_";
 
-/// The role of each capture group of `hir`, by capture index.
-fn capture_roles(hir: &Hir) -> Vec<Option<Role>> {
-    fn collect(hir: &Hir, captures: &mut Vec<(u32, Option<usize>)>) {
+/// The name prefix of the capture groups in a pattern translated with its scopes. The parser
+/// leaves out a group that is repeated zero times, so counting the rest would misnumber them.
+pub(crate) const NUMBERED_GROUP: &str = "tre_group_";
+
+/// What the approximate matcher reports for a capture group.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum GroupFate {
+    /// What the group matched.
+    Matched,
+    /// The empty string at the start of the match, as for a group repeated zero times.
+    Empty,
+    /// No match, whatever the group matched.
+    Unset,
+}
+
+/// The role of each capture group of `hir`, by capture index. A group that is never reported has
+/// none.
+fn capture_roles(hir: &Hir, fates: &[GroupFate]) -> Vec<Option<Role>> {
+    fn collect(hir: &Hir, captures: &mut Vec<(u32, Option<Role>)>) {
         match hir.kind() {
             HirKind::Capture(capture) => {
-                let scope = capture
-                    .name
-                    .as_deref()
-                    .and_then(|name| name.strip_prefix(SCOPE_GROUP))
-                    .and_then(|scope| scope.parse().ok());
-                captures.push((capture.index, scope));
+                let numbered = |prefix: &str| -> Option<usize> {
+                    let name = capture.name.as_deref()?;
+                    name.strip_prefix(prefix)?.parse().ok()
+                };
+                let role = numbered(SCOPE_GROUP)
+                    .map(Role::Scope)
+                    .or_else(|| numbered(NUMBERED_GROUP).map(Role::Group));
+                captures.push((capture.index, role));
                 collect(&capture.sub, captures);
             }
             HirKind::Repetition(repetition) => collect(&repetition.sub, captures),
@@ -715,14 +737,15 @@ fn capture_roles(hir: &Hir) -> Vec<Option<Role>> {
     captures.sort_unstable_by_key(|&(index, _)| index);
     let mut roles = vec![None; captures.last().map_or(0, |&(index, _)| index as usize + 1)];
     let mut groups = 0;
-    for (index, scope) in captures {
-        roles[index as usize] = Some(match scope {
-            Some(scope) => Role::Scope(scope),
-            None => {
-                groups += 1;
-                Role::Group(groups - 1)
-            }
+    for (index, role) in captures {
+        let role = role.unwrap_or_else(|| {
+            groups += 1;
+            Role::Group(groups - 1)
         });
+        roles[index as usize] = match role {
+            Role::Group(group) if fates.get(group) == Some(&GroupFate::Unset) => None,
+            role => Some(role),
+        };
     }
     roles
 }
@@ -761,6 +784,8 @@ pub(crate) struct ApproximateRegex {
     initial: Vec<Transition>,
     final_position: usize,
     group_count: usize,
+    /// The groups reported as the empty string at the start of the match.
+    empty_groups: Vec<usize>,
     /// Whether some `{...}` scope sets costs or limits, so that paths count costs per scope
     /// depth as well as in total.
     scoped: bool,
@@ -910,10 +935,12 @@ fn edits(level: [i32; 4]) -> i32 {
 }
 
 impl ApproximateRegex {
-    /// Compiles a translated pattern whose approximate scopes have `scopes` as their settings.
+    /// Compiles a translated pattern whose approximate scopes have `scopes` as their settings and
+    /// whose capture groups are reported as `groups` says.
     pub(crate) fn compile(
         pattern: &str,
         scopes: &[ApproximateSettings],
+        groups: &[GroupFate],
         ignore_case: bool,
     ) -> Result<ApproximateRegex, String> {
         let hir = ParserBuilder::new()
@@ -921,11 +948,7 @@ impl ApproximateRegex {
             .build()
             .parse(pattern)
             .map_err(|failure| failure.to_string())?;
-        let roles = capture_roles(&hir);
-        let group_count = roles
-            .iter()
-            .filter(|role| matches!(role, Some(Role::Group(_))))
-            .count();
+        let roles = capture_roles(&hir, groups);
         let mut states = vec![State::Match];
         let start = compile_hir(&hir, 0, &mut states, &roles);
         // TRE numbers positions in pattern order with the final one last, and an equally costly
@@ -964,7 +987,10 @@ impl ApproximateRegex {
             positions,
             initial,
             final_position: position_of[0],
-            group_count,
+            group_count: groups.len(),
+            empty_groups: (0..groups.len())
+                .filter(|&group| groups[group] == GroupFate::Empty)
+                .collect(),
             scoped,
             tagged: None,
         })
@@ -1281,7 +1307,7 @@ impl ApproximateRegex {
         if best.end < 0 {
             return Ok(None);
         }
-        let groups = best
+        let mut groups: Vec<_> = best
             .slots
             .chunks(2)
             .map(|pair| match pair {
@@ -1289,6 +1315,9 @@ impl ApproximateRegex {
                 _ => None,
             })
             .collect();
+        for &group in &self.empty_groups {
+            groups[group] = Some((best.start as usize, best.start as usize));
+        }
         let [cost, insertions, deletions, substitutions] = best.level;
         Ok(Some(Found {
             start: best.start as usize,

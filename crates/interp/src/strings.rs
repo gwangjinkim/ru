@@ -11,7 +11,8 @@
 use {
     crate::{
         approximate::{
-            ApproximateMatch, ApproximateRegex, ApproximateSettings, SCOPE_GROUP, UNBOUNDED,
+            ApproximateMatch, ApproximateRegex, ApproximateSettings, GroupFate, NUMBERED_GROUP,
+            SCOPE_GROUP, UNBOUNDED,
         },
         builtins::{BuiltinDef, builtin, internal},
         coerce::integer_digits,
@@ -4468,6 +4469,7 @@ impl Matcher {
             let regex = ApproximateRegex::compile(
                 &translated.pattern,
                 &translated.scopes,
+                &translated.group_fates,
                 options.ignore_case,
             )
             .map_err(failure)?;
@@ -4809,6 +4811,8 @@ pub(crate) struct Translation {
     /// The number of capture groups. The `regex` crate leaves out a group repeated zero times
     /// (`(a){0}`) and so undercounts when it is the last one, while TRE counts it.
     group_count: usize,
+    /// What the approximate matcher reports for each capture group.
+    pub(crate) group_fates: Vec<GroupFate>,
     /// The highest group a back-reference names, 0 without one.
     back_reference: usize,
     /// Whether some capture group is repeated zero times. TRE reports such a group as the empty
@@ -4860,6 +4864,7 @@ fn translate_pass(chars: &[char], approximate: bool) -> (Translation, bool) {
     let mut groups: Vec<(usize, bool)> = Vec::new();
     // Where each capture group opens in `output`.
     let mut capture_starts: Vec<usize> = Vec::new();
+    let mut group_fates = Vec::new();
     let mut zero_repeated_group = false;
     // Where the latest atom starts in `output`, while a quantifier may still apply to it.
     let mut atom: Option<usize> = None;
@@ -4936,9 +4941,14 @@ fn translate_pass(chars: &[char], approximate: bool) -> (Translation, bool) {
             }
             '(' => {
                 groups.push((start, true));
-                capture_starts.push(output.len());
+                if approximate {
+                    output.push_str(&format!("(?P<{NUMBERED_GROUP}{}>", capture_starts.len()));
+                } else {
+                    output.push('(');
+                }
+                capture_starts.push(start);
+                group_fates.push(GroupFate::Matched);
                 minimal = false;
-                output.push('(');
                 atom = None;
                 quantified = false;
             }
@@ -4996,7 +5006,11 @@ fn translate_pass(chars: &[char], approximate: bool) -> (Translation, bool) {
                     }
                 };
                 index = bound.end;
-                let repetition = match bound.repetition() {
+                let kept = bound.copies_kept();
+                let repetition = match kept.map_or_else(
+                    || bound.repetition(),
+                    |(copies, _)| Ok(Some(format!("{{{copies}}}"))),
+                ) {
                     Ok(repetition) => repetition,
                     Err(reason) => {
                         problem.get_or_insert(reason);
@@ -5008,8 +5022,12 @@ fn translate_pass(chars: &[char], approximate: bool) -> (Translation, bool) {
                     // counts the groups they repeat, and reports each one as the empty string at
                     // the start of the match.
                     if let Some(atom_start) = atom {
-                        zero_repeated_group |=
-                            capture_starts.iter().any(|&opened| opened >= atom_start);
+                        zero_repeated_group |= settle_groups(
+                            &mut group_fates,
+                            &capture_starts,
+                            atom_start,
+                            GroupFate::Empty,
+                        );
                         if approximate {
                             output.truncate(atom_start);
                         } else {
@@ -5022,6 +5040,19 @@ fn translate_pass(chars: &[char], approximate: bool) -> (Translation, bool) {
                     continue;
                 };
                 settings_seen |= bound.settings.is_some();
+                if let (Some((copies, sets_groups)), Some(atom_start)) = (kept, atom) {
+                    if !sets_groups {
+                        settle_groups(
+                            &mut group_fates,
+                            &capture_starts,
+                            atom_start,
+                            GroupFate::Unset,
+                        );
+                    }
+                    if copies == 0 {
+                        output.truncate(atom_start);
+                    }
+                }
                 match (bound.settings, atom) {
                     (Some(settings), atom_start) if approximate => {
                         // A bound with nothing before it repeats the empty string, which still
@@ -5084,12 +5115,31 @@ fn translate_pass(chars: &[char], approximate: bool) -> (Translation, bool) {
         minimal,
         repeats_minimally,
         group_count: capture_starts.len(),
+        group_fates,
         back_reference,
         zero_repeated_group,
         fresh_start: word_assertion && !start_anchor,
         scopes,
     };
     (translation, settings_seen && back_reference == 0)
+}
+
+/// Gives every capture group that opens at `atom_start` or later the same `fate`, and says
+/// whether there is one.
+fn settle_groups(
+    fates: &mut [GroupFate],
+    capture_starts: &[usize],
+    atom_start: usize,
+    fate: GroupFate,
+) -> bool {
+    let mut settled = false;
+    for (slot, &opened) in fates.iter_mut().zip(capture_starts) {
+        if opened >= atom_start {
+            *slot = fate;
+            settled = true;
+        }
+    }
+    settled
 }
 
 /// The bytes that are Latin-1 letters, as the stand-ins that bytes match as (see
@@ -5490,13 +5540,14 @@ impl Bound {
     /// expansion decide what some bounds mean: `{,n}` makes `n + 1` optional copies (and `{,1}`
     /// exactly one), and an approximate bound that needs copies (`{2+}`, `{1,2~}`) is rejected,
     /// because its settings end up attached to the copies' sequence instead of a repetition.
+    /// On a Mac it is not, and [`copies_kept`](Self::copies_kept) says what it matches.
     fn repetition(&self) -> Result<Option<String>, &'static str> {
         let (minimum, maximum) = match (self.minimum, self.maximum) {
             (0, 0) => return Ok(None),
             (minimum, maximum) if minimum < 0 && maximum < 0 => (1, 1),
             counts => counts,
         };
-        if self.settings.is_some() && (minimum > 1 || maximum > 1) {
+        if self.expanded_scope() {
             return Err(INVALID_BOUND);
         }
         Ok(Some(match (minimum, maximum) {
@@ -5507,6 +5558,30 @@ impl Bound {
             (minimum, maximum) if minimum == maximum => format!("{{{minimum}}}"),
             (minimum, maximum) => format!("{{{minimum},{maximum}}}"),
         }))
+    }
+
+    /// Whether this is an approximate bound that TRE expands into copies.
+    fn expanded_scope(&self) -> bool {
+        self.settings.is_some() && (self.minimum > 1 || self.maximum > 1)
+    }
+
+    /// How many copies of its atom an approximate bound that needs copies matches on a Mac, and
+    /// whether the last of them is the one that sets the atom's groups. TRE reads the sequence of
+    /// copies as a repetition there: its left part becomes what is repeated, and its right part's
+    /// address the counts, which on a Mac never ask for a loop or for nothing. So only the left
+    /// part is matched, once: the required copies when optional ones follow, all but the last
+    /// when none do, and the empty string when only optional ones exist.
+    fn copies_kept(&self) -> Option<(i64, bool)> {
+        if !cfg!(target_os = "macos") || !self.expanded_scope() {
+            return None;
+        }
+        let required = self.minimum.max(0);
+        let optional = self.maximum < 0 || self.maximum > required;
+        Some(if optional {
+            (required, required > 0)
+        } else {
+            (required - 1, false)
+        })
     }
 }
 

@@ -1504,8 +1504,12 @@ fn dd7dgb(
     let mut dnwtst = 0.0;
     // PORT leaves NRED unset when no variable is free. GNU R's build stores a stack value there
     // that reads as the subnormal 2.55e-321, which is a relative-function convergence unless
-    // the objective is zero.
-    let mut nred = f64::from_bits(516);
+    // the objective is zero. On a Mac it reads as zero, which always is one.
+    let mut nred = if cfg!(target_os = "macos") {
+        0.0
+    } else {
+        f64::from_bits(516)
+    };
     if *ka >= 0 {
         dnwtst = v.dst0;
         nred = v.nreduc;

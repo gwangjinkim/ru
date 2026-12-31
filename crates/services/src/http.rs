@@ -160,6 +160,11 @@ fn respond(
         return Err(FetchError::Status(Status {
             code: status.as_u16(),
             reason: status.canonical_reason(),
+            content_length: response
+                .headers()
+                .get(reqwest::header::CONTENT_LENGTH)
+                .and_then(|value| value.to_str().ok())
+                .and_then(|value| value.trim().parse().ok()),
         }));
     }
     let content_type = response
