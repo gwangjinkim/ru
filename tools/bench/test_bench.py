@@ -89,6 +89,13 @@ class ReleaseArchive(unittest.TestCase):
         _, release = bench.unpack_release(self.archive("0.4.3-beta (nightly.20261110.1955.a15ce0)"))
         self.assertEqual((release["tag"], release["nightly"]), ("nightly.20261110.1955.a15ce0", True))
         self.assertEqual(bench.release_tag("ry 0.4.3-beta (iterate build)"), (None, False))
+        self.assertEqual(bench.release_tag("ry 0.5.1 (Ru 0.1.0)"), ("ru-0.1.0", False))
+
+    def test_names_both_builds(self):
+        table = [bench.Engine(key, label, None, {}) for key, label in
+                 [("gnu_r", "GNU R"), ("ry_typed", "ry typed"), ("baseline_typed", "baseline typed")]]
+        bench.rename(table, "Ru", "ry")
+        self.assertEqual([engine.label for engine in table], ["GNU R", "Ru typed", "ry typed"])
 
     def test_accepts_the_archives_own_images(self):
         ry, _ = bench.unpack_release(self.archive())

@@ -15,6 +15,12 @@ for itself. When speed and GNU R's behaviour conflict, GNU R's behaviour wins.
   difference. `programs/` generates random programs for it; `cases/` holds R's traps, such as lazy
   arguments.
 
+- Faster vectors, tables and matrices: `rbind`, `merge`, `match`, `split`, sums and matrix products
+  work in blocks and on every core, and give GNU R's last digits.
+- Runs on Apple silicon checked against GNU R on the same Mac.
+
+`tools/bench/rerun.sh` times GNU R, ry and Ru side by side on your own machine.
+
 The engine that Ru had before the fork is on the branch `from-zero`.
 
 ## Licence

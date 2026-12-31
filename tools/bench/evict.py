@@ -81,6 +81,9 @@ def files_under(root):
 
 
 def drop(path):
+    # macOS cannot drop one file's pages, so builds there are compared with a warm cache.
+    if not hasattr(os, "posix_fadvise"):
+        return 0
     try:
         descriptor = os.open(path, os.O_RDONLY)
     except OSError:

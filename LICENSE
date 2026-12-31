@@ -1,5 +1,11 @@
-ry licensing
+Ru licensing
 ============
+
+Ru is a modified version of ry (https://github.com/felix-andreas/ry), changed since 29 December
+2026; FORK.md says what Ru changes. Its command is still named `ry`. ry's terms, below, apply to
+Ru as a whole. The files Ru adds are GPL-2.0-or-later unless they say otherwise.
+
+Changes: Copyright (C) 2026 the Ru contributors
 
 Copyright (C) 2025-2026 Felix Andreas
 
@@ -34,10 +40,11 @@ version 2 or later.
 
 THIRD_PARTY_NOTICES lists the third-party code in `ry` with its copyright notices and licences.
 
-Source code. The complete source code of each release is the git tag of its version (for
-example v0.4.0-beta) at https://github.com/felix-andreas/ry, and the release page that offers
-the binaries offers the same source as an archive. The exact versions of the Rust crates it
-builds with are pinned in Cargo.lock and published on https://crates.io.
+Source code. The complete source code of each release of Ru is the git tag of its version (for
+example ru-0.1.0) at https://github.com/gwangjinkim/ru, and the release page that offers the
+binaries offers the same source as an archive. The exact versions of the Rust crates it builds
+with are pinned in Cargo.lock and published on https://crates.io. ry's own source code is at
+https://github.com/felix-andreas/ry.
 
 The licence texts follow: the GNU General Public License, version 2; the GNU Lesser General
 Public License, version 2.1; and the Universal Permissive License, version 1.0.

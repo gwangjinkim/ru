@@ -4,6 +4,27 @@
 Felix Andreas and contributors, who wrote the runtime it is built on. Its aim is to give the same
 results as GNU R on every program, to prove that in the open, and to be much faster.
 
+## Install Ru
+
+Each archive of a [release](https://github.com/gwangjinkim/ru/releases) holds one program, named `ry`
+as in ry. On Linux x86_64 with glibc 2.35 or newer:
+
+```sh
+mkdir ru && curl -fL https://github.com/gwangjinkim/ru/releases/download/ru-0.1.0/ru-x86_64-unknown-linux-gnu.tar.gz | tar xz -C ru
+ru/ry run script.R
+```
+
+On a Mac with Apple silicon, use `ru-aarch64-apple-darwin.tar.gz`.
+
+## Rerun the benchmarks
+
+With GNU R 4.6.2 and Python 3.11 or newer installed, this times GNU R, ry 0.5.1 and Ru on the same
+programs in the same rounds. It installs nothing and takes about 30 minutes:
+
+```sh
+git clone --depth 1 --branch ru-0.1.0 https://github.com/gwangjinkim/ru ru-source && ru-source/tools/bench/rerun.sh
+```
+
 [FORK.md](FORK.md) says what Ru adds, how the two projects relate, and under which licence. The rest
 of this page is ry's own.
 

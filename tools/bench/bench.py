@@ -132,7 +132,7 @@ runs no extra rounds, because a wide interval there would rerun a whole pattern 
 
 Usage: tools/bench/bench.py SUITE... | all [--release ARCHIVE | --ry PATH] [--rscript PATH] [--rounds N] [--seed N]
                             [--filter TEXT] [--extra-rounds N] [--samples FILE] [--write]
-                            [--baseline PATH] [--jit-off] [--partial] [--any-build]
+                            [--baseline PATH] [--names NEW,BASELINE] [--jit-off] [--partial] [--any-build]
                             [--breakdown] [--instructions] [--save-instructions FILE]
                             [--baseline-instructions FILE] [--functions N] [--save-dumps DIR]
 """
@@ -238,6 +238,8 @@ def main():
     parser.add_argument("--samples", help="keep raw samples here and resume from them")
     parser.add_argument("--write", action="store_true", help="store each suite's results.json")
     parser.add_argument("--baseline", metavar="PATH", help="a second ry, timed in the same rounds")
+    parser.add_argument("--names", metavar="NEW,BASELINE",
+                        help="what the tables call the build under test and the --baseline build, e.g. Ru,ry")
     parser.add_argument("--jit-off", action="store_true", help="also time ry with RY_JIT=off")
     parser.add_argument("--partial", action="store_true",
                         help="run even when the corpus library lacks packages, and mark the results partial")
@@ -316,7 +318,7 @@ def main():
     measured = f"release {release['tag']} (sha256 {release['sha256']})" if release else meta["ry_commit"]
     against = [f"GNU R: {baselines['gnu_r']['version']}, BLAS {baselines['gnu_r']['blas']}"] if "gnu_r" in baselines else []
     against += [f"Rust: {baselines['rust']['version']}, flags {baselines['rust']['flags']}"] if "rust" in baselines else []
-    print("; ".join(against + [f"ry {measured}"]))
+    print("; ".join(against + [f"{args.names.split(',')[0] if args.names else 'ry'} {measured}"]))
     warning = "NOT A RELEASE BUILD: " + "; ".join(unreleased) + ". Quote none of these numbers." if unreleased else None
     print(f"{warning}\n" if warning else "")
     failed = False
@@ -431,6 +433,15 @@ def engines(args, suite):
         if typed:
             table.append(Engine("baseline_typed", "baseline typed", baseline, baseline_env, typed=True))
     return table
+
+
+def rename(table, new, old):
+    """Names the build under test `new` and the `--baseline` build `old` in every label."""
+    for engine in table:
+        if engine.key.startswith("baseline"):
+            engine.label = engine.label.replace("baseline", old)
+        elif engine.key.startswith("ry"):
+            engine.label = re.sub(r"^ry\b", new, engine.label)
 
 
 def library_environment(rscript, library):
@@ -703,6 +714,8 @@ def run_suite(suite, manifest, missing, args, meta):
     if missing:
         meta = dict(meta, partial={"missing_packages": missing})
     table = engines(args, suite)
+    if args.names:
+        rename(table, *args.names.split(","))
     programs = selected(manifest, args)
     runners = {"public": PublicRunner, "packages": PackageRunner, "codebases": CodebaseRunner, RUST_SUITE: RustRunner,
                HOT_SUITE: HotRunner, BUILTINS_SUITE: SweepRunner, APP_SUITE: AppSuiteRunner}
@@ -814,8 +827,9 @@ def run_round(runner, plan, state):
                   + (f", failed: {', '.join(failed[:20])}{' and more' if len(failed) > 20 else ''}" if failed else ""),
                   flush=True)
         return measured
+    labels = {engine.key: engine.label for _, engines_here in plan for engine in engines_here}
     for name, results in measured.items():
-        line = " ".join(f"{key} {describe(result)}" for key, result in sorted(results.items()))
+        line = ", ".join(f"{labels[key]} {describe(result)}" for key, result in sorted(results.items()))
         print(f"  {name}: {line}", flush=True)
     return measured
 
@@ -2396,7 +2410,7 @@ def print_table(results, table):
         cells = [unit(row["seconds"][key]) if key in row["seconds"] else "" for key in keys]
         for ratio in [row["ratio"].get(key) for key in ratioed] + [row.get("paired", {}).get(key) for key in pairs]:
             cells.append(f"{ratio['median']:.2f}x ({ratio['low']:.2f} to {ratio['high']:.2f})" if ratio else "")
-        flags = ", ".join(f"{flag['kind']} ({flag['engine']})" for flag in row["flags"])
+        flags = ", ".join(f"{flag['kind']} ({label.get(flag['engine'], flag['engine'])})" for flag in row["flags"])
         if row.get("failures"):
             flags = ", ".join(["FAILED"] + ([flags] if flags else []))
         print(f"| {row['display']} | " + " | ".join(cells) + f" | {flags} |")
@@ -2414,7 +2428,8 @@ def print_table(results, table):
               f"{mean['median']:.2f}x (95% interval {mean['low']:.2f} to {mean['high']:.2f})")
     for key, mean in results.get("paired_geomean", {}).items():
         print(f"\nGeometric mean of {label['baseline' + key.removeprefix('ry')]} / {label[key]} over "
-              f"{mean['programs']} programs: {mean['median']:.2f}x "
+              f"{mean['programs']} of {len(results['programs'])} programs, those that take at least "
+              f"{results['meta']['too_short_seconds']:g} s on both: {mean['median']:.2f}x "
               f"(95% interval {mean['low']:.2f} to {mean['high']:.2f}; above 1 means {label[key]} is faster)")
     for build, size in results["meta"].get("libr_text_bytes", {}).items():
         print(f"\nlibR.so .text of {build}: {size / 1024 / 1024:.2f} MiB ({size} bytes)")
@@ -2497,7 +2512,10 @@ def unpack_release(archive):
 def release_tag(version):
     """The tag `ry --version` names and whether it is a nightly: `ry 0.4.4-beta` is release tag
     `0.4.4-beta`, and `ry 0.4.3-beta (nightly.20261110.1955.a15ce0)` is the nightly of that name.
+    `ry 0.5.1 (Ru 0.1.0)` is Ru's release `ru-0.1.0`, built on that ry.
     A local build names its profile instead (`(iterate build)`), which is no tag."""
+    if ru := re.fullmatch(r"ry \S+ \(Ru ([\w.-]+)\)", version):
+        return f"ru-{ru[1]}", False
     match = re.fullmatch(r"ry (\S+)(?: \((nightly\.[\w.]+)\))?", version)
     if match is None:
         return None, False
