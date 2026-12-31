@@ -194,6 +194,11 @@ crates/stats/src/loess.rs
         SOFTWARE OR ITS FITNESS FOR ANY PARTICULAR PURPOSE.
         Copyright (C) 1998-2020 The R Core Team
 
+crates/stats/src/multivariate.rs
+    GNU R src/library/stats/src/mAR.c (multi_burg, multi_yw)
+        Copyright (C) 1999 Martyn Plummer
+        Copyright (C) 1999-2016 The R Core Team
+
 crates/stats/src/nlm.rs
     GNU R src/appl/uncmin.c (the line search, trust region and secant updates)
         Copyright (C) 1999-2017 The R Core Team

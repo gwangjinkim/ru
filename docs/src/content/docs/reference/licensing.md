@@ -29,13 +29,15 @@ release archive carries it. The source code of a release is its git tag.
 | `numeric`, the numeric kernels | GPL-2.0-or-later |
 | `interp`, the R interpreter | GPL-2.0-or-later |
 | `stats`, `graphics`, `frames`, `services`, the interpreter's leaf crates | GPL-2.0-or-later |
+| `table`, the engine of the typed `DataFrame` | GPL-2.0-or-later |
+| `compare` and `contraction`, which Ru adds to ry | GPL-2.0-or-later |
 | `typed`, the typed core | GPL-2.0-or-later |
 | `jit`, the compiler | GPL-2.0-or-later |
 | `libr`, R's C API as a `libR` shared library | GPL-2.0-or-later |
 | the fuzz targets in `fuzz/` | GPL-2.0-or-later |
 | the C headers in `crates/libr/include` | LGPL-2.1-or-later |
 | `syntax`, `semantics`, `format`, `ide` | UPL-1.0 |
-| `heap`, `ssa`, `table`, `sniff`, `rdb`, `crash` | UPL-1.0 |
+| `heap`, `ssa`, `sniff`, `rdb`, `crash` | UPL-1.0 |
 | `rcmd`, with its `install.R`, and `repl` | UPL-1.0 |
 | `loader`, the package loader, with its R scripts | UPL-1.0 |
 | `ry-lang` (`crates/ry`), the sources of the `ry` program, with its R scripts | UPL-1.0 |
@@ -46,7 +48,7 @@ release archive carries it. The source code of a release is its git tag.
 | `patches/iana-time-zone` | MIT OR Apache-2.0, as upstream |
 | third-party crates and C libraries in `ry` | their own; see [`THIRD_PARTY_NOTICES`](https://github.com/felix-andreas/ry/blob/main/THIRD_PARTY_NOTICES) |
 
-A crate is GPL exactly when it contains code translated from GNU R or depends on a crate that
+A crate of ry is GPL exactly when it contains code translated from GNU R or depends on a crate that
 does. `repl` embeds the built `libR` as bytes but does not link it, so it is UPL-1.0, and so are
 `loader` and `ry-lang`, which reach the runtime only through `repl`. The released `ry` binary
 carries that `libR`, which is why the program as a whole is GPL. A VS Code

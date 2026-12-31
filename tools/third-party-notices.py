@@ -27,6 +27,8 @@ ROOT = Path(__file__).resolve().parent.parent
 OUTPUT = ROOT / "THIRD_PARTY_NOTICES"
 SHIPPED_ROOTS = ("ry-lang", "libr")
 R_DERIVED_ROOT = "numeric"
+# The crates Ru adds to ry, which are GPL whatever they link (FORK.md).
+RU_CRATES = {"compare", "contraction"}
 
 # The licence chosen from an `A OR B` expression, best first: the shortest GPL-compatible
 # permissive terms win, so a dual MIT/Apache crate is taken under MIT.
@@ -273,7 +275,7 @@ def check_licence_rule(metadata):
                 f"{package['name']} links GNU R-derived code, so its licence must be "
                 f"GPL-2.0-or-later, not {licence or 'unset'}"
             )
-        if member not in derived and gpl:
+        if member not in derived and gpl and package["name"] not in RU_CRATES:
             problems.append(
                 f"{package['name']} links no GNU R-derived code, so it must keep a "
                 f"permissive licence, not {licence}"
